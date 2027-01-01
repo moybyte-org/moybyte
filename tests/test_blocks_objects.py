@@ -268,6 +268,13 @@ def test_prune_drops_empty_objects_only():
     assert "objects" not in B.prune_empty_objects(allempty)
 
 
+def test_prune_keeps_an_object_that_names_its_picture_and_it_compiles_to_nothing():
+    plain = {"scripts": [mb("on_update")]}
+    worn = dict(plain, objects=[{"tag": "hero", "scripts": [], "tile": 32}])
+    assert B.prune_empty_objects(worn) == worn
+    assert B.compile_blocks(worn) == B.compile_blocks(plain)
+
+
 # -- BlockEditor per-target root ----------------------------------------------
 
 def test_set_target_materializes_object_and_flattens_its_scripts():

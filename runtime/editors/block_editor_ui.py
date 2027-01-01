@@ -1602,7 +1602,7 @@ class BlockEditorUI:
             self.blk_status = "CART HAS CODE -- NOT SAVED"
             return False
         # Drop scene objects the kid selected but never gave a block (#85/#93), so
-        # blocks.json stays clean and an empty object never forces a draw_scene(). The
+        # blocks.json stays clean. The
         # live editor keeps its entries (prune returns a copy), so the outline is
         # unchanged; a program with no objects is returned as-is (byte-identical).
         prog = _blocks_mod.prune_empty_objects(be.program)

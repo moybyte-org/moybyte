@@ -138,6 +138,8 @@ def test_the_hero_keeps_its_picture_with_nobody_on_a_level(tmp_path):
     g.frames(6)
     k = ws.editor_desk.junior_view().kinds()
     assert not k.placed("hero") and k.tile_of("hero") == 32 and "hero" in k.drawer(K.THINGS)
+    kept = json.loads((Path(path) / "blocks.json").read_text().split("\n", 1)[-1])
+    assert [o["tile"] for o in kept["objects"] if o["tag"] == "hero"] == [32], "the store has it, for a start after this one"
 
 
 def test_the_hero_walks_falls_jumps_and_starts_again(tmp_path):

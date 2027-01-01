@@ -1742,13 +1742,14 @@ def object_has_content(obj):
 
 def prune_empty_objects(program):
     """`program`, or a shallow copy of it with all-empty object entries dropped (a
-    scene object the kid selected but never gave a block). Keeps blocks.json clean and
-    stops an empty entry from forcing a draw_scene() into the output. Leaves the input
+    scene object the kid selected but never gave a block). Keeps blocks.json clean;
+    an entry that names its picture (`tile`, a kind of Junior's that stands on no
+    level) stays, and compiles to nothing. Leaves the input
     untouched (the live editor keeps the entry so the kid can still add to it)."""
     objs = program.get("objects")
     if not objs:
         return program
-    kept = [o for o in objs if object_has_content(o)]
+    kept = [o for o in objs if object_has_content(o) or "tile" in o]
     if len(kept) == len(objs):
         return program
     out = dict(program)
