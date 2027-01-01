@@ -283,6 +283,7 @@ typedef struct {
     size_t pre;                         // bytes the webhost read past the sign-in, in `in`
     moy_live_req_t *handed;             // ...and the one waiting for the webhost
     volatile int sent_bad;              // a frame to the page failed (MOY_LIVE_END_SEND)
+    int gone;                           // ...as the page's end had closed, not as it took nothing
     int page_closed;                    // the page's close frame came (MOY_LIVE_END_PAGE),
                                         // 2 saying MOY_LIVE_AGAIN
     size_t will_n;                      // the goodbye's bytes in b->will
@@ -378,6 +379,7 @@ static int send_locked(int ws, uint8_t *d, size_t n) {
     L->stats.down++;
     L->said = moy_net_ms();
     if (moy_ws_out(ws, MOY_WS_BINARY, (const char *)d, n, (char *)d - MOY_WS_HEAD) < 0) {
+        L->gone = errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN;
         L->sent_bad = 1;
         return -1;
     }
@@ -795,7 +797,6 @@ static int ended(int why) {
 
 // One page's socket, to its end: why it ended (MOY_LIVE_END_*).
 static int pump(int ws) {
-    size_t n = L->pre;
     int devs = 0;                       // the device channel's rows open
     if (state(ws, 0) < 0) {
         return ended(MOY_LIVE_END_ERR);
@@ -804,7 +805,7 @@ static int pump(int ws) {
     if (moy_live_svc_start != NULL) {
         moy_live_svc_start();
     }
-    if (n > 0 && frames_in(ws, &n) < 0) {
+    if (L->pre > 0 && frames_in(ws, &L->pre) < 0) {
         return ended(MOY_LIVE_END_ERR);
     }
     for (;;) {
@@ -838,13 +839,13 @@ static int pump(int ws) {
             return ended(MOY_LIVE_END_ERR);
         }
         if (k > 0 && FD_ISSET(ws, &r)) {
-            ssize_t m = recv(ws, L->b->in + n, IN_CAP - n, 0);
+            ssize_t m = recv(ws, L->b->in + L->pre, IN_CAP - L->pre, 0);
             if (m <= 0) {
                 return ended(MOY_LIVE_END_PAGE);
             }
             L->heard = moy_net_ms();
-            n += (size_t)m;
-            if (frames_in(ws, &n) < 0) {
+            L->pre += (size_t)m;
+            if (frames_in(ws, &L->pre) < 0) {
                 return ended(MOY_LIVE_END_ERR);
             }
         }
@@ -868,6 +869,21 @@ static int pump(int ws) {
     }
 }
 
+// A frame found the page's end closed (`gone`): what the page had said before
+// it is read, its close frame perhaps, and the end is the page's.
+static int last_words(int ws) {
+    for (;;) {
+        ssize_t m = recv(ws, L->b->in + L->pre, IN_CAP - L->pre, MSG_DONTWAIT);
+        if (m <= 0) {
+            return MOY_LIVE_END_PAGE;
+        }
+        L->pre += (size_t)m;
+        if (frames_in(ws, &L->pre) < 0) {
+            return ended(MOY_LIVE_END_SEND);
+        }
+    }
+}
+
 // THE GOODBYE (above): the page's, to the air for it.
 static void goodbye(void) {
     if (L->radio && L->will_n > 0) {
@@ -884,6 +900,10 @@ static void serve(int ws) {
     setsockopt(ws, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none);
     setsockopt(ws, SOL_SOCKET, SO_SNDTIMEO, &snd, sizeof snd);
     int why = pump(ws);
+    if (why == MOY_LIVE_END_SEND && L->gone) {
+        L->sent_bad = 0;
+        why = last_words(ws);
+    }
     L->stats.ends[why]++;
     if ((why == MOY_LIVE_END_PAGE && L->page_closed != 2)
             || (why == MOY_LIVE_END_CUT && L->cut == 2)) {
@@ -954,7 +974,7 @@ int moy_web_live(int fd, const struct moy_wa_seal *seal, const uint8_t *pre, siz
         memset(&L->seal, 0, sizeof L->seal);
     }
     L->up_i = L->down_i = 0;
-    L->sent_bad = L->page_closed = 0;
+    L->sent_bad = L->gone = L->page_closed = 0;
     L->will_n = 0;
     L->gen++;
     L->cut = 0;

@@ -311,15 +311,17 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
         joined, formed, page = (_tagged(out, t) for t in ("JOINED", "FORMED", "PLAYED"))
         deck = _partner_py("ws.link.stats()")
         # THE GOODBYE: the page goes, and its Zero says so for it.
+        # live_stats(): how each socket ended (MOY_LIVE_END_*), then the goodbyes said
         with zero.quiet() as r:
-            wills = r.eval("__import__('moy_net').live_stats()[23]")
+            before = r.eval("__import__('moy_net').live_stats()[18:24]")
         zero.browser().leave()
         left = time.monotonic()
         _until("the %s's match ended once the page went" % glass.PEER,
                lambda: _partner_py("ws.link.stats()['match'] is None"), 20, every=0.5)
         gone_s = time.monotonic() - left
         with zero.quiet() as r:
-            said = r.eval("__import__('moy_net').live_stats()[23]") - wills
+            after = r.eval("__import__('moy_net').live_stats()[18:24]")
+        *ends, said = (n - m for n, m in zip(after, before))
     finally:
         stop.set()
         _partner("tail", "1", "--send", "link leave", "--grep", "LINK|REMOTE")
@@ -356,7 +358,8 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
     print("signal: the page hears the %s at %s dBm, the %s the Zero at %s dBm; its match "
           "ended %.1f s after the page went" % (glass.PEER, [r[4] for r in theirs], glass.PEER,
                                                 [r[4] for r in ours], gone_s))
-    assert said == 1, "the Zero said the page's goodbye once (%d)" % said
+    assert said == 1, ("the Zero said the page's goodbye %d times; its socket ended by the page, "
+                       "silence, a send, a cut, an error: %s" % (said, ends))
 
 
 PARTY = ROOT / "tests" / "fixtures" / "partypack.moy"
