@@ -750,6 +750,7 @@ def test_an_edit_is_what_plays_from_junior_and_from_the_code_tab(board):
     board.pyexec(_CODE, strict=True)
     had, path, seen = _carts(board), None, []
     junior = "ws.editor_app._junior()"          # a handheld's or the desk Editor's
+    shown = "ws.editor_app.junior and 'menu' in (ws.screen, ws.wm.input_holder())"
 
     def plays(what):
         _until(board, "ws.run.player.world is not None and ws.run.player.cart_error is None"
@@ -765,7 +766,7 @@ def test_an_edit_is_what_plays_from_junior_and_from_the_code_tab(board):
 
     try:
         board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
-        _until(board, "ws.screen == 'menu' and %s is not None" % junior, "opened a new game")
+        _until(board, "%s and %s is not None" % (shown, junior), "opened a new game")
         new = board.pyval("ws.cart['path']", strict=True)
         assert new not in had, new
         path = new
@@ -780,7 +781,7 @@ def test_an_edit_is_what_plays_from_junior_and_from_the_code_tab(board):
             board.pyexec("ws.defer(ws.editor_app.junior_play)", strict=True)
             plays(what)
             board.pyexec("ws.editor_app.junior_full_back()", timeout=20, strict=True)
-            _until(board, "ws.screen == 'menu' and ws.editor_app.junior", "came back")
+            _until(board, shown, "came back")
             board.drain(1.0)
         board.pyexec("ws.text.set_menu_view('code')", timeout=20, strict=True)
         _until(board, "ws.menu_view == 'code' and ws.editor is not None", "showed the code")
