@@ -96,9 +96,13 @@ def test_one_request_refused_by_itself_stops_nothing(tmp_path, monkeypatch):
 def test_a_home_that_hangs_is_in_doubt_as_its_line_is_gone(glass):
     """With nothing answered, not once the request gives up half a minute later."""
     glass.home.line = None
-    glass.slowly(10 ** 9)
+    glass.slowly(7)
     glass.cut()
-    glass.until(lambda: glass.link() == "lost", 12)
+    glass.until(lambda: glass.link() == "lost" and _lock(glass) == "Not there now", 12)
+    glass.home.states["sensor.kitchen_temperature"]["state"] = "31.2"
+    glass.slowly(0)
+    glass.until(lambda: glass.link() == "ok", 12)
+    glass.until(lambda: glass.s("t2") == "31\u00b0" and _lock(glass) == "Locked" and _lamp(glass) == "true", 6)     # all of it is asked for at once
 
 
 def test_a_leak_sensor_that_is_a_plain_switch_now_rings_at_no_door(glass):

@@ -293,6 +293,20 @@ def test_a_lost_link_says_so_and_comes_back_by_itself(app):
     app.tick(ms=1000, until="A.link == 'ok' and H['sensor.kitchen_temperature']", most=40)
 
 
+def test_all_of_it_is_asked_for_again_once_a_home_in_doubt_answers(app, monkeypatch):
+    """Its answer took long and there is no line: the page shows nothing of what stood before."""
+    from runtime.system import host_app
+    app.lua("A.line:close() A.line = nil A:watch({ 'sensor.kitchen_temperature', 'light.hall_light' })")
+    app.tick(until="H['sensor.kitchen_temperature'] and H['light.hall_light'] and not A.r")
+    monkeypatch.setattr(host_app.dev_http, "auto_run", False)
+    app.lua("A.due['light.hall_light'] = 0")
+    app.tick(until="A.link == 'lost'")
+    app.lua("H = {}")
+    monkeypatch.setattr(host_app.dev_http, "auto_run", True)
+    host_app.moy_http.run()
+    app.tick(until="H['light.hall_light'] and H['sensor.kitchen_temperature']", most=20)        # (4 s; its turn is 30)
+
+
 def test_what_a_person_asked_for_is_never_sent_again(app):
     app.home.up = False
     app.lua("A:say('pause the music', function(text, why) D = why end)")
@@ -316,6 +330,20 @@ def test_a_helper_that_thinks_for_a_minute_is_waited_for(app):
     say(id=msg["id"], type="result", success=True, result=app.home.converse(msg))
     app.tick(until="D ~= nil")
     assert app.value("D").startswith("It is ")
+
+
+@pytest.mark.parametrize("line", ["whole", None])
+def test_a_source_that_is_closed_tells_who_still_waits(app, line):
+    """The service makes one anew by itself, as a sign-in is renewed."""
+    app.home.instead = lambda handler, how, *a: how == "LINE"        # it answers nothing more
+    app.home.line = line
+    app.lua("A:close() A = HomeAssistant({ address = A.address, secret = 'home', talker = 'x' })")
+    if line:
+        app.tick(until="A.line.up")
+    app.lua("""TOLD = {} local function put(what) return function(ok) TOLD[#TOLD + 1] = what .. tostring(ok) end end
+        A:act({ 'light.hall_light' }, 'on', nil, put('lamp ')) A:guard('lock.front_door', 'lock', nil, put('door ')) A:say('hello', put('ask '))
+        A:who(put('who ')) A:look(put('look ')) A:close()""")
+    assert sorted(app.value("table.concat(TOLD, ',')").split(",")) == ["ask nil", "door nil", "lamp nil", "look nil", "who nil"]
 
 
 def test_a_refused_token_stops_it_asking(app):

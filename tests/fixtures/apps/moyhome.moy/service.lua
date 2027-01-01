@@ -672,7 +672,7 @@ end
 
 -- The home itself answered: no other machine at its address, and no proxy in its place.
 function Src:good()
-    if self.tries > 0 then self:again() end
+    if self.tries > 0 or self.link == "lost" then self:again() end
     self.tries, self.no, self.link = 0, 0, "ok"
 end
 
