@@ -1,3 +1,16 @@
+# Map (grep -n a name to jump there):
+#   _open                    Moy's Jump open in Junior
+#   _round                   one round: every page, a game played and left
+#   test_junior_opens_plays_and_gives_its_memory_back  ten rounds, and what they keep
+#   test_junior_answers_a_finger  a tap's first picture, a scroll's frames
+#   test_junior_draws_with_stack_to_spare  the VM's stack under a page's draw
+#   test_a_game_made_by_keys_alone_plays_its_last_rule  no finger on the glass
+#   test_undo_outlives_the_visit_and_answers_at_once  Undo after a visit, and its time
+#   test_an_edit_holds_no_frame  the loop's longest trip after an edit
+#   test_a_quick_edit_holds_no_frame_beside_the_save_before_it  two edits in a row
+#   test_junior_opens_beside_both_radios_and_music  the memory with all of it on
+#   test_a_game_started_after_juniors_is_left_as_it_is  the next game's folder, byte for byte
+#   test_the_editor_saves_into_the_cart_it_shows  three games in windows, on a desk
 """Editor Junior on a handheld (runtime/editors/junior_small.py): every page
 opened, a game played and come back from, ten times round, and what that
 leaves of the heap, the internal SRAM and the PSRAM; what a page's frame
