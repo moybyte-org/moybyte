@@ -438,6 +438,25 @@ def test_a_write_marks_the_store_dirty_and_persists_it(sp):
     assert not s.dirty() and s.flush() is True and len(wrote) == 5
 
 
+def test_a_write_that_did_not_land_leaves_the_store_dirty(sp):
+    """`unlanded`: the next write carries the rows, whose gen is as it was.
+    It is for a write that failed, most likely with the memory full: on the VM
+    it runs with the heap locked."""
+    wrote = []
+    s = _into(wrote, sp.Settings)
+    s.set("fs", 3)
+    g = s.gen()
+    try:
+        from micropython import heap_lock, heap_unlock
+    except ImportError:
+        heap_lock = heap_unlock = lambda: None
+    heap_lock()
+    s.unlanded()
+    heap_unlock()
+    assert s.dirty() and s.gen() == g and len(wrote) == 1
+    assert s.flush() is True and wrote[1:] == ['{"fs": 3}'] and not s.dirty()
+
+
 def test_the_generation_counts_every_change_clean_or_not(sp):
     """`gen` moves on each set, delete and load and on nothing else, a write
     landing or not: a reader keyed on the rows compares it, not their text."""

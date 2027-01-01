@@ -98,6 +98,7 @@ _SIGS = (
     ("mg_backdrop", [_P, _Z, _I, _I, _I, _I, _I, _P, _Z, ctypes.c_uint16, _I,
                      _I, _I, _I, _I], _I),
     ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _U32, _U32, _I, _I, _I, _I], _I),
+    ("mg_drawing_fault", [_P, _Z, _P, _Z], None),
     ("mg_drawing_moved", [_P, _Z, _U32, _P, _Z, _U32, _I, _I, _U32, _P], _I),
     ("mg_drawing_drift", [_P, _P, _I, _P, _I], _I),
     ("mg_drawing_follow", [_P, _Z, _P, _I, _P, _Z, _I, _I, _P], _I),
@@ -299,6 +300,13 @@ def drawing(buf, w, h, file, swap, cx0, cy0, cx1, cy1, t=0):
     assert cap >= w * h
     return _lib().mg_drawing(ctypes.cast(arr, _P), int(w), int(h), bytes(file), len(file),
                              1 if swap else 0, int(t), 0, int(cx0), int(cy0), int(cx1), int(cy1))
+
+
+def drawing_fault(file):
+    """Why `drawing` draws nothing of a file, as an app's log says it."""
+    out = ctypes.create_string_buffer(96)
+    _lib().mg_drawing_fault(bytes(file), len(file), ctypes.cast(out, _P), len(out))
+    return out.value.decode()
 
 
 def drawing_place(file, w, h, t):

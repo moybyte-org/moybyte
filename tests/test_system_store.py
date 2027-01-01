@@ -20,6 +20,8 @@ breaks -- which is why they are pinned directly rather than left to the goldens:
 import sys
 import types
 
+import pytest
+
 from runtime import crash_guard, host_app, moy_carts, system_store
 from ws_helpers import build_ws, settle_badges
 
@@ -460,6 +462,82 @@ def test_a_write_that_failed_is_made_again_at_the_way_out(tmp_path, monkeypatch)
     full.clear()
     assert ws.prefs.write_now()
     assert not ws.system.dirty() and _on_card(ws, "volume") == 7
+
+
+def test_a_write_refused_with_the_heap_full_is_owed(tmp_path, monkeypatch):
+    """Python's own heap full: the write is refused and so is the line that
+    says it. The way out still makes the write, and until then does not
+    answer that the rows are kept."""
+    ws, drv = _behind(tmp_path)
+    full = [1]
+    view = type(ws.system).file_view
+
+    def refused(fn):
+        def call(*a):
+            if full:
+                raise MemoryError()
+            return fn(*a)
+        return call
+    monkeypatch.setattr(type(ws.system), "file_view", refused(view))
+    monkeypatch.setattr(system_store, "_err_text", refused(system_store._err_text))
+    ws.system.set("volume", 7)
+    for _ in range(2):
+        with pytest.raises(MemoryError):
+            ws.prefs.write_now()
+    assert ws.system.dirty()
+    full.clear()
+    assert ws.prefs.write_now()
+    assert not ws.system.dirty() and _on_card(ws, "volume") == 7
+
+
+def _store_copy(ws):
+    """The console's store, its functions this test's to replace; the store."""
+    store = ws.carts_store
+    ws.carts_store = types.SimpleNamespace(
+        **{k: getattr(store, k) for k in dir(store) if not k.startswith("__")})
+    return store
+
+
+def test_the_saver_s_failed_write_is_owed_with_the_heap_full(tmp_path, monkeypatch):
+    """The saver could not write, and Python's heap has room neither for a
+    value nor for the line that says it: the way out makes the write again,
+    and nothing answers that the rows are kept before it landed."""
+    ws, drv = _behind(tmp_path)
+    store = _store_copy(ws)
+    ws.carts_store.save_system_behind = lambda text, root: None
+    ws.carts_store.system_saved = lambda root, wait=False: False
+    ws.system.set("volume", 7)
+
+    def refused(*a, **kw):
+        raise MemoryError()
+    with monkeypatch.context() as full:
+        for name in ("keys", "text", "set_text"):
+            full.setattr(type(ws.system), name, refused)
+        full.setattr(system_store, "print", refused, raising=False)
+        for _ in range(2):
+            with pytest.raises(MemoryError):
+                ws.prefs.write_now()
+    assert ws.system.dirty()
+    ws.carts_store = store
+    assert ws.prefs.write_now()
+    assert not ws.system.dirty() and _on_card(ws, "volume") == 7
+
+
+def test_an_app_s_prefs_the_store_refused_are_said_at_the_way_out(tmp_path):
+    """A restart asks first: an app's prefs whose write failed wait in their
+    store, and the way out makes the write or says it could not."""
+    ws, drv = _behind(tmp_path)
+    store = _store_copy(ws)
+
+    def refused(*a):
+        raise OSError(28, "full")
+    ws.carts_store.save_prefs_rows = refused
+    rows = ws.app_prefs.rows("demo")
+    rows.set("level", 4)
+    assert rows.dirty() and ws.keep_everything() == ["Settings"]
+    ws.carts_store = store
+    assert ws.keep_everything() == [] and not rows.dirty()
+    assert "demo" in [ns for ns, _text in moy_carts.load_prefs(ws.carts_root)]
 
 
 def test_a_busy_console_writes_within_the_second(tmp_path, monkeypatch):

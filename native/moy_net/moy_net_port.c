@@ -132,7 +132,7 @@ void moy_net_sha256(const void *p, size_t n, uint8_t out[32]) {
 // The machine's own clock, which its system keeps.
 int moy_clock_state(int64_t *at) {
     if (at != NULL) {
-        *at = (int64_t)time(NULL);
+        *at = moy_unix_time();
     }
     return MOY_CLOCK_SYNCED;
 }

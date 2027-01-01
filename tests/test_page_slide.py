@@ -362,7 +362,7 @@ def test_another_look_makes_every_picture_again(tmp_path):
         sl = ws.screens.slide
         _let(ws, drv)
         old = [k[0] for k in sl.kept.values()]
-        sl._asked.append(1)
+        sl._asked[1] = 0
         ws.look.set_theme("night", persist=False)
         _let(ws, drv, 90)
         assert len(sl.kept) == 2 and not any(k.live for k in old)
@@ -797,14 +797,15 @@ def test_a_page_landed_on_shows_what_it_is_built_from_now(tmp_path):
 
 def _asks(monkeypatch, then=lambda: None):
     import moy_mem as mm
-    asked, room = [], mm.room
+    asked, drop = [], mm.drop
+    kept = [mm.cache(64, mm.COVER) for _ in range(9)]       # what an ask finds to drop
 
-    def ask(total, block):
+    def ask(total, pages=False):
         asked.append(total)
-        ok = room(total, block)
+        ok = drop(total, pages) and bool(kept)
         then()
         return ok
-    monkeypatch.setattr(mm, "room", ask)
+    monkeypatch.setattr(mm, "drop", ask)
     return mm, asked
 
 
@@ -818,21 +819,33 @@ def _to_and_fro(ws, drv, n):
 
 
 def test_a_page_with_no_room_for_its_picture_asks_for_it_once(app, monkeypatch):
-    """Whatever the answer, and however long the page shows and slides."""
+    """Whatever the answer, and however long the page shows and slides, until a while has passed."""
+    import moy_mem as mm
+    import screens
+
+    said = set()
+
+    class Asked(dict):
+        def __setitem__(self, key, when):
+            said.add((key, when))
+            dict.__setitem__(self, key, when)
+    monkeypatch.setattr(screens, "ROOM_AGAIN", 1 << 28)
     ws, drv = app
     ws.screens.slide.forget()
-    mm, asked = _asks(monkeypatch)
+    ws.screens.slide._asked = Asked()
+    kept = [mm.cache(64, mm.COVER) for _ in range(40)]      # (an ask drops one where there is one)
     mm.chaos(mm.CHAOS_REFUSE)
     try:
         ws.run.player.face.owe()
         ws.mark_dirty()
         _let(ws, drv, 200)
         _to_and_fro(ws, drv, 4)
-        assert 0 < len(asked) <= 2                  # home, and the page beside it
+        assert 0 < len(said) <= 2             # home, and the page beside it
         assert not ws.screens.slide.kept and ws.run.player.cart_error is None
         _whole(ws, drv)
     finally:
         mm.chaos(mm.CHAOS_OFF)
+        del kept
 
 
 def test_a_page_that_is_given_room_slides(app, monkeypatch):
@@ -881,6 +894,125 @@ def test_the_ledger_is_asked_before_a_page_further_off_gives_its_picture(app, mo
         assert len(asked) == 1 and far not in sl.kept
     finally:
         mm.chaos(mm.CHAOS_OFF)
+
+
+def _goes(ws, drv, x0, dx):
+    """How far the page goes with a finger, which then lifts."""
+    _drag(ws, drv, x0, dx)
+    off = ws.run.player.face.pan[1]
+    _let(ws, drv)
+    return off
+
+
+def test_a_page_that_had_no_room_slides_at_the_next_finger_once_there_is(tmp_path):
+    """Though it is the same page still, and nothing on it moved."""
+    import moy_mem as mm
+    for ws, drv in _rooms(tmp_path, "lua-console"):
+        sl, w = ws.screens.slide, w0(ws)
+        sl.forget()
+        mm.chaos(mm.CHAOS_REFUSE)
+        try:
+            _drag(ws, drv, w * 3 // 4, -w // 2)
+            assert ws.run.player.face.pan[1] == 0 and _page(ws) == "Home"
+            drv.touch_drag(w * 3 // 4, 300)
+            drv.touch_up()
+            drv.frame(1 / 30)
+            assert _page(ws) == "Home"
+        finally:
+            mm.chaos(mm.CHAOS_OFF)
+        assert _goes(ws, drv, w * 3 // 4, -w // 2) > w // 4 and _page(ws) == "Right"
+
+
+@pytest.fixture
+def small(tmp_path):
+    """The app at full screen of a console whose ledger's heap is 32 MB, and a taker of all of it that is free."""
+    import moy_mem as mm
+    mm.fake(32 << 20, 20000)
+    mm.heap_reserve(0, 0, 1 << 20)
+    rooms = _rooms(tmp_path, "lua-console")
+    try:
+        ws, drv = next(rooms)
+        row = mm.row(mm.KERNEL, "a game")
+        held = []
+        for _ in range(2):
+            while (p := mm.take(row, 1 << 18)):
+                held.append(p)
+            ws.screens.slide.forget()               # (the pictures no take dropped)
+        yield ws, drv, mm, held
+        next(rooms, None)
+    finally:
+        mm.fake(0)
+        mm.heap_reserve(0, 0)
+
+
+def test_the_pages_slide_again_after_a_game_that_took_all_the_room(small):
+    """Room that came back and went to what the desk keeps is the page's: a finger sees it, nobody
+    sees the other (guition_p4, 2027-01-01)."""
+    ws, drv, mm, held = small
+    sl, w = ws.screens.slide, w0(ws)
+    n = w * sl.rect[3] * 2
+    _let(ws, drv)
+    assert not sl.kept
+    assert _goes(ws, drv, w * 3 // 4, -w // 2) == 0 and _goes(ws, drv, w // 4, w // 2) == 0
+    desk = []
+    while len(desk) < 2:                            # the game ends, and the desk keeps its own again
+        while mm.stats()[0] < n + (1 << 20) + (1 << 18):
+            mm.give(held.pop())
+        desk.append(mm.cache(n, mm.HELD_PAGE))
+        assert desk[-1].live
+    assert mm.stats()[0] < n + (1 << 20)
+    _let(ws, drv)
+    for _ in range(2):
+        assert _goes(ws, drv, w * 3 // 4, -w // 2) > w // 4
+        assert _goes(ws, drv, w // 4, w // 2) < -w // 4
+
+
+def test_a_console_with_room_for_one_picture_slides_every_page(small):
+    """The shown page's is the one: what comes in is a sketch."""
+    ws, drv, mm, held = small
+    sl, w = ws.screens.slide, w0(ws)
+    while mm.stats()[0] < w * sl.rect[3] * 2 + (1 << 20) + (1 << 18):
+        mm.give(held.pop())
+    _let(ws, drv)
+    for _ in range(3):
+        assert _goes(ws, drv, w * 3 // 4, -w // 2) > w // 4
+        assert _goes(ws, drv, w // 4, w // 2) < -w // 4
+        assert len(sl.kept) <= 1
+
+
+@pytest.mark.parametrize("by", ["touch", "keys"])
+def test_the_pages_slide_after_a_full_screen_game_was_left_by_the_pause_menu(tmp_path, by):
+    """Its card is owed to every buffer as its row is pressed, and the game ends before they are
+    paid: nothing stays owed, so the console rests and a finger takes the page along."""
+    from test_wm_windowed import _Ring
+    for ws, drv in _rooms(tmp_path, "lua"):
+        ring, wm = _Ring(ws, 3), ws.wm
+        ring.settle(drv, 20)
+        rooms = ws.run.player
+        ws.home.launch_named("Star Catcher")
+        ring.settle(drv, 40)
+        assert ws.run.player is not rooms and wm.windows["desktop"].full()
+        ws.pause.show()
+        ring.settle(drv, 20)
+        assert ws.pause.open and wm._pause_rides() and not wm.popover_owed()
+        if by == "keys":
+            for k in ("down",) * 4 + ("a",):
+                drv.press(k)
+                ring.settle(drv, 2)
+        else:
+            x, y, bw, bh = ws.pause._host.box("Quit")
+            drv.touch(x + bw // 2, y + bh // 2)
+            ring.frame(drv)
+            drv.touch_up()
+            ring.frame(drv)
+        assert not ws.pause.open
+        ws.pointer.touched = False
+        ws.toast_until = 0
+        ring.settle(drv, 90)
+        assert ws.run.player is rooms and wm.top_kind() == "desktop" and not wm.popover_owed()
+        ring.settle(drv, 10)
+        assert ring.stacks == [], ring.stacks       # nobody touches it: no frame is drawn
+        assert _goes(ws, drv, w0(ws) * 3 // 4, -w0(ws) // 2) > w0(ws) // 4
 
 
 def test_a_slide_paints_its_rect_once_a_frame(app):

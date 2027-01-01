@@ -62,6 +62,7 @@ PEEK_MOST = 8                   # the frames a peek may take
 # the shown page at rest AGAIN_QUIET frames, and twice as late each time.
 PEEK_SOON, PEEK_AGAIN = 3000, 120000
 PEEK_ROOM = 500                 # a page there was no room for is asked again this soon, once there is
+ROOM_AGAIN = 10000              # ...and the desk's caches make room for one page no sooner than this again
 # A page beside that shows another value now (moy_ui_api_pan's `old`) is looked at PEEK_MOVED ms after
 # its last look at the soonest, up to PEEK_MOVES where its values move on and on.
 PEEK_MOVED, PEEK_MOVES = 1000, 8000
@@ -95,10 +96,10 @@ class Slide:
         self.whose = None       # ...the player that shows them
         self.due = 0            # the page drawn since its picture was kept: 1 under a finger alone, 2 else
         self.calm = 0           # ...the quiet frames since
-        self._asked = []        # the pages the desk's caches were asked to make room for (`_room`)
+        self._asked = {}        # when the desk's caches were dropped for a page's picture (`_room`)
         self._look = 0          # the look an app's page slides in, and whether it has landed
         self._stood = False
-        self._full = 0          # the page whose picture had no room as a finger took it along: until it lifts
+        self._full = 0          # the page whose picture had no room as a finger took it along: until the next press
         self._new = None        # a layer with no picture in it yet (`_new_for`)
         # a peek: the keys of the pages at both sides and of the shown one; the page looked at, its
         # bit in moy_ui_api_pans' word, its frames
@@ -231,6 +232,8 @@ class Slide:
     def _alone(self, player):
         """Whether the running app's page stands where one may slide, with room for its picture."""
         ws = self.ws
+        if self._full and ws.pointer.click:         # another finger, and there may be room by now
+            self._full = 0
         return (self.phase == 0 and getattr(ws.glass_canvas, "PAGE_SLIDE", False) and player.is_app()
                 and not (self._full and self._full == player.face.page_key())
                 and ws.wm.page_rect() is not None)
@@ -280,8 +283,10 @@ class Slide:
 
     def _lacks(self, player, key):
         """Whether page `key` beside the shown one has no picture and may have one."""
-        if key == 0 or self._of(player, key) is not None:
-            return False
+        return key != 0 and self._of(player, key) is None and self._asks(key)
+
+    def _asks(self, key):
+        """Whether page `key` may ask for room now: not PEEK_ROOM after there was none."""
         got = self._missed.get(key)
         return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_ROOM
 
@@ -293,12 +298,16 @@ class Slide:
             if lay.live and (lay.w, lay.h) == (r[2], r[3]):
                 return lay
             lay.release()
-        lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
-        for more in (self._room, self._spare):
-            if not lay.live and more(player, key, r[2] * r[3] * 2):
-                lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
+        lay = self._layer()
+        if not lay.live:
+            lay = self._room(key, r[2] * r[3] * 2) or lay
+        if not lay.live and self._spare(player, key):
+            lay = self._layer()
         self._new = lay if lay.live else None
         return self._new
+
+    def _layer(self):
+        return self.ws.glass_canvas.new_cache(self.rect[2], self.rect[3], _mem.SNAPSHOT)
 
     def _old(self, player, key, moved):
         if self._of(player, key) is None:
@@ -322,8 +331,8 @@ class Slide:
             player.face.owe()
             self.ws.mark_dirty()
             return
-        if self._missed.pop(w[3], None) is not None and w[3] in self._asked:
-            self._asked.remove(w[3])        # what the console keeps may be another by now
+        if self._missed.pop(w[3], None) is not None:
+            self._asked.pop(w[3], None)     # what the console keeps may be another by now
         if not there or self._picture(player, w[3], True) is None:
             self._missed[w[3]] = _ticks_ms()
         was = self._made.get(w[3])
@@ -437,6 +446,8 @@ class Slide:
         """A frame nothing drew in: a page at rest this long is copied (`keep`),
         then the pages beside it that have no picture (`_peek`)."""
         self.calm += 1
+        if self._full and not self.ws.pointer.down:
+            self._full = 0
         rect = self.ws.wm.page_rect() if self._alone(player) else None
         if rect is not None:
             self.rect = rect
@@ -451,8 +462,9 @@ class Slide:
         pan, most = player.face.pan, PAGE_QUIET
         if player.face.peeks() and (self._lacks(player, pan[5]) or self._lacks(player, pan[6])):
             most = PEEK_QUIET
-        if self.calm >= most:
-            self.keep(player, player.face.page_key())
+        key = player.face.page_key()
+        if self.calm >= most and self._asks(key):
+            self.keep(player, key)
 
     def _stamp(self):
         r = self.rect
@@ -475,6 +487,7 @@ class Slide:
             if lay is None:
                 return None
             self._new = None
+            self._missed.pop(key, None)
             got = [lay] + now
             self.kept[key] = got
             take = True
@@ -487,31 +500,42 @@ class Slide:
             self.due = 0
         return got[0]
 
-    def _room(self, player, key, n):
-        """Room for page `key`'s picture of `n` bytes, made by the ledger's
-        own drops in its own order (moy_mem.room): what the desk keeps while
-        the page stands alone over it. Asked once for each page; whether it
-        is there."""
-        if key in self._asked:
-            return False
-        self._asked.append(key)
+    def _room(self, key, n):
+        """A layer for page `key`'s picture of `n` bytes in the room of what the
+        desk keeps while the page stands alone over it, dropped in the ledger's
+        own order, one at a time until the layer can be made: free bytes in too
+        many pieces make none. None where there is none, with nothing dropped
+        where it all adds up to too little."""
+        now, got = _ticks_ms(), self._asked.get(key)
+        if got is not None and _ticks_diff(now, got) < ROOM_AGAIN:
+            return None
         st = _mem.stats()
+        need = n + st[_RESERVE] + st[_STEP]     # what a cache leaves free (moy_mem.c)
         for got in self.kept.values():
             got[0].hold()
-        ok = _mem.room(n + st[_RESERVE] + 3 * st[_STEP], 0)     # what a cache leaves free (moy_mem.c)
+        lay = None
+        while (lay is None or not lay.live) and _mem.drop(need, True):
+            self._asked[key] = now
+            lay = self._layer()
         for got in self.kept.values():
             got[0].unhold()
-        return ok
+        return lay
 
-    def _spare(self, player, key, n):
+    def _spare(self, player, key):
         """The picture of a page that is neither the shown one nor beside it,
-        given back: whether there was one."""
+        given back: whether there was one. For the shown page's own, which it can't
+        slide without, one beside it too, which then comes in as a sketch."""
         near = self._want[:3] if self.phase == 4 else player.face.pan[4:7]
+        shown = self._want[2] if self.phase == 4 else near[0]
+        last = None
         for far in self.kept:
-            if far not in near:
-                self.kept.pop(far)[0].release()
-                return True
-        return False
+            if far not in near or (key == shown != far and self.phase != 3):
+                last = far
+                if far not in near:
+                    break
+        if last is not None:
+            self.kept.pop(last)[0].release()
+        return last is not None
 
     def keep(self, player, key):
         """The running app's page `key`, at rest: its picture, for the slide
@@ -522,8 +546,10 @@ class Slide:
             self.due = 0
         elif self._alone(player):
             self.rect = self.ws.wm.page_rect()
-            self._picture(player, key, True)
-            self.due = 0
+            if self._picture(player, key, True) is None:
+                self._missed[key] = _ticks_ms()     # due still: asked for again once there may be room
+            else:
+                self.due = 0
 
     def forget(self):
         """The pages of the app that ended, given back."""
@@ -535,9 +561,9 @@ class Slide:
             self._new = None
         self.whose = None
         self._full = 0
-        self._asked = []
-        self._missed = {}
-        self._made = {}
+        self._asked.clear()
+        self._missed.clear()
+        self._made.clear()
 
     def leave(self, player):
         """`player`'s run is the front one no more: its pages' pictures are given back, for what

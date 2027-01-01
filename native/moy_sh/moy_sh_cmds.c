@@ -2420,10 +2420,7 @@ static int datecmd(int argc, char **argv) {
     if (*argptr != NULL && argptr[0][0] == '+') {
         fmt = argptr[0] + 1;
     }
-    time_t now = time(NULL);
-#ifdef ESP_PLATFORM
-    now += 946684800;           // a board's clock counts from 2000 (moy_wifi.c)
-#endif
+    time_t now = (time_t)moy_unix_time();
     struct tm tm;
     char buf[128];
     gmtime_r(&now, &tm);

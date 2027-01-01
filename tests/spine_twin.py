@@ -522,6 +522,10 @@ class Settings:
         """True while a change has not reached the file."""
         return self._dirty > 0
 
+    def unlanded(self):
+        """A write said to have landed did not: dirty again, the gen as it was."""
+        self._dirty += 1
+
     def gen(self):
         """The changes since the store was made -- each set, delete and
         load one, written or not -- wrapping at 30 bits."""

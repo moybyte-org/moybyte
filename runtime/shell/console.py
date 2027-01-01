@@ -3296,7 +3296,8 @@ class Workstation:
                 self._settings_layer.commit_name()
             look = self.look.commit()
             self.carts.flush_recent()
-            if not self.prefs.write_now() or look is False:
+            kept = self.prefs.write_now()
+            if not self.app_prefs.flush() or not kept or look is False:
                 left.append("Settings")
         except Exception as exc:  # noqa: BLE001
             print("Moybyte save failed: the settings: %s" % (exc,))

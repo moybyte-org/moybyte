@@ -1935,7 +1935,7 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         .files = W->has_files ? W->files : NULL,
         .kinds = W->kinds[0] ? W->kinds : NULL,
         .journal = 1,
-        .ts = moy_net_time(),
+        .ts = moy_unix_time(),
         .shelf = shelf,
         .shelf_cap = sizeof(shelf),
         .apps = W->has_apps ? W->apps : NULL,

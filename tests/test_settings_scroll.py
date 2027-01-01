@@ -433,8 +433,8 @@ def _back(ws, drv):
         drv.frame(_DT)
 
 
-@pytest.mark.parametrize("kw", [{}, {"sys_size": (800, 1280), "windowed": True, "panel_diagonal_in": 10.1}],
-                         ids=["handheld", "upright desk"])
+@pytest.mark.parametrize("kw", [{}, {"sys_size": (600, 1024), "windowed": True, "panel_diagonal_in": 7.0}],
+                         ids=["handheld", "narrow desk"])
 def test_back_from_a_linked_section_rests_on_its_row(tmp_path, kw):
     """A link opens the section that has its row, one page over the first
     however many came before it, and Back rests on that section's row."""

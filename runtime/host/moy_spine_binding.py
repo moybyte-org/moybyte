@@ -86,6 +86,7 @@ _SIGS = (
     ("moy_settings_delete", [_P, _PCHAR, _SIZE], c.c_int),
     ("moy_settings_forget_service", [_P, c.c_char_p, c.c_int], c.c_int),
     ("moy_settings_dirty", [_P], _U32),
+    ("moy_settings_unlanded", [_P], None),
     ("moy_settings_gen", [_P], _U32),
     ("moy_settings_stamp", [_P, _PCHAR, _SIZE], _U32),
     ("moy_settings_clean", [_P], None),
@@ -517,6 +518,9 @@ def binding(sanitize=False):
 
         def dirty(self):
             return lib.moy_settings_dirty(self._p) > 0
+
+        def unlanded(self):
+            lib.moy_settings_unlanded(self._p)
 
         def gen(self):
             return lib.moy_settings_gen(self._p) & 0x3fffffff

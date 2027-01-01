@@ -1971,7 +1971,8 @@ C app that pings a service and reads the answer.
 
 **Alarms** (`alarms`): `moybyte.at(t, fn)` calls `fn()` once, no
 earlier than `t` in Unix seconds on the wall clock (`moybyte.clock()`, on
-every tier: a board's `time.time()` and Lua's `os.time()` count from 2000;
+every tier: a board's `time.time()` and Lua's `os.time()` count from 2000,
+a compiled program's `time()` from 1970 as the clock does;
 `moybyte.clock_synced()` says whether NTP has set it), answers
 an id `moybyte.cancel` takes, refuses without the permission (Python's
 `OSError`, a Lua error), and lights the screen if the console had gone dark,

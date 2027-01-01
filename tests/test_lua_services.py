@@ -242,7 +242,7 @@ def test_a_service_that_stands_still_keeps_its_timers_and_each_kind_of_event(sch
 moybyte.on("lora", function(who, ev, n) print(ev == 1 and "heard" or "sent") end)
 moybyte.on("http", function() print("http") end)
 moybyte.after(1, function() print("after") end)
-moybyte.at(os.time(), function() print("rang") end)
+moybyte.at(moybyte.clock(), function() print("rang") end)
 local n = 0
 moybyte.every(1, function() n = n + 1 if n == 1 then print("tick") end end)
 """)
@@ -344,8 +344,8 @@ def test_console_calls_are_answered_on_the_vms_task(sched, monkeypatch):
 
 
 ALARMS = """
-local late = moybyte.at(os.time() + 3600, function() print("late") end)
-moybyte.at(os.time(), function() print("rang") end)
+local late = moybyte.at(moybyte.clock() + 3600, function() print("late") end)
+moybyte.at(moybyte.clock(), function() print("rang") end)
 moybyte.cancel(late)
 print(late > 0)          -- one id space: the kernel's
 """
@@ -368,7 +368,7 @@ def test_an_alarm_without_its_permission_is_refused(sched, monkeypatch):
     from runtime import devices
     monkeypatch.setattr(devices, "grants", lambda p: ())
     since = L.next()
-    sched.start(_cart('moybyte.at(os.time(), function() end)'))
+    sched.start(_cart('moybyte.at(moybyte.clock(), function() end)'))
     sched.poll()
     texts = [t for _s, _t, _l, _q, t in os_log.records(since, 128)]
     assert any('moybyte.at needs "alarms"' in t for t in texts), texts

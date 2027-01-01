@@ -983,7 +983,7 @@ static int project_save(const char *root, const char *kind, const char *name,
         // The journal is the project's undo; a failed entry loses one undo
         // step and never the save.
         char *d = project_dir(root, kind);
-        moy_jstep_t st = { .ts = s_clock >= 0 ? s_clock : (int64_t)time(NULL), .at = -1 };
+        moy_jstep_t st = { .ts = s_clock >= 0 ? s_clock : moy_unix_time(), .at = -1 };
         if (d != NULL) {
             moy_journal_base(d, &name, 1, 0, NULL, 0, 0, st.ts, &st.seq);
         }
