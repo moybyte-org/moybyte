@@ -113,18 +113,30 @@ def test_a_divider_follows_the_finger_on_a_page_at_rest(board, tmp_path):
         assert board.pyval("ws.run.player.cart_error", strict=True) is None
         x, y, w, h = board.pyval("ws.wm.windows['desktop'].content_rect()", strict=True)
         assert board.pyval(held, strict=True) == "nil"
-        grip, row = x + 106, y + h // 2         # a desk's units are pixels: 100, and half the gap
-        board.swipe_async(grip, row, grip + 60, row, frames=240)
+
+        def other(row):
+            """The pointer's x, and where row `row` of the frame the panel took last has another
+            colour than its first pixel: the divider's grip half way down, its line alone by the foot."""
+            board.pyexec("ws._g['_row'] = bytearray(%d)\n"
+                         "ws.comp.copy_last_into(ws._g['_row'], %d, %d, %d, %d, 1)"
+                         % (2 * (w - 8), w - 8, x + 4, row, w - 8), strict=True)
+            at, cols = board.pyval(
+                "(lambda b: (ws.pointer.x, [i // 2 for i in range(0, len(b), 2) if b[i:i + 2] != b[:2]]))"
+                "(ws._g['_row'])", strict=True)
+            return at, [x + 4 + i for i in cols]
+
+        row, far = y + h // 2, w // 7
+        grip = other(row)[1]
+        assert grip and grip[-1] - grip[0] < 30, grip
+        at = (grip[0] + grip[-1]) // 2
+        board.swipe_async(at, row, at + far, row, frames=240)
         board.drain(2.0)
-        # where a row of the page clear of the grip has another colour: the divider's line alone
-        at, line = board.pyval(
-            "(lambda c, y: (ws.pointer.x, [i for i in range(%d, %d) if c.pix(i, y) != c.pix(%d, y)]))"
-            "(ws.sys_canvas, %d)" % (x + 4, x + w - 4, x + 50, y + h - 30), strict=True)
+        finger, line = other(y + h - 30)
         board.wait_line("swipe done", 20.0)
         board.drain(0.5)
-        assert at > grip + 10 and line and all(abs(i - at) <= 8 for i in line), (grip, at, line)
-        side = board.pyval(held, strict=True)
-        assert side != "nil" and abs(int(side) - 160) <= 12, "dragged from 100 to 160, it is at %s" % side
+        assert finger > at + 10 and line and all(abs(i - finger) <= 8 for i in line), (at, finger, line)
+        side, now = board.pyval(held, strict=True), other(row)[1]
+        assert side != "nil" and now and abs((now[0] + now[-1]) // 2 - at - far) <= 12, (at, far, side, now)
         board.drain(1.0)
         was = board.pyval(drawn, strict=True)
         board.drain(4.0)
