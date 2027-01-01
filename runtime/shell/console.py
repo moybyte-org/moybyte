@@ -4380,8 +4380,11 @@ class Workstation:
             ed = self._editor_app if h == "menu" else None
             if ed is not None:
                 hand = self.procs.handheld()
-                if not ed.come_back(end=hand) and not hand:
-                    self.wm.move_focus("desktop")
+                if not ed.come_back(end=hand):      # the keys stay with the game
+                    if hand:
+                        self.screen = "desktop"
+                    else:
+                        self.wm.move_focus("desktop")
         # Boot logo: expire the splash before the redraw gate so THIS frame reveals the
         # launcher. While it's live it's an animating source, so the loop keeps flushing
         # it; marking dirty on expiry guarantees the launcher paints on the next frame.

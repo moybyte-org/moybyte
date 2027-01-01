@@ -409,7 +409,7 @@ def test_a_handheld_switching_games_saves_the_editors_tab(tmp_path, tab):
 
 def test_a_handhelds_editor_whose_cart_cannot_be_read_again_says_so(tmp_path, monkeypatch):
     """Back at the Editor behind another game, its cart gone from the heap and
-    not read again: the person is told, once, and the console goes on."""
+    not read again: the person is told, once, and the game goes on."""
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     a, b, _c = _three(ws)
@@ -426,6 +426,12 @@ def test_a_handhelds_editor_whose_cart_cannot_be_read_again_says_so(tmp_path, mo
     for _ in range(5):
         drv.frame(1 / 30)
     assert told == ["Couldn't open Aaa. Try again."]
+    assert ws.wm.stack.kinds() == ["launcher", "menu", "desktop"] and ws.cart["title"] == "Bbb"
+    assert ws.run.player.ns is not None and ws.run.player.cart_error is None
+    monkeypatch.undo()
+    ws.screen = "menu"
+    _frames(drv)
+    assert ws.wm.input_kind() == "menu" and ws.cart["title"] == "Aaa"       # read again, it opens
 
 
 def test_a_store_with_an_overwritten_game_opens_and_saves(tmp_path):
