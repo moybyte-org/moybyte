@@ -1633,9 +1633,7 @@ class EditorApp:
         elif tab == "music":
             ws.saves.save_sounds()
         elif tab == "blocks":
-            with self.project.step():
-                ws.block_ui.commit_workspace_scene()   # the scene pane beside it (#93/#85)
-                ws.block_ui.save_blocks(finish=False)
+            ws.block_ui.save_blocks(finish=False)
         elif tab == "cards":
             ws.saves.save_config()
         return True

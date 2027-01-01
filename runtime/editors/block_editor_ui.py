@@ -568,16 +568,6 @@ class BlockEditorUI:
         if self.blocks_ed is not None:
             self.blocks_ed.cancel_move()
 
-    def commit_workspace_scene(self):
-        """Persist the scene pane if it was edited in the combined workspace
-        (#93/#85). Called from EditorApp.save_current when leaving the Blocks tab --
-        the scene has its OWN commit path (save_scene -> Project.commit_scene),
-        separate from save_blocks. No-op unless a scene editor is built AND dirty,
-        so a blocks-only cart / an untouched scene never writes."""
-        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
-        if se is not None and getattr(se, "dirty", False):
-            self.ws.saves.save_scene()
-
     # -- block editor (#29 Part 2) -------------------------------------------
     #
     # The structured outline. The cursor moves over the flattened script (block rows

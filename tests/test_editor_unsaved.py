@@ -236,6 +236,33 @@ def test_a_block_added_after_the_code_was_looked_at_reaches_the_game(tmp_path):
     assert not moy_carts.load(_cart(ws)["path"]).get("graduated")
 
 
+def test_undo_in_blocks_leaves_the_actor_placed_beside_them(tmp_path):
+    """One pause saves the Blocks pane and the Scene pane, each as its own step."""
+    _fresh(tmp_path, "blocks")
+    ws = _desk(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    ws.editor_desk.switch("blocks")
+    _frames(ws)
+    _pane(ws, "blocks")
+    was = _holds(ws)
+    _block("red")(ws)
+    _pane(ws, "scene")
+    _place(80)(ws)
+    _pane(ws, "blocks")
+    _close(ws)
+    made = _holds(ws)
+    assert made["scenes"] != was["scenes"] and made["blocks"] != was["blocks"]
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    ws.editor_desk.switch("blocks")
+    _pane(ws, "blocks")
+    assert ws.history.undo()
+    _close(ws)
+    got = _holds(ws)
+    assert got["scenes"] == made["scenes"] and got["blocks"] == was["blocks"]
+
+
 # -- a project's own file, written in the text app ------------------------------------------
 
 @pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
