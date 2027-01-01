@@ -1321,6 +1321,10 @@ class EditorApp:
             return hist is None or not (hist.edited() or hist.walked)
 
         p = ws.run.project
+        j = self._junior()
+        owed = j.owes(tab) if j is not None else None       # its pages are these tabs' here
+        if owed is not None:
+            return not owed
         if tab == "code":
             ed = ws.editor
             if ed is None or not p.cart:
@@ -1400,8 +1404,10 @@ class EditorApp:
             ws.notices.notice(MOVED, "The Editor shows it as it is now.")
 
     def _under(self, tab, moved):
-        """Whether one of the `moved` files is tab `tab`'s."""
-        return not moved.isdisjoint(self.ws.history.tab_files(tab) or moved)
+        """Whether one of the `moved` files is tab `tab`'s. In Junior each is:
+        an edit there is one step, whatever files it is in."""
+        return (self._junior() is not None
+                or not moved.isdisjoint(self.ws.history.tab_files(tab) or moved))
 
     @_owned
     def _whose(self, mine):
@@ -1678,9 +1684,8 @@ class EditorApp:
         j = self._junior()
         if j is not None and not p.read_only:
             if self.ws.history.settle(wait=False):      # refused: no save goes before the undone step
-                with j.step():
-                    j.commit()              # its other pages' files
-                    self._save_tabs(soft)   # ...and its rules, whatever tab is open under it
+                with j.step():          # one step of its Undo, whatever files it is in
+                    self._save_tabs(soft)
         else:
             self._save_tabs(soft)
         if finish and p is not None:
@@ -1688,7 +1693,7 @@ class EditorApp:
 
     def _save_tabs(self, soft):
         for tab in self.unsaved():
-            if self.save_tab(tab, soft) and tab != self.tab:
+            if self.save_tab(tab, soft) and tab != self.tab and not self.junior:
                 self.ws.mark_dirty()    # a commit may move what the Editor shows
 
     @_owned
@@ -1706,6 +1711,9 @@ class EditorApp:
         # the saver writes what it goes on from before these tabs' saves
         if not ws.history.settle(wait=tab in ("code", "cards")):
             return False             # the store refused it
+        j = self._junior()
+        if j is not None and j.commit(tab):
+            return True
         if tab == "code" and soft:
             ws.history._autosave_code()
         elif tab == "code":

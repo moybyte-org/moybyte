@@ -287,7 +287,7 @@ def test_a_whole_small_game_is_made_by_a_pad_alone_and_by_keys_alone(child, capf
 
     # and it is all in the cart
     path = ws.cart["path"]
-    j.commit()
+    ws.editor_app.save_current()
     prog = json.load(open(os.path.join(path, "blocks.json")))
     assert [s.when for s in R.strips(prog, hero)][:2] == ["held:lr", "press:a"]
     assert R.tags_of(prog, json.load(open(os.path.join(path, "scenes", "level1.moyscene"))))

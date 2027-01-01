@@ -807,12 +807,19 @@ def _files(c):
     return {f: f.read_bytes() for f in Path(c.path).rglob("*") if f.is_file() and "journal" not in f.parts}
 
 
+EDITS = {"rule": lambda c: c.j.edit(R.add_rule, "hero", "press:b"),
+         "stamp": lambda c: c.j.did(c.j.mapview().put(0, 9, 3)),
+         "level": lambda c: c.j.did(c.j.mapview().add_level()),
+         "beat": lambda c: c.ws.junior_layer.take(("drum", 1)) if c.body == "hand" else c.j.tap(("drum", 1))}
+
+
 @BODIES
 @pytest.mark.parametrize("mine", [True, False])
-def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, mine):
+@pytest.mark.parametrize("edit", sorted(EDITS))
+def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, edit, mine):
     """An earlier copy of the game put back over it, Junior open: it shows that
-    one, as a console just started does. A rule not on the card yet is asked
-    about, and one that was is Undo's."""
+    one, as a console just started does. An edit not on the card yet is asked
+    about, whatever page made it, and one that was is Undo's."""
     c = child(body)
     c.do_draw(0, 1, 1)
     c.do_new(2, 1, 3)
@@ -820,10 +827,14 @@ def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, mine)
     early = _files(c)
     c.do_new(0, 1, 2)
     c.do_level(0, 0, 0)
+    c.do_beat(0, 2, 0)
+    c.take(("tab", "music"))
     _rest(c)
-    c.ws.still_now()
-    c.j.edit(R.add_rule, "hero", "press:b")
+    c.j.mapview().stamp = "t33"
+    EDITS[edit](c)
+    edited = c.game()
     held = bool(c.ws.editor_app.unsaved())
+    assert held == (body == "hand")             # a desk's is on the card at once
     for f in _files(c):
         if f not in early:
             f.unlink()
@@ -837,9 +848,17 @@ def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, mine)
         c.ws.editor_app._whose(mine)
         c.frames(3)
     c.agree()
-    assert _rules(c) == (["press:b"] if held and mine else [])
-    if not (held and mine):
-        assert c.j.mapview().count() == 1 and not _drawer(c, K.GROUND)
+    if held and mine:
+        doc = {"rule": "blocks", "beat": "sounds"}.get(edit, "scenes")     # the rest is the other writer's
+        now = c.game()[doc]
+        if edit == "level":
+            assert edited[doc]["level3"] == now.get("level3"), sorted(now)
+        elif edit == "stamp":
+            assert edited[doc]["level1"] == now["level1"]
+        else:
+            assert edited[doc] == now
+    else:
+        assert c.j.mapview().count() == 1 and not _drawer(c, K.GROUND) and _rules(c) == []
     assert c.j.can_undo()
     was, shown = c.game(), c.shown()
     _home(c)

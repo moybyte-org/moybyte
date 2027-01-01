@@ -355,6 +355,10 @@ class JuniorMusic(_ClipHost):
         self._carry()
         self.flash = (_ticks_ms(),)
 
+    def owes(self):
+        """Whether the song holds an edit that is in no file yet."""
+        return self._me is not None and self._me.dirty
+
     def commit(self):
         me = self._me
         if me is not None and me.dirty:

@@ -116,13 +116,15 @@ class JuniorPaint:
         if self.tool == "erase":
             self.tool = "pen"
 
+    def owes(self):
+        """Whether the backdrop picture holds a stroke that is in no file yet."""
+        return self._text is not None and self._doc_of == self.ws.run.project.cart.get("path")
+
     def commit(self):
         """The backdrop picture written where a stroke moved it
         (`Junior.commit`)."""
-        project = self.ws.run.project
-        if self._text is not None and self._doc_of == project.cart.get("path"):
-            if project.commit_image(BACKDROP, self._text):
-                self._text = None
+        if self.owes() and self.ws.run.project.commit_image(BACKDROP, self._text):
+            self._text = None
 
     # -- the backdrop picture ---------------------------------------------------
 

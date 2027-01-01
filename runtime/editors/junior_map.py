@@ -87,7 +87,6 @@ class JuniorMap:
         self._me = None
         self._se = {}               # scene name -> (SceneEditor, the text it was built on)
         self._owed = set()          # scenes edited and not yet written
-        self._cfg_owed = False      # a width set and not yet written
         self._press = None          # (x, y, cam) of a press on the page
         self.panned = False
         self.cursor = None          # the cell the keys stamp on, in the level
@@ -227,9 +226,12 @@ class JuniorMap:
         self._se[name] = (se, text)
         self._owed.add(name)
 
+    def owes(self):
+        """Whether it holds an edit of a level's things that is in no file yet."""
+        return bool(self._owed)
+
     def commit(self):
-        """What the page edited, written: the map and each scene it touched
-        (`EditorApp.save_current` while Junior is up)."""
+        """Each scene the page edited, written (`Junior.commit`)."""
         p = self._project()
         for name in sorted(self._owed):
             got = self._se.get(name)
@@ -238,12 +240,6 @@ class JuniorMap:
             elif got is not None:
                 p.commit_scene(name, got[0].serialize())
         self._owed = set()
-        tm = p.tilemap
-        if tm is not None and tm.dirty:
-            p.commit_map()
-        if self._cfg_owed:
-            self._cfg_owed = False
-            p.commit_config()
 
     def snapshot(self, n, x0, y0, side):
         """The `side`-pixel square of level `n` at (`x0`, `y0`) in the level,
@@ -453,7 +449,7 @@ class JuniorMap:
         self._se.pop(name, None)
         self._owed.add(name)
         if p.config is not None and p.config.pop(self._key(n), None) is not None:
-            self._cfg_owed = True
+            p.config_owed = True
         return self._end(n)
 
     def widen(self, n, d):
@@ -474,7 +470,7 @@ class JuniorMap:
         if self._key(n) not in self._config():
             self._move_home(n)
         self._project().config[self._key(n)] = now
-        self._cfg_owed = True
+        self._project().config_owed = True
         return self._end(n)
 
     def _move_home(self, n):

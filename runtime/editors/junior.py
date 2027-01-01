@@ -422,15 +422,34 @@ class Junior:
             self.play_level(n)
         self.hints.stuck()
 
-    def commit(self):
-        """What the Map, Paint and Music pages edited, written
-        (`EditorApp.save_current`)."""
-        p = self.ws.run.project
-        if p.sheet is not None and p.sheet.dirty or p.flags_dirty:
-            p.commit_sprites()
-        for v in (self._map, self._paint, self._music):
-            if v is not None:
-                v.commit()
+    def owes(self, tab):
+        """Whether its own pages hold an edit of `tab`'s that is in no file
+        yet: the levels, the song, the backdrop picture (`EditorApp.unsaved`).
+        None: the Editor knows what else the tab holds."""
+        if tab == "scene":
+            return self._map is not None and self._map.owes()
+        if tab == "music":
+            return self._music is not None and self._music.owes()
+        if tab == "paint" and self._paint is not None and self._paint.owes():
+            return True
+        return None
+
+    def commit(self, tab):
+        """What its own pages hold of `tab`, written (`EditorApp.save_tab`).
+        False: the tab's own save writes it."""
+        if tab == "scene":
+            self._map.commit()
+        elif tab == "music":
+            self._music.commit()
+        elif tab == "paint":
+            p = self.ws.run.project
+            if p.sheet is not None and p.sheet.dirty or p.flags_dirty:
+                p.commit_sprites()
+            if self._paint is not None:
+                self._paint.commit()
+        else:
+            return False
+        return True
 
     def step(self):
         """One save of Junior's, one step of Undo whatever files it writes:
