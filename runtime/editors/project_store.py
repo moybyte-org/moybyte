@@ -1170,7 +1170,8 @@ class ProjectStore:
                 return
             self.world_owed = False
             self.saver_wait(manifest=True)
-            self.ws.with_sd(lambda: store.follow_blocks(cart))
+            if self.ws.with_sd(lambda: store.follow_blocks(cart)):
+                self.look(("manifest.json",))
 
     def _make_steps(self, prog):
         import blocks as _blocks_mod
@@ -1201,7 +1202,8 @@ class ProjectStore:
             rows.insert(0, ("blocks.json", tree_text(out), False))
         self.saver_wait(manifest=True)
         self.must_write()
-        ws.with_sd(lambda: store.follow_blocks(cart, src))
+        if ws.with_sd(lambda: store.follow_blocks(cart, src)):
+            self.look(("manifest.json",))
         yield _blocks_mod.FRESH         # the last hands them to the saver
         if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
@@ -1213,7 +1215,8 @@ class ProjectStore:
         self.code_bad = None
         if self._based is not None:
             self._based[1].discard("main.py")       # changed with no entry of its own
-        o = _Out(_Step(self), _group(), lambda _o, _s, rc: self._code_refused(prog, rc) if rc else None)
+        o = _Out(_Step(self), _group(), lambda _o, _s, rc: self._code_refused(prog, rc) if rc
+                 else self.look([r[0] for r in rows]))
         ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], o.group, rows))
         _OUT.append(o)
         self.saver_look()

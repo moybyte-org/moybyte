@@ -1066,7 +1066,7 @@ def follow_blocks(cart, src=None):
     its `world.view` "side". Its `input` is what the code reads (`_inputs`). A
     game whose code is hand-written now keeps its extension and its view,
     whatever that code says. `cart` follows in RAM, and one with no folder is
-    that alone."""
+    that alone. True where it wrote the manifest."""
     if src is None:
         src = cart.get("src")
     if src is None:
@@ -1119,11 +1119,13 @@ def follow_blocks(cart, src=None):
         man[VENDOR_KEY] = dict(vendor(man), world=world)
         if not path:
             cart["world"] = world
-    if path and json.dumps(man) != before:
+    wrote = bool(path) and json.dumps(man) != before
+    if wrote:
         _write_atomic(path + "/manifest.json", json.dumps(man))
     cart["extensions"] = exts
     cart["fps"] = fps
     cart["input"] = reads
+    return wrote
 
 
 def _inputs(cart, src):

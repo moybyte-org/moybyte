@@ -10,7 +10,7 @@ import pytest
 
 from runtime import host_app
 from tests.test_editor_unsaved import _desk, _quiet
-from tests.test_undo_everywhere import (_cart, _doc, _frames, _fresh, _holds, _idle, _place, _put,
+from tests.test_undo_everywhere import (_block, _cart, _doc, _frames, _fresh, _holds, _idle, _place, _put,
                                         _show, _stroke, _type)
 PUSHED = "# pushed\ndef _draw():\n    cls(7)\n"
 
@@ -29,7 +29,7 @@ def _opened(tmp_path, desk, tab, base="py"):
 
 def _tab(ws, tab):
     if ws.editor_desk is not None:
-        ws.editor_desk.switch({"code": "code", "paint": "art", "cards": "settings"}[tab])
+        ws.editor_desk.switch({"code": "code", "paint": "art", "cards": "settings", "blocks": "blocks"}[tab])
         _frames(ws)
     else:
         _show(ws, tab)
@@ -57,6 +57,23 @@ def test_a_pushed_script_is_shown_and_typed_on(tmp_path, desk):
     while ws.history.undo():
         pass
     assert ws.editor.text() == PUSHED
+
+
+@both
+def test_what_the_blocks_make_is_the_editors_own_write(tmp_path, desk):
+    """The shelf read again between a Blocks save and the next: the program the
+    save wrote after it is no push."""
+    ws, d = _opened(tmp_path, desk, "blocks", "blocks")
+    for color in ("red", "blue"):
+        made = (d / "main.py").read_text()
+        _block(color)(ws)
+        ws.history._seal_active_local()
+        _quiet(ws)
+        ws.run.project.finish_code()
+        assert (d / "main.py").read_text() != made
+        ws.carts.synced()
+        _frames(ws, 3)
+        assert ws.said == [] and not ws.confirm.open
 
 
 @both
