@@ -254,6 +254,8 @@ class EditorApp:
         else the code editor. A cart whose MANIFEST is broken lands on Config
         whatever its (unreadable) schema says: that tab is where the break is
         reported and where the file that caused it is offered."""
+        if project is not self.project:
+            self.restart_owed, self.start_owed = False, ()      # the game's before it
         self.project = project
         self._tab_was = self._asked = None
         project.look()

@@ -2540,6 +2540,25 @@ def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
     assert not ws.editor.dirty and ws.cart["src"].startswith("# hi\n")
 
 
+def test_a_restart_one_game_owes_is_not_the_next_ones(desk):
+    """Restart is lit for the game that was changed: another one opened in
+    the Editor has nothing to start again for, and Play goes on with it."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    ws.editor.goto_row(0, 0)
+    _typed_and_idle(ws, drv, "# hi\r")
+    app = ws.editor_app
+    assert app.restart_owed and app.start_owed
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == "Star Catcher"))
+    drv.frame(DT)
+    assert not app.restart_owed and app.start_owed == ()
+    ws.editor_desk.switch("art")
+    drv.frame(DT)
+    starts = _starts(ws)
+    app.leave()
+    assert starts[0] == 0
+
+
 def test_an_undo_walk_beside_the_playtest_rebuilds_the_code_it_types_in(desk):
     """An undo that walks the journal beside the playtest gives the Code
     pane, which holds the keys, an editor over the restored code, the
