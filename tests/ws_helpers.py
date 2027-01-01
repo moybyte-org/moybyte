@@ -379,12 +379,17 @@ def quiesce(ws):
 
 
 def no_unlock_banner(ws):
-    """Every badge already found, so nothing a test opens raises the unlock
-    banner (achievements_ui), whose card at the foot of the glass would
-    cover the pixels it reads, its shine moving with the clock."""
-    from runtime import achievements
+    """Every badge already found and no unlock banner up, the one of a cart
+    opened before this included, so none (achievements_ui) covers the pixels
+    a test reads, its card at the foot of the glass and its shine moving with
+    the clock."""
+    from runtime import achievements, chrome_ops
     settle_badges(ws)
     ws.ach.seed({a["id"]: 0 for a in achievements.SHELL})
+    if ws.toast_until:
+        ws.toast_until = 0
+        chrome_ops._moy_play().chrome_toast_arm("", "", "", False, 0)     # the kernel's copy
+        ws.mark_dirty()
     return ws
 
 
