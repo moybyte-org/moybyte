@@ -297,8 +297,9 @@ def _kept():
                 with open(at + end, 'rb') as f:
                     raw = f.read()
                 break
-            except OSError:
-                pass
+            except OSError as x:
+                if x.errno != 2:        # not there; a file that will not read is no missing one
+                    raise
         n = struct.unpack_from('<I', raw)[0] if raw else 0
         whole = len(raw) in (0, 49152)
         for i in range(1, len(raw) // 4):
@@ -324,8 +325,8 @@ def _kept(board):
 def _said(lines, name):
     """The last count the game said it had written of `name`, 0 on a board
     whose port goes with the restart."""
-    got = [int(ln.rsplit(" ", 1)[1]) for ln in lines if "%s kept " % name in ln]
-    return got[-1] if got else 0
+    got = re.findall(r"%s kept (\d+)" % name, "\n".join(lines))   # a boot's text may follow the count
+    return int(got[-1]) if got else 0
 
 
 def _whole(board, was, lines, how, wrote=True):
