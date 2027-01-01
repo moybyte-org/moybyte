@@ -171,11 +171,8 @@ class PythonProcs:
         Answers its pid, or None where it ended in its start."""
         import app_perms
         s = self.sched
-        src = cart.get("src")
-        if src is None:
-            import moy_carts
-            src = moy_carts.source_text(cart)   # a compiled copy's cart: its main's text
-        src = src or ""
+        import moy_carts
+        src = moy_carts.source_text(cart) or ""     # a compiled copy's cart: its main's text
         if "asyncio" in src:
             import aio
             aio.install(s)

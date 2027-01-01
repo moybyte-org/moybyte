@@ -179,11 +179,11 @@ def bigs(loop):
 
     edit("press:b")
     gc.collect()
-    was = len(ws.cart["src_text"])
+    was = len(ws.cart["src"])
     gc.big(1025, True)
     edit("press:x")
     _n, log = gc.big(0)
-    out["edit"] = [was, len(ws.cart["src_text"]), p.code_owed(), [list(t) for t in log]]
+    out["edit"] = [was, len(ws.cart["src"]), p.code_owed(), [list(t) for t in log]]
     ws.home.go_home()
     _steps(loop, 20)
 

@@ -1072,8 +1072,8 @@ class ProjectStore:
         self.make_code()
         self.follow_world()
         self.saver_wait()
-        if self.cart is not None and self.cart.get("src_text") is not None:
-            moy_carts.source_text(self.cart)
+        if self.cart is not None:
+            moy_carts.src_of(self.cart)
 
     def follow_world(self):
         """The manifest's world as large as the scenes saved ask of it. The
@@ -1124,7 +1124,7 @@ class ProjectStore:
         yield _blocks_mod.FRESH         # the last hands them to the saver
         if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
-        cart["src"], cart["src_text"], cart["mpy"] = None, src, None
+        cart["src"], cart["mpy"] = src, None
         prog["made"] = made
         prog.pop("owed")
         self._made_base = None
@@ -1155,7 +1155,7 @@ class ProjectStore:
         self._made_for = cart
         self._made_base = None
         prog = cart.get("blocks")
-        src = cart.get("src")
+        src = moy_carts.src_of(cart)
         mainf = cart.get("main", "main.py")
         if (cart.get("graduated") or prog is None or src is None
                 or mainf != "main.py" or prog.get("owed")):

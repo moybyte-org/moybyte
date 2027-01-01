@@ -1318,7 +1318,7 @@ class EditorApp:
             cart = ws.cart
             if ed is None or not cart:
                 return False
-            return (self._code_is_src(ed, cart.get("src"))
+            return (self._code_is_src(ed, _carts.src_of(cart))
                     and _quiet(proj._code_history() if proj is not None else None))
         if tab == "paint":
             sh = ws.sheet

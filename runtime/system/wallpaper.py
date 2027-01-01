@@ -770,8 +770,9 @@ class Wallpaper:
 
     def _source(self):
         """The script as it stands, the Editor's where it is open."""
+        import moy_carts
         p = self._opened()
-        return (self._wp_cart if p is None else p.cart).get("src")
+        return moy_carts.src_of(self._wp_cart if p is None else p.cart)
 
     def _sheet(self):
         """...and the sheet."""
@@ -933,9 +934,7 @@ class Wallpaper:
                                      _Project(cart, sheet, tilemap, flags, pmem, cfg))
         if names is not None:
             names(ns)
-        if src is None:
-            src = cart.get("src")
-        if src is None:                 # a compiled copy's cart, or a slim one
+        if src is None:                 # (a compiled copy's cart and a slim one hold none)
             import moy_carts
             src = moy_carts.source_text(cart)
         exec(compile(src, name, "exec"), ns)
@@ -1590,12 +1589,12 @@ class Wallpaper:
         previews -- and, for a per-glass wallpaper, of the quiet rectangles
         its preview lays out around. Rehydrates a slimmed cart (#66) just
         long enough to read it."""
-        src = cart.get("src")
+        import moy_carts
+        src = moy_carts.src_of(cart)
         if src is None:
             ws = self.ws
             try:
                 ws.carts.rehydrate(cart)
-                import moy_carts
                 src = moy_carts.source_text(cart)
             finally:
                 if cart is not ws.run.fat_cart:

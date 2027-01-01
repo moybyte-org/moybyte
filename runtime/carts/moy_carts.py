@@ -747,14 +747,23 @@ def compiled_copy(cart):
     return (cart or {}).get("mpy")
 
 
+def src_of(cart):
+    """`cart`'s main as it is in RAM, a str, or None where the load left it in
+    the folder. `src` is a text outside Python's heap (moy_store.text_of) from
+    when its blocks made it until the first who asks for it here."""
+    src = cart.get("src")
+    if src is not None and not isinstance(src, str):
+        src = cart["src"] = str(src, "utf-8")
+    return src
+
+
 def source_text(cart, name=None):
     """The in-RAM text of ONE of `cart`'s scripts, or None when it has no such
     file: THE reader of a script's text. `name` None -- or main's own name --
     is `src`. A script whose text the load left in the folder (`src` or a
     source's text None: a compiled copy beside it, `compiled_copy`, or a lean
     load's Lua script, `load`) is read from the folder the first time it is
-    asked for. A main just made of its blocks is `src_text`, a text outside
-    Python's heap (moy_store.text_of), till it is asked for. A compiled cart's `src/` files load as names alone, each read
+    asked for. A compiled cart's `src/` files load as names alone, each read
     here the first time it is asked for."""
     if not cart:
         return None
@@ -762,12 +771,8 @@ def source_text(cart, name=None):
         srcs = cart.get("src_after") or ()
         name = name if name is not None else (srcs[0][0] if srcs else None)
     elif name is None or name == cart.get("main", "main.py"):
-        if cart.get("src") is None:
-            text = cart.pop("src_text", None)
-            if text is not None:
-                cart["src"] = text if isinstance(text, str) else str(text, "utf-8")
-            elif cart.get("path"):
-                cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
+        if src_of(cart) is None and cart.get("path"):
+            cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
         return cart.get("src")
     for key in ("src_before", "src_after"):
         for i, (n, text) in enumerate(cart.get(key) or ()):
@@ -1049,8 +1054,8 @@ def follow_blocks(cart, src=None):
     game whose code is hand-written now keeps its extension and its view,
     whatever that code says. `cart` follows in RAM, and one with no folder is
     that alone."""
-    if src is None and cart.get("src") is None:
-        src = cart.get("src_text")
+    if src is None:
+        src = cart.get("src")
     if src is None:
         try:
             src = source_text(cart)

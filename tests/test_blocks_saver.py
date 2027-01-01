@@ -94,12 +94,75 @@ def test_the_code_is_no_string_till_it_is_asked_for(tmp_path, monkeypatch):
     from runtime import history_router
     assert did.count((history_router.HEAP_LAST,)) == 1          # before the last piece starts the saver
     cart, src = ws.cart, blocks.compile_blocks(prog)
-    assert cart["src"] is None and cart["src_text"] == _disk(ws)[1] == src
+    assert cart["src"] == _disk(ws)[1] == src
+    asked, real_of = [], moy_carts.src_of
+    monkeypatch.setattr(moy_carts, "src_of", lambda c: asked.append(c) or real_of(c))
     ws.run.project.world_owed = True
     ws.run.project.follow_world()
-    assert cart["src"] is None                                  # the manifest reads the text as it is
+    assert not asked                                            # the manifest reads the text as it is
     ws.run.project.finish_code()
-    assert cart["src"] == src and "src_text" not in cart
+    assert asked == [cart] and cart["src"] == src
+
+
+AWAY = r"""
+def away(loop):
+    import junior_rules, moy_carts, time
+    ws = loop.ws
+    out = {}
+
+    def steps(n):
+        for _ in range(n):
+            loop.step()
+
+    def held(cart):
+        return sorted(k for k, v in cart.items() if type(v).__name__ == "Text")
+
+    def edited(key):
+        ws.junior_layer.junior.edit(junior_rules.add_rule, "", key)
+        steps(20)
+        t = time.ticks_ms()
+        while (p.code_owed() or p.saver_busy()) and time.ticks_diff(time.ticks_ms(), t) < 30000:
+            loop.step()
+        return held(cart)
+
+    def changed():
+        # the folder's code put back from elsewhere, its compiled copy beside it
+        with open(cart["path"] + "/main.py", "w") as f:
+            f.write(CODE)
+        with open(cart["path"] + "/main.mpy", "wb") as f:
+            f.write(COPY)
+
+    ws.open_in_editor([c for c in ws.carts.all if c["title"] == "Moy's Jump"][0])
+    steps(120)
+    p, cart = ws.run.project, ws.cart
+    out["made"] = edited("press:b")
+    changed()
+    ws.carts.reload(cart)
+    out["reload"] = [held(cart), cart["src"] is None, moy_carts.source_text(cart) == CODE]
+    out["again"] = edited("press:x")
+    ws.carts.reslim(cart)
+    out["away"] = [held(cart), "src" in cart]
+    changed()
+    ws.carts.rehydrate(cart)
+    out["back"] = [held(cart), cart["src"] is None, moy_carts.source_text(cart) == CODE]
+    print("RESULT " + json.dumps(out))
+"""
+
+
+def test_a_cart_put_away_or_read_again_keeps_no_code_made_before(tmp_path):
+    """The text an edit made is the cart's `src`, so what drops or sets `src` ends it: on the boards' model,
+    for only there is it a moy_store.Text."""
+    from tests.test_frame_alloc import ROOT, _run
+    from tools.mpy_cart import trailer
+    import shutil
+    code = '"""Put back."""\nx = 1\n'
+    copy = b"M\x06\x00\x1f" + trailer(code.encode())
+    jump = "moybyte.moys_jump.moy"
+    got, text = _run(tmp_path, entry="away", more="CODE = %r\nCOPY = %r\n" % (code, copy) + AWAY,
+                     stage=lambda d: shutil.copytree(ROOT / "system_carts" / jump, d / "carts" / jump))
+    assert got["made"] == got["again"] == ["src"], text             # the edit's code is such a text
+    assert got["away"] == [[], False], text
+    assert got["reload"] == got["back"] == [[], True, True], text
 
 
 def test_no_piece_of_the_code_is_long(tmp_path):
