@@ -82,6 +82,7 @@ static int refuse;
 
 void moy_ui_text_views_drop(moy_ui_inst_t *I, const void *owner) { }
 void mua_kept_drop(const moy_ui_ctx_t *c) { }
+int moy_ui_api_peek(const moy_ui_ctx_t *c) { return 0; }
 void mua_edits_drop(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id) { }
 
 static _Alignas(8) unsigned char ram[MOY_UI_API_KEPTS + 1][sizeof(moy_ui_ctx_t)];
