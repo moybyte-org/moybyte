@@ -663,7 +663,9 @@ function Src:ask_who()
 end
 
 function Src:picture(id, piece, done)
-    for i = #self.jobs, 1, -1 do if self.jobs[i].raw then table.remove(self.jobs, i) end end
+    for i = #self.jobs, 1, -1 do
+        if self.jobs[i].raw then table.remove(self.jobs, i).done(nil, "another") end
+    end
     if self.job_now and self.job_now.raw then self:over(self.job_now, nil, "another") end
     self:job({ path = "/api/media_player_proxy/" .. id, raw = piece, left = 256 * 1024, once = true, done = done })
 end
