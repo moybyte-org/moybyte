@@ -466,6 +466,11 @@ FAILS = (WORSE, LOST)
 # beside its baseline, never WORSE or LOST. A number the board does not
 # control, such as a transfer whose time is the air's, is one.
 INFO = "info"
+# A metric judged over its run and the runs before it (`over`, ROOM_DROPPED):
+# its one reading is past the band and the median of them is not. No failure,
+# and the pass says it under its table (`notes`).
+ONE = "one reading"
+WARMING = "warming"
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
@@ -787,6 +792,28 @@ def accept_record(board, name, why, date=None):
             "date": date or datetime.datetime.now().isoformat(timespec="seconds")}
 
 
+def _readings(records, rec, name, accepts):
+    """(record, its metric `name`) of the records before `rec` under its
+    protocol, the newest first, none older than the newest accept of `name`
+    (or of "*")."""
+    since = max((a.get("date") or "" for a in accepts
+                 if a.get("metric") in (name, "*")), default="")
+    for r in reversed(records):
+        if r is rec or r == rec:
+            continue
+        if since and (r.get("date") or "") <= since:
+            return
+        if not same_protocol(r, rec):
+            continue
+        m = (r.get("metrics") or {}).get(name)
+        if m is None and name.startswith("drift "):
+            m = _drift_reading(r, name)
+        if m is not None and name.startswith(END):
+            m = _end_reading(r, name, m)
+        if m is not None:
+            yield r, m
+
+
 def baseline(records, rec, name, accepts=()):
     """(median or None, values): `name` over the newest BASE_N records
     that took it (a reading of nothing counts toward the BASE_N, so a metric
@@ -796,24 +823,9 @@ def baseline(records, rec, name, accepts=()):
     (the record's `worse`): a regression is never its own baseline. The
     median is None while fewer than WARM records hold a value: the board is
     warming."""
-    since = max((a.get("date") or "" for a in accepts
-                 if a.get("metric") in (name, "*")), default="")
     vals, seen = [], 0
-    for r in reversed(records):
-        if r is rec or r == rec:
-            continue
-        if since and (r.get("date") or "") <= since:
-            break
-        if r.get("commit") == rec.get("commit") or not same_protocol(r, rec):
-            continue
-        if name in (r.get("worse") or ()):
-            continue
-        m = (r.get("metrics") or {}).get(name)
-        if m is None and name.startswith("drift "):
-            m = _drift_reading(r, name)
-        if m is not None and name.startswith(END):
-            m = _end_reading(r, name, m)
-        if m is None:
+    for r, m in _readings(records, rec, name, accepts):
+        if r.get("commit") == rec.get("commit") or name in (r.get("worse") or ()):
             continue
         seen += 1
         if isinstance(m.get("value"), (int, float)):
@@ -821,6 +833,18 @@ def baseline(records, rec, name, accepts=()):
         if seen == BASE_N:
             break
     return (statistics.median(vals) if len(vals) >= WARM else None), vals
+
+
+def _over(records, rec, name, m, accepts):
+    """The values metric `m` is judged by: its own and, where it is judged
+    over more runs, the newest before it, a failed run's too."""
+    vals = [m["value"]]
+    for _r, was in _readings(records, rec, name, accepts):
+        if len(vals) >= m.get("over", 1):
+            break
+        if isinstance(was.get("value"), (int, float)):
+            vals.append(was["value"])
+    return vals
 
 
 def _drift_reading(r, name):
@@ -847,28 +871,59 @@ def verdict(records, rec, name, m=None, accepts=()):
     "better" past the band and the floor, LOST where the metric has a
     baseline and measured nothing (its value None), "warming" with too few
     records, INFO for a metric that does not gate (its change still
-    reported), else ""."""
+    reported), else "". A metric judged `over` N runs is judged by the median
+    of its reading and the N - 1 before it (`value`, of `readings`), ONE where
+    its reading alone is past the band, and warming with fewer than N."""
     m = m or rec["metrics"][name]
     base, vals = baseline(records, rec, name, accepts)
     out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
-           "change": None, "flag": ""}
+           "change": None, "flag": "", "value": m.get("value")}
     v = m.get("value")
     if not gated(m):
         if base and v is not None:
             out["change"] = 100.0 * (v - base) / abs(base)
         out["flag"] = INFO
         return out
-    if base is None:
-        out["flag"] = "warming"
+    over = _over(records, rec, name, m, accepts) if v is not None else []
+    if m.get("over"):
+        out["readings"] = over
+    if base is None or over and len(over) < m.get("over", 1):
+        out["flag"] = WARMING
         return out
     if v is None:
         out["flag"] = LOST
         return out
-    if base:
-        out["change"] = 100.0 * (v - base) / abs(base)
-    if abs(v - base) > min_move(m) and (out["change"] is None
-                                         or abs(out["change"]) > out["band"]):
-        out["flag"] = "better" if (v > base) == (m.get("better") == HIGHER) else WORSE
+
+    def judged(v):
+        change = 100.0 * (v - base) / abs(base) if base else None
+        past = abs(v - base) > min_move(m) and (change is None or abs(change) > out["band"])
+        return change, "" if not past else "better" if (v > base) == (
+            m.get("better") == HIGHER) else WORSE
+    out["value"] = statistics.median(over)
+    out["change"], out["flag"] = judged(out["value"])
+    if len(over) > 1 and not out["flag"] and judged(v)[1] == WORSE:
+        out["flag"] = ONE
+    return out
+
+
+def notes(rec, verdicts):
+    """What the pass says under its table of the metrics judged over more runs
+    than one: a reading past the band that the median of them is not, and a
+    metric that is not judged yet. No failure, and never silent."""
+    out = []
+    for name, v in verdicts.items():
+        got = v.get("readings")
+        m = rec["metrics"].get(name) or {}
+        if got is None:
+            continue
+        said = name[len(END):] if name.startswith(END) else name
+        if v["flag"] == ONE:
+            out.append("%s %d against %d, one reading; judged over %d: %d" % (
+                said, m["value"], v["baseline"], m["over"], v["value"]))
+        elif v["flag"] == WARMING:
+            out.append("%s %s, not judged yet: %d of the %d readings it is judged by, %d of the "
+                       "%d runs its baseline needs" % (said, _num(m["value"], m["unit"]), len(got),
+                                                       m["over"], v["n"], WARM))
     return out
 
 
@@ -968,7 +1023,7 @@ def block(rec, prev, verdicts=None):
         name)
     if verdicts is not None:
         n = max((v["n"] for v in verdicts.values()), default=0)
-        if any(v["flag"] == "warming" for v in verdicts.values()) and n < WARM:
+        if any(v["flag"] == WARMING for v in verdicts.values()) and n < WARM:
             head += ("  -- warming: %d earlier %s run%s at other commits, the "
                      "gate starts at %d" % (n, name, "" if n == 1 else "s", WARM))
         else:
@@ -1141,8 +1196,21 @@ END_INFO = ("heap psram largest", "heap psram room")
 # the room drops them (native/moy_kernel/moy_mem.h, THE CACHES), and every big
 # take is pages (a gc area, a compiled cart's memory), so this is what a
 # session leaves the next cart; what falls is blocks that stay between the
-# free ones.
+# free ones. THE GROWN AREAS count as room, as they count as free.
+#
+# What a session's last blocks split moves it by hundreds of KiB with as much
+# free, so an S3 is judged by the median of this run and the two before it
+# (ROOM_OVER, `verdict`).
+#
+# WHAT A GREEN ONE DOES NOT SAY. Of a lasting loss by pieces alone put into
+# each run of the boards' records (2027-01-01), two runs found on cores3 and
+# tdeck: of 384 KiB 6 of 12 and 2 of 13, of 512 KiB 9 of 12 and 6 of 13, of
+# 768 KiB 11 of 12 and 12 of 13; the first run almost none. A loss of bytes is
+# the free's to find, in its first run. A P4 (ROOM_ONE) is judged by its one
+# reading, which finds megabytes of its 32 and no loss of the sizes above.
 ROOM_DROPPED = "heap psram room dropped"
+ROOM_OVER = 3
+ROOM_ONE = ("p4", "guition_p4", "elecrow_p4")
 # Drops them, one drop a call until the ledger has none it may drop (a fit
 # check for their sum gives up at once where a held one is among them), and
 # answers the bytes left in such caches. New ones are refused from before the
@@ -1220,6 +1288,8 @@ def end_metrics(metrics, names, grown=None):
             if name == SPARED:
                 m["value"] = spared(spared(m["value"], spare_of(value)), grown)
                 m["grown"] = grown or 0.0
+            if name == ROOM_DROPPED:
+                m.update(value=spared(m["value"], grown), grown=grown or 0.0)
             if name in END_INFO:
                 m["gated"] = False
     return out
@@ -1229,13 +1299,13 @@ def _end_reading(r, name, m):
     """An `end ` metric of record `r`, with THE SPARE and THE GROWN AREAS
     where the record is from before end_metrics counted them."""
     got = r.get("metrics") or {}
-    if name != END + SPARED:
+    if name not in (END + SPARED, END + ROOM_DROPPED):
         return m
 
     def value(n):
         return (got.get(n) or {}).get("value")
     v = m.get("value")
-    if "session ledger spare" not in got:
+    if name == END + SPARED and "session ledger spare" not in got:
         v = spared(v, spare_of(value, "session "))
     if "grown" not in m:
         v = spared(v, value(GROWN))
@@ -1824,7 +1894,9 @@ class Stage:
         session, for it drops the caches the desk draws with."""
         with caches_dropped(self.b):
             line = self.b.cmd("room", wait_for="ROOM", timeout=20.0)
-        self.metrics[ROOM_DROPPED] = room_metrics(line)["heap psram room"]
+        m = self.metrics[ROOM_DROPPED] = room_metrics(line)["heap psram room"]
+        if self.name not in ROOM_ONE:
+            m["over"] = ROOM_OVER
 
     def code(self):
         """The CODE line: the code area's figures, None where it has none."""

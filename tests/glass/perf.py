@@ -273,7 +273,7 @@ def gate_keys(keys):
             continue
         v = perf_pass.verdict(records, rec, key, m, accepts)
         if v["flag"] in perf_pass.FAILS:
-            worse.append((key, m["value"], v["baseline"], v["band"]))
+            worse.append((key, v["value"], v["baseline"], v["band"]))
     RUN.worse.extend(n for n, _v, _b, _bd in worse)
     return worse
 

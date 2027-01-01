@@ -1435,26 +1435,60 @@ class _RoomBoard:
             self.kib * 1024)
 
 
+def _room_end(room, held, commit="new", board="guition_s3", grown=0.0):
+    """A record with the end's room, read off a board whose caches hold `held`."""
+    b = _RoomBoard(room, held)
+    st = pp.Stage(b, board, "firmware/x", log=lambda *a: None)
+    st.room_dropped()
+    assert b.said == [pp.DROP_CACHES, "room", "chaos off"], "dropped first, then read"
+    r = rec(commit)
+    r["metrics"] = pp.end_metrics(st.metrics, (pp.ROOM_DROPPED,), grown)
+    assert list(r["metrics"]) == [ROOM] and pp.gated(r["metrics"][ROOM])
+    return r
+
+
+ROOM = pp.END + pp.ROOM_DROPPED
+
+
 def test_the_room_a_load_finds_is_read_once_the_caches_are_gone():
     """guition_s3's two long sessions of 2026-12-23: 2,240 and 2,112 KiB as
     the caches lay, 3,712 and 3,584 with them dropped. More caches at the end
-    fail nothing; blocks that stay between the free ones do."""
-    name = pp.END + pp.ROOM_DROPPED
+    fail nothing, nor does an area the gc heap took; blocks that stay between
+    the free ones do, once the median of three runs is past the band."""
+    olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i) for i in range(6)]
+    for room, held, grown in ((2112, 1472, 0.0), (544, 3168, 0.0), (2240, 960, 512.0)):
+        v = pp.verdict(olds, _room_end(room, held, grown=grown), ROOM)
+        assert v["flag"] == "", (room, held, v)
+    first = _room_end(2240, 600, "lost1")
+    second = _room_end(2240, 600, "lost2")
+    got = pp.verdict(olds, first, ROOM)
+    assert got["flag"] == pp.ONE and got["flag"] not in pp.FAILS
+    assert pp.verdict(olds + [first], second, ROOM)["flag"] == pp.WORSE
+    # a P4's megabytes are judged by the one reading
+    olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i, "p4") for i in range(6)]
+    assert pp.verdict(olds, _room_end(2240, 600, board="p4"), ROOM)["flag"] == pp.WORSE
 
-    def end(room, held, commit="new"):
-        b = _RoomBoard(room, held)
-        st = pp.Stage(b, "guition_s3", "firmware/x", log=lambda *a: None)
-        st.room_dropped()
-        assert b.said == [pp.DROP_CACHES, "room", "chaos off"], "dropped first, then read"
-        got = pp.end_metrics(st.metrics, (pp.ROOM_DROPPED,))
-        assert list(got) == [name] and pp.gated(got[name])
-        r = rec(commit)
-        r["metrics"] = got
-        return r
-    olds = [end(2240 - 64 * (i % 3), 1472, "c%07d" % i) for i in range(6)]
-    for room, held, flag in ((2112, 1472, ""), (544, 3168, ""), (2240, 600, pp.WORSE)):
-        v = pp.verdict(olds, end(room, held), name)
-        assert v["flag"] == flag, (room, held, v)
+
+def test_a_reading_judged_over_three_runs_is_never_silent():
+    """One past the band is said beside what it is judged by, and one with
+    too few runs, or none since an accept, says it is not judged yet."""
+    olds = [_room_end(2240, 1472, "c%07d" % i) for i in range(6)]
+    for i, r in enumerate(olds):
+        r["date"] = "2026-12-2%dT00:00:00" % i
+    low = _room_end(2240, 600)
+    low["date"] = "2026-12-30T00:00:00"
+    assert pp.notes(low, pp.gate(low, olds, [])) == [
+        "heap psram room dropped 2840 against 3712, one reading; judged over 3: 3712"]
+    fine = _room_end(2240, 1472)
+    assert pp.notes(fine, pp.gate(fine, olds, [])) == []
+    for had, accepts, readings, base in (
+            (olds[:1], [], 2, 1), (olds[:4], [], 3, 4),
+            (olds, [{"metric": ROOM, "date": "2026-12-26T00:00:00"}], 1, 0)):
+        v = pp.gate(low, had, accepts)
+        assert v[ROOM]["flag"] == pp.WARMING
+        assert pp.notes(low, v) == [
+            "heap psram room dropped 2840, not judged yet: %d of the 3 readings it is judged by, "
+            "%d of the 5 runs its baseline needs" % (readings, base)]
 
 
 def test_a_drop_that_left_caches_is_no_reading_and_the_lever_goes_back():
