@@ -1065,6 +1065,8 @@ class MusicEditorUI(_Music):
                 me.pick_sound(0)
             self.hh = "song" if me.in_song() else "sounds"
             self.ctrl = False
+        elif ws.run.audio is not None and not self.musicedit.dirty:
+            self.musicedit.bank = ws.run.audio.bank     # a run since read what was saved afresh
 
     def release_mic(self):
         """A take in progress lets the microphone go (the Editor closed)."""

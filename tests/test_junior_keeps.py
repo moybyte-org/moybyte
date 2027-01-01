@@ -505,6 +505,27 @@ def test_home_by_the_keys_goes_home_with_no_error(child, body):
     assert _hero_pixels(c) == 2
 
 
+@BODIES
+def test_a_note_changed_in_the_music_tab_after_a_play_stays(child, body):
+    """The full Editor's Music tab looked at, Junior's Play, a note changed in
+    the tab, and Junior's own song changed after it: both are there."""
+    c = child(body)
+    c.do_full(4 * 7 + c.FULL.index("music"), 0, 1)
+    c.do_play(0, 0, 0)
+    c.take(("tab_full", "music"))
+    c.frames(3)
+    me = c.ws.music_ui.musicedit
+    me.set_pitch(61)
+    c.frames(2)
+    assert c.ws.editor_app.back_to_junior()
+    c.frames(4)
+    assert c.ws.run.audio.bank.sfx[0].steps[me.step][0] == 61
+    c.do_beat(0, 2, 0)
+    _home(c)
+    c.fresh()
+    assert c.ws.run.audio.bank.sfx[0].steps[me.step][0] == 61
+
+
 # -- a full card, a hand at the files -------------------------------------------------------
 
 class _Full:
