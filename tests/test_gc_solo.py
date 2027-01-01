@@ -342,9 +342,12 @@ while gc.mem_free() - args["grow"] > 24 * 1024:
 drop = None
 lines = ["x" * 60] * 660
 out = {}
-for name, make in (("bare", lambda: "\n".join(lines)), ("whole", lambda: blocks.in_one(lambda: "\n".join(lines)))):
+for name, left, make in (("bare", 0, lambda: "\n".join(lines)), ("whole", 0, lambda: blocks.in_one(lambda: "\n".join(lines))),
+                         ("late", 48, lambda: blocks.in_one(lambda: "\n".join(lines)))):
     text = None
     gc.collect()
+    for _ in range(left):       # garbage since: a KB each, in the holes
+        bytearray(1000)
     n, g = gc.pauses()[0], gc.grows()[1]
     text = make()
     out[name] = [gc.pauses()[0] - n, gc.grows()[1] - g, len(text)]
@@ -366,7 +369,8 @@ print("SESSION " + json.dumps(out))
 def test_a_long_text_grows_the_heap_with_no_second_collection(tmp_path):
     """40 KB in one piece of a heap whose holes are 4 KB and its longest run 24, collected a moment before: a
     bare request collects again and finds nothing, 76 ms on a CoreS3 late in a session, and `in_one` grows at
-    once. A heap that cannot grow is collected after all, and the collector is on again after."""
+    once. One that gave out 48 KB since is collected first, its garbage being no reason to grow. A heap that
+    cannot grow is collected after all, and the collector is on again after."""
     exe = require_unix_mp(board_model=True, why="tests/test_gc_solo.py runs the boards' split heap")
     script = tmp_path / "text.py"
     script.write_text(LONG_TEXT, encoding="utf-8")
@@ -377,4 +381,5 @@ def test_a_long_text_grows_the_heap_with_no_second_collection(tmp_path):
     out = json.loads(next(x for x in done.stdout.splitlines() if x.startswith("SESSION "))[len("SESSION "):])
     assert out["bare"] == [1, 1, 40259], out
     assert out["whole"] == [0, 1, 40259], out
+    assert out["late"][0] == 1, out
     assert out["on"] is True and out["tries"] == [False, True], out

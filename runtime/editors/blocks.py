@@ -2188,12 +2188,18 @@ def compile_blocks(program):
 
 
 FRESH = 1                       # a step's word: the next one wants a heap just collected
+COLLECTED = 40 * 1024           # ...one that gave out no more than this since (history_router.HEAP_LAST and a pass's start)
+_since = getattr(_gc, "since", None)    # a board's count of it
 
 
 def in_one(make):
-    """`make()`, a text in one long piece, on a heap collected a moment ago. Where no run
-    is long enough the heap grows at once: a collection first, as an allocation makes one
-    by itself, would hold the frame for nothing."""
+    """`make()`, a text in one long piece. Where the heap gave out no more than COLLECTED
+    since it was collected and no run is long enough, it grows at once: a collection first,
+    as an allocation makes one by itself, would hold the frame for nothing. A heap collected
+    longer ago is collected as ever, or its garbage would count as full and it would grow by
+    its whole step."""
+    if _since is None or _since() > COLLECTED:
+        return make()
     on = _gc.isenabled()
     _gc.disable()
     try:

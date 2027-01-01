@@ -92,6 +92,7 @@ def test_the_long_text_is_made_on_a_heap_just_collected(tmp_path, monkeypatch):
     did, texts = [], []
     real, one = ws.heap_spent, blocks.in_one
     monkeypatch.setattr(ws, "heap_spent", lambda *a: did.append(a) or real(*a))
+    monkeypatch.setattr(blocks, "_since", lambda: history_router.HEAP_LAST)     # as such a pass leaves it
     monkeypatch.setattr(blocks, "in_one", lambda make: one(
         lambda: texts.append((len(did), gc.isenabled())) or make()))
     _rested(ws)
