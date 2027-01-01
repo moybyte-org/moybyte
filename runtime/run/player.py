@@ -1153,6 +1153,14 @@ class Player(PlayerDiag):
             _reclaim_code()        # kept to the next compile, the desk went without it (#360)
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
+        procs = getattr(self.ws, "procs", None)
+        if procs is not None:
+            procs.rest()
+
+    def empty(self):
+        """No run's world is here: none began, or its end released it."""
+        return (self.pid is None and self.ns is None and self.update is None
+                and self.draw is None and self.lua is None)
 
     def _drop_cards(self, left):
         """What holds the run ends with it: its pause card and the
