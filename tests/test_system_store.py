@@ -20,6 +20,8 @@ breaks -- which is why they are pinned directly rather than left to the goldens:
 import sys
 import types
 
+import pytest
+
 from runtime import crash_guard, host_app, moy_carts, system_store
 from ws_helpers import build_ws, settle_badges
 
@@ -457,6 +459,32 @@ def test_a_write_that_failed_is_made_again_at_the_way_out(tmp_path, monkeypatch)
         drv.frame(DT)
     assert ws.system.dirty()
     assert not ws.prefs.write_now(), "nothing says it is kept"
+    full.clear()
+    assert ws.prefs.write_now()
+    assert not ws.system.dirty() and _on_card(ws, "volume") == 7
+
+
+def test_a_write_refused_with_the_heap_full_is_owed(tmp_path, monkeypatch):
+    """Python's own heap full: the write is refused and so is the line that
+    says it. The way out still makes the write, and until then does not
+    answer that the rows are kept."""
+    ws, drv = _behind(tmp_path)
+    full = [1]
+    view = type(ws.system).file_view
+
+    def refused(fn):
+        def call(*a):
+            if full:
+                raise MemoryError()
+            return fn(*a)
+        return call
+    monkeypatch.setattr(type(ws.system), "file_view", refused(view))
+    monkeypatch.setattr(system_store, "_err_text", refused(system_store._err_text))
+    ws.system.set("volume", 7)
+    for _ in range(2):
+        with pytest.raises(MemoryError):
+            ws.prefs.write_now()
+    assert ws.system.dirty()
     full.clear()
     assert ws.prefs.write_now()
     assert not ws.system.dirty() and _on_card(ws, "volume") == 7

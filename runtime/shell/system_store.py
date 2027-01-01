@@ -379,8 +379,8 @@ class SystemStore:
                 self.store.call(lambda: behind(body, ws.carts_root))
                 self._sent = True
         except Exception as exc:  # noqa: BLE001 -- a failed write is the next one's
+            self._owed = True             # first: with the heap full the line itself may raise
             print("Moybyte system save failed:", _err_text(exc))
-            self._owed = True
             return False
         self._owed = False
         return True
