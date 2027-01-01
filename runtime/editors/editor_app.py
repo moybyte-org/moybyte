@@ -556,7 +556,10 @@ class EditorApp:
 
     def junior_play(self):
         """Junior's Play: the game full screen from the level it is on, in
-        a window of its own, the keys its own."""
+        a window of its own, the keys its own. It runs a frame behind its
+        press, and not where home was pressed in that frame."""
+        if not self.junior:
+            return
         self._junior_hush()
         ws = self.ws
         wm = ws.wm

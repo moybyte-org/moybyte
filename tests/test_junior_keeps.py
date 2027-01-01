@@ -341,3 +341,18 @@ def test_the_bin_takes_a_level_rules_last_tile(child, body, rules):
     c.take(("undo", False))
     c.frames(3)
     assert "start" in _rules(c, R.LEVEL)
+
+
+# -- home as Play starts ------------------------------------------------------------------
+
+@BODIES
+def test_play_and_home_in_one_frame_go_home(child, body):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.j.edit(R.add_rule, "hero", "press:b")
+    (c.j.tap if body == "desk" else c.ws.junior_layer.take)(("play",))
+    c.ws.home.go_home()
+    c.frames(5)
+    assert not c.ws.editor_app.junior
+    c.fresh()
+    assert _rules(c) == ["press:b"]
