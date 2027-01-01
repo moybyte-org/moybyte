@@ -13,6 +13,7 @@
 --       "seen", keys            the page with these stands on a lit screen
 --       "read", keys            a person has read these warnings
 --       "housed"                the switch behind the gear has moved
+--       "timer"                 a recipe's timer, kept as prefs' "timer", began or is over
 --   the service sends   "now", n, rows: a batch of rows, the next one once this is read
 --
 -- A row is an item of the source (service.lua), whose `told` says how far a warning is known, or
@@ -137,7 +138,7 @@ end
 
 --   Home(o)          the window's end, which answers a source's calls: o.heard(it), o.ring(row), o.link(),
 --                    o.house(is); o.known(), the warnings it knows of
---   h.open(), h.rest(), h.take(), h.seen(keys), h.read(keys), h.housed()    as the messages above
+--   h.open(), h.rest(), h.take(), h.seen(keys), h.read(keys), h.housed(), h.timer()    as the messages above
 --   h.link, h.up     the source's, "lost" while no service is there
 --   h.tell()         reads what came, in a handler
 function Home(o)
@@ -199,6 +200,10 @@ function Home(o)
     function H.housed()
         moybyte.service_start()
         say("housed")
+    end
+    function H.timer()
+        moybyte.service_start()
+        say("timer")
     end
     function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v, moybyte.clock()) end
     function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code, moybyte.clock()) end

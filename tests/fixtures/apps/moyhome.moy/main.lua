@@ -207,6 +207,7 @@ sheet("warning", function(w, h)
 end, { title = "Warning", stay = true })
 
 local TICK = 250
+local clocked = moybyte.clock()         -- the last beat's
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if tree and on("arrange") then cut_moved() end
@@ -238,8 +239,15 @@ ui.hook("beat", function()
         local gone = moybyte.clock() - waited
         s.waiting = thinking(gone)
     end
+    local clock = moybyte.clock()
+    if s.timing and math.abs(clock - clocked) > 86400 then      -- it was set just now: a timer is so long, not till then
+        ends = ends + clock - clocked
+        keep_timer()
+    end
+    clocked = clock
     if s.timing then
-        local left = ends - moybyte.clock()
+        local left = ends - clock
+        if left <= 0 then drop_timer() end                      -- (rung from here)
         if left <= 0 and not away and on("warning") and warns.waits() then
             s.timer = STEPS.span(0)     -- the warning first: its page and its sound stand until somebody saw it
         elseif left <= 0 then
@@ -326,6 +334,7 @@ ui.hook("opened", function()
     prefs.clear("pin")              -- (nothing asks for these: a trial's, and what Settings' "Back after" is now)
     prefs.clear("back")
     prefs.clear("calls")
+    timer_kept()
     local address, things = prefs.get("address"), chosen_things()
     if type(address) == "string" then s.address = address end
     s.fresh = type(address) ~= "string"

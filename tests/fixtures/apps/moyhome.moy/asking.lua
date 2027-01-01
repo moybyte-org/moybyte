@@ -193,7 +193,24 @@ end, { title = "{dish}", stay = true, reads = { "made", "needs" } })
 
 -- -- a timer --------------------------------------------------------------------
 
+-- It is kept from its start to its end: where no page of ours is left to ring it, the service tells of it.
 ends = 0
+function keep_timer()
+    prefs.set("timer", { at = ends, what = s.timer_for, text = s.timer_text, step = s.timer_step })
+    src.timer()
+end
+function drop_timer()
+    if prefs.get("timer") == nil then return end
+    prefs.clear("timer")
+    src.timer()
+end
+function timer_kept()                   -- one that ran as the app was closed goes on
+    local t = prefs.get("timer")
+    if type(t) ~= "table" or type(t.at) ~= "number" or moybyte.clock() - t.at > 3600 then return drop_timer() end
+    ends, s.timer_for, s.timer_text = t.at, tostring(t.what or ""), tostring(t.text or "")
+    s.timer_step, s.timing = math.tointeger(t.step) or 0, true
+    timer_key()
+end
 -- A step's key: it starts the step's wait, and stops the one that runs, whichever step it is of.
 function timer_key()
     s.timer_does = s.timing and "Stop" or s.step_wait
@@ -203,15 +220,18 @@ end
 ui.action("timer_key", "Start a timer", function()
     if s.timing then
         s.timing = false
+        drop_timer()
     else
         ends = moybyte.clock() + s.step_secs
         s.timer, s.timer_for, s.timer_step, s.timing = s.step_wait, s.dish, s.step_no, true
         s.timer_text = s.step
+        keep_timer()
     end
     timer_key()
 end, { when = "step_secs || timing", off = "hide" })
 ui.action("timer_stop", "Stop", function()
     s.timing = false
+    drop_timer()
     timer_key()
     ui.close("rung")
 end, { icon = "timer" })
