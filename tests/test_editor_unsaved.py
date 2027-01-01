@@ -283,3 +283,20 @@ def test_settings_written_as_a_file_stay_as_they_were_written(tmp_path, desk):
     _frames(ws)
     _home(ws)
     assert json.loads(f.read_text()) == {"spd": 8}
+
+
+# -- a store that was full -----------------------------------------------------------------
+
+def test_what_is_typed_on_after_a_refused_save_is_saved_with_it(tmp_path, monkeypatch):
+    ws = _open(tmp_path, "py", "code")
+    room = Room(monkeypatch)
+    room.full = True
+    _type(ws)
+    _quiet(ws)
+    assert "code" in ws.editor_app.unsaved()
+    _type(ws)
+    room.full = False
+    _quiet(ws)
+    _quiet(ws)
+    assert (Path(_cart(ws)["path"]) / "main.py").read_text() == ws.editor.text()
+    assert ws.editor.text().startswith("# x\n# x\n") and ws.editor_app.unsaved() == []

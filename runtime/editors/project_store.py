@@ -1388,7 +1388,7 @@ class ProjectStore:
             return self.commit_config()
         return bool((title or "").strip()) or author is not None
 
-    def commit_code(self, src, name, quiet=False, force=False):
+    def commit_code(self, src, name, quiet=False, force=False, again=False):
         """Persist validated source through the store -- the store-write half of the
         old Saves.save_code. The compile-check + code-UI half stays on the code
         surface (ws.saves.save_code), which calls this once the source is known to parse.
@@ -1412,7 +1412,9 @@ class ProjectStore:
         SAVE_KEPT -- persisted, still broken -- so the two things a GOOD commit
         also does are skipped: the stale crash text stands (nothing was fixed) and
         the crash guard is NOT forgiven, which would otherwise re-arm a `type:
-        "app"` cart that still cannot compile."""
+        "app"` cart that still cannot compile.
+
+        `again`: the store refused `src` before."""
         ws = self.ws
         if self.read_only:
             return False
@@ -1447,7 +1449,7 @@ class ProjectStore:
                         ui.blk_graduated = bool(grad)
             parsed = status == ws.carts_store.SAVE_OK
             if ws.editor is not None and shown:
-                ws.editor.dirty = False
+                ws.editor.dirty = again and ws.editor.text() != src     # typed on since it was refused
             # Save is invisible (spec Section 7 / #111): no "SAVED" happy path.
             # A KEPT write leaves the syntax badge the code surface just wrote
             # standing: the line is safe on disk AND it still does not parse.
@@ -1482,7 +1484,7 @@ class ProjectStore:
             self.unsaved[name] = getattr(exc, "errno", None) or 12
             moy_carts.set_source(self.cart, name, src)      # the script, when it is opened again
             self.owe(name, lambda: name in self.unsaved
-                     and self.commit_code(src, name, quiet, force))()
+                     and self.commit_code(src, name, quiet, force, True))()
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             ws.history.retry()
