@@ -297,16 +297,16 @@ class HistoryRouter:
     def _seal_active_local(self):
         """Close any in-progress edit on the active tab BEFORE an undo/redo, so a
         just-made, not-yet-recorded edit is undo's first target: a live code
-        typing burst, an un-sealed block edit. A no-op for tabs without one
-        (paint/map seal their own stroke/batch on release)."""
-        ws = self.ws
-        v = ws.menu_view
+        typing burst, an un-sealed block edit, the stroke, tile or actor a
+        finger still holds as a key asks for the undo."""
+        v = self.ws.menu_view
         if v == "code" or v == "theme_config":
             self.close_code_burst()
-        elif v == "blocks":
-            be = getattr(ws.block_ui, "blocks_ed", None)
-            if be is not None:
-                be._seal_pending()
+            return
+        hist = self.active_history()
+        seal = getattr(hist.doc, "_hist_before", None) if hist is not None else None
+        if seal is not None:
+            seal()
 
     def _active_local_pending(self):
         """True iff the active tab has an in-progress edit not yet on its History

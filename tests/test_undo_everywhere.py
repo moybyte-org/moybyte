@@ -706,6 +706,59 @@ def test_undo_and_redo_in_config_walk_the_setting_and_the_title(tmp_path):
     assert (got["title"], got["cfg"]["spd"]) == ("Table 2", 9)
 
 
+@pytest.mark.parametrize("tab", ("scene", "map", "paint"))
+def test_undo_under_a_held_finger_takes_back_what_it_did(tmp_path, tab):
+    """Ctrl+Z while a finger drags an actor, holds a tile or draws: that is
+    what goes, what it does after it is its own, and Undo to the start is the
+    start."""
+    ws = _open(tmp_path, "py", tab)
+    start = _doc(ws, tab)
+    if tab == "scene":
+        ui = ws.scene_ui
+        se = ui.sceneedit
+        se.place(40, 40)
+        se.place(120, 80)
+        before = _doc(ws, tab)
+        x0, y0, scale, _w, _h = ui._sv_metrics()
+        x, y = x0 + 44 * scale, y0 + 44 * scale
+        ui._press = (x, y)
+        ui.press(x, y)
+        ui.drag(x + 40 * scale, y + 16 * scale)
+        assert _doc(ws, tab) != before
+        assert ws.history.undo() and _doc(ws, tab) == before
+        ui.drag(x + 64 * scale, y + 40 * scale)
+        ui.release(x + 64 * scale, y + 40 * scale)
+        assert _doc(ws, tab) == before and len(se.rows) == 2
+    elif tab == "map":
+        ui = ws.map_ui
+        _put(2, 5)(ws)
+        before = _doc(ws, tab)
+        ax, ay, aw, ah = ui._mv_area()
+        x, y = ax + aw // 2, ay + ah // 2
+        ui._press = (x, y)
+        ui._map_click(x, y)
+        assert _doc(ws, tab) != before
+        assert ws.history.undo() and _doc(ws, tab) == before
+        ui._map_revert_paint()          # the press becomes a pan
+        ui._map_release(x, y)
+        assert _doc(ws, tab) == before
+    else:
+        pe = ws.paint
+        _stroke(0, 7)(ws)
+        before = _doc(ws, tab)
+        pe.begin_stroke()
+        pe.paint(4, 4)
+        assert ws.history.undo() and _doc(ws, tab) == before
+        pe.begin_stroke()               # each pixel of a stroke begins it
+        pe.paint(5, 5)
+        pe.end_stroke()
+        assert _doc(ws, tab) != before and ws.history.undo()
+        assert _doc(ws, tab) == before
+    while ws.history.undo():
+        pass
+    assert _doc(ws, tab) == start
+
+
 def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
     ws = _open(tmp_path, "blocks", "code")
     for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):
