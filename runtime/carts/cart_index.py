@@ -2623,6 +2623,10 @@ class Install:
     byte is already checked, and the keeper finishes the job when its answer
     comes, whether or not anybody is still stepping it.
 
+    An update finds a person's changes in the copy here (`_unchanged`) and
+    ends, CHANGED, with that copy as it was: `copied` says that it is kept as
+    a cart of its own by now, and may go.
+
     With the plan's `over` the copy here goes before the download (the module
     docstring): `took` is True from the moment it is off, and a job that ends
     with no `path` then left no cart. `ask(stage, True)` is asked first, of
@@ -2631,7 +2635,7 @@ class Install:
 
     def __init__(self, cart, p, net, root, session, accepted=(), chunk=None,
                  step_ms=None, archive="ram", supplied=None, keep=None, ask=None,
-                 read=None, vouch=None):
+                 read=None, vouch=None, copied=False):
         self.cart = cart
         self.ask, self.vouch = ask, vouch
         self.asking = None
@@ -2677,7 +2681,8 @@ class Install:
         self.over = bool(p.get("over")) and self.keep is None
         self.taking = False               # the copy here being taken off, a store op a step
         self.took = False                 # it is off
-        self._seen = None                 # the journals' count the copy here was looked at by
+        self._copied = copied             # the copy here is kept as another cart already
+        self._seen = None                 # where its undo history stood as the copy here was looked at
         self._ahead = 0                   # the new manifest is in: 1 to ask about, 2 agreed to
         self._agreed = None
         if self.over:
@@ -2752,7 +2757,8 @@ class Install:
                             if lines is not None and lines != self._agreed:
                                 self.asking = lines
                                 return True
-                        if self._seen not in (None, _shelf.journal_gen()):
+                        if self._seen is not None and self._seen != self.in_store(
+                                lambda: _stands(self.target)):
                             self._steps, self._then = self._unchanged(), self._commit
                             return True   # an edit saved while it downloaded
                         self._commit()
@@ -2859,7 +2865,9 @@ class Install:
         self._steps = self._ready()
 
     def _ready(self):
-        if _exists(self.target):
+        if self._copied:
+            self._seen = _stands(self.target)
+        elif _exists(self.target):
             yield from self._unchanged()
             yield
         yield from self._fresh()
@@ -2872,7 +2880,7 @@ class Install:
         itself too (Junior's field, a first game's cover), a file gone may be
         a damaged copy's, and the record knows nothing of a seed: there it is
         a person's change where the undo history has a step of it."""
-        self._seen = _shelf.journal_gen()
+        self._seen = _stands(self.target)
         entry = load_record(self.root).get(self.folder) or {}
         if is_official(self.cart) and entry:
             try:
@@ -2934,7 +2942,7 @@ class Install:
         the running cart's last save is there), then its record's entry and
         its files. A cut before the take leaves the copy where it was, one
         after it the `.kept`."""
-        if self._seen != _shelf.journal_gen():
+        if self._seen != _stands(self.target):
             yield from self._unchanged()
         self._seen = None
         kept = self.stage + KEPT
@@ -3249,6 +3257,15 @@ class Install:
 
     def _dropped(self):
         self.finished = True
+
+
+def _stands(folder):
+    """Where the undo history of the cart at `folder` stands: its log's size and time."""
+    try:
+        st = os.stat(folder + "/journal/journal.jsonl")
+        return st[6], st[8]
+    except OSError:
+        return 0, 0
 
 
 def _edited(folder):

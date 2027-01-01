@@ -586,6 +586,18 @@ def old_off(inst, job):
     return True
 
 
+def keep_copy(inst, folder):
+    """The cart in `folder`, which a person changed, as a cart of their own
+    beside it, so the update may take its place (Get Carts' Keep both). Raises
+    where the store has no room for it."""
+    import moy_catalogue
+    cart, consent = inst.find(folder), inst.consent()
+    made = inst.op(lambda: moy_catalogue.duplicate(cart["h"], inst.root()))
+    if consent is not None and not _perms.asks_first(cart, consent.get(_perms.app_id(cart))):
+        consent.made(_perms.app_id(made))
+    inst.rescan(made["path"])
+
+
 def landed(inst, path, consented):
     """`yield from` it once an install put its cart at `path`, a step a
     frame: the consent the install prompt was answered with (`(app id,

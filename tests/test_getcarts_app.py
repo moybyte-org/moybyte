@@ -4,6 +4,8 @@ Wi-Fi page they open, the desk's pane, and a settled page painting nothing.
 The fetching and installing under them are tests/test_cart_store.py's."""
 
 import json
+from pathlib import Path
+
 import pytest
 
 from cart_store_fixtures import MemNet, Repo
@@ -170,6 +172,71 @@ def test_an_update_that_takes_the_old_version_off_first_says_so(tmp_path, monkey
         assert app.toast[0] == "Stopped. " + ci.OLD_OFF
     assert app._inst.find("jet.moy") is None
     assert (tmp_path / "install" / "jet.moy.kept" / "pmem.bin").read_bytes() == b"saves"
+
+
+@pytest.mark.parametrize("desk", [False, True])
+@pytest.mark.parametrize("answer", ["OK", "KEEP BOTH", "no room"])
+def test_an_update_to_a_cart_somebody_changed_offers_to_keep_both(tmp_path, monkeypatch, desk, answer):
+    """The person's copy stays; Keep both makes it a cart of its own and gets
+    the new version where it was, its saves with it. With no room for that
+    copy nothing changes."""
+    import json
+    from runtime import cart_index as ci
+    files = lambda v: {"main.lua": b"-- version %d\n" % v, "manifest.json": json.dumps(
+        {"format": "moy-1", "title": "Rock Run", "runtime": "lua", "main": "main.lua", "type": "game"}).encode()}
+    new, old = (Repo("https://mit.example/carts", "Test carts") for _ in range(2))
+    new.add("rock", name="Rock Run", version=2, runtime="lua", files=files(2))
+    old.add("rock", name="Rock Run", version=1, runtime="lua", files=files(1))
+    root = str(tmp_path / "carts").replace("\\", "/")
+    ws, app = _ws(tmp_path, MemNet(new.routes()), [new.url("index.json")], **(
+        {"sys_size": (1024, 600), "panel_diagonal_in": 7.0, "windowed": True} if desk else {}))
+    if "lua" not in ws.runtimes:
+        pytest.skip("no host Lua tier")
+    if desk:
+        ws.home.open_desk()
+    cart = ci.parse_index(old.index(), old.url("index.json"))[0]
+    job = ci.Install(cart, ci.plan(cart), MemNet(old.routes()), root, lambda fn: fn())
+    while job.step():
+        pass
+    here = tmp_path / "carts" / "rock.moy"
+    (here / "main.lua").write_text("-- mine\n")
+    (here / "pmem.bin").write_bytes(b"saves")
+    ws.carts.rescan()
+    _open(ws, app)
+    app._tap_row(app.index("rock.moy"))
+    _frames(ws)
+
+    def until(*phases):
+        for _ in range(400):
+            _frames(ws, 1)
+            if app.phase in phases:
+                return
+        raise AssertionError(app.phase)
+    app._press("UPDATE")
+    until("done", "failed")
+    assert app.phase == "failed" and app._current_verbs() == ("OK", "KEEP BOTH")
+    assert _focus(app) == gc.vid("OK") and app._empty_words()[1] == "You changed this cart"
+    assert (here / "main.lua").read_text() == "-- mine\n"
+    if answer == "no room":
+        from runtime import moy_catalogue
+
+        def full(*_a, **_k):
+            raise OSError(28)
+        monkeypatch.setattr(moy_catalogue, "duplicate", full)
+    app._press("KEEP BOTH" if answer == "no room" else answer)
+    if answer == "no room":
+        assert app.phase == "failed" and app.why == ci.FULL and app._current_verbs() == ("OK",)
+        assert (here / "main.lua").read_text() == "-- mine\n"
+        return
+    until("done" if answer == "KEEP BOTH" else "cart")
+    mine = [c for c in ws.carts.all if c["title"].startswith("Rock Run") and not c["path"].endswith("rock.moy")]
+    if answer == "OK":
+        assert mine == [] and (here / "main.lua").read_text() == "-- mine\n"
+        return
+    assert [(Path(c["path"]) / "main.lua").read_text() for c in mine] == ["-- mine\n"]
+    assert (here / "main.lua").read_bytes() == b"-- version 2\n"
+    assert (here / "pmem.bin").read_bytes() == b"saves"
+    assert ci.load_record(root)["rock.moy"]["version"] == 2
 
 
 def _glasses():
