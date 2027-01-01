@@ -4,6 +4,7 @@
 #   the_scheduler_stops_a_runaway_service         a service that never yields
 #   a_lua_service_runs_on_a_task_of_its_own       Lua services, their timers and an app's every-tick
 #   an_alarm_wakes_the_screen_and_at_logs         `at` and the alarms
+#   alarm_service, rang                           an alarm of a Lua service, and when it went off
 #   a_gpio_lease_loses_no_tap                     a pin's lease under a burst
 #   a_lease_runs_a_driver_and_a_crash_leaves_it_safe  a leased driver
 #   stale_handle_is_refused_loudly                a handle that outlived its thing
@@ -21,7 +22,7 @@ import sys
 import glass
 from glass import check, needs
 from on_glass import (RESCAN, ROOT, cart_up, _desk_back, _line_since, _push_folder, _said_since,
-                      _sh, push_fixture)
+                      _sh, push_fixture, wasm_build)
 
 
 def an_alarm_wakes_the_screen_and_at_logs(board):
@@ -52,6 +53,32 @@ def an_alarm_wakes_the_screen_and_at_logs(board):
         assert board.state()["psave"][0] is False
     finally:
         board.cmd("power on", wait_for="REMOTE power")
+
+
+RINGS = ("local at = moybyte.clock() + %d\n"
+         "moybyte.at(at, function() moybyte.log(moybyte.INFO, '%s rang ' .. moybyte.clock() - at) end)\n")
+
+
+def alarm_service(board, name, secs):
+    """A Lua service that sets an alarm `secs` on and logs when it went off."""
+    board.pyexec("import scheduler as S, moy_log\n"
+                 "ws._aq = moy_log.next()\n"
+                 "ws._ap = S.SCHED.start({'id': 't.alarm', 'title': 'alarm', 'runtime': 'lua', "
+                 "'src': %r, 'permissions': ['alarms']})" % (RINGS % (secs, name)), strict=True)
+    return board.pyval("ws._aq", strict=True)
+
+
+def rang(board, name, since, seconds):
+    """The seconds past its time `name`'s alarm went off, None where it did not in `seconds`."""
+    import time
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = board.pyval("[r[4] for r in __import__('moy_log').read(%d, 2000) if r[4].startswith('%s rang ')]"
+                          % (since, name), strict=True)
+        if got:
+            return int(got[0].split()[-1])
+        board.drain(0.5)
+    return None
 
 
 def the_shell_answers_with_the_vm_down(board, title="Doom"):
@@ -797,6 +824,50 @@ def test_a_lua_service_s_timers_run_through_a_vm_stop(board, wasm_carts):
 @needs("console", "lua")
 def test_a_lua_app_s_every_runs_beside_a_python_app_s(board):
     a_lua_app_s_every_runs_beside_a_python_app_s(board)
+
+
+@needs("console", "lua")
+def test_a_lua_service_s_alarm_and_a_lua_page_s_go_off_at_their_second(board, tmp_path):
+    """Lua's `moybyte.at` takes Unix seconds and a board's system clock counts from 2000
+    (native/moy_kernel/moy_platform.h, THE WALL CLOCK): read bare, no alarm of a Lua program ever went off."""
+    import shutil
+    since = alarm_service(board, "service", 3)
+    try:
+        late = rang(board, "service", since, 10)
+        assert late in (0, 1), late
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._ap)", strict=True)
+    page = tmp_path / "alarm_page.moy"
+    shutil.copytree(ROOT / "tests" / "fixtures" / "apps" / "pinger_lua.moy", page)
+    (page / "main.lua").write_text("function _init()\n" + RINGS % (3, "page") + "end\nfunction _draw() cls(0) end\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(page), root + "/alarm_page.moy")
+    board.pyval(RESCAN, timeout=60)
+    since = board.pyval("__import__('moy_log').next()", strict=True)
+    board.cmd("run pinger", wait_for="REMOTE run")
+    try:
+        assert cart_up(board, "Pinger").get("cart") == "Pinger"
+        late = rang(board, "page", since, 10)
+        assert late in (0, 1), late
+    finally:
+        board.leave_cart()
+
+
+@needs("console", "wasm")
+def test_a_compiled_program_s_alarm_goes_off_by_its_own_clock(board, tmp_path):
+    """A WASI program's time() is the clock `moybyte.at` and `moybyte.clock` go by."""
+    import json
+    out = tmp_path / "wasi_probe.moy"
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "wasi_probe.moy", out)
+    man = json.loads((out / "manifest.json").read_text())
+    man["id"], man["title"] = "wasi.alarm", "Alarm Wasi"
+    man["moybyte"]["permissions"] = ["alarms"]
+    (out / "manifest.json").write_text(json.dumps(man))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(out), root + "/wasi_alarm.moy")
+    board.pyval(RESCAN, timeout=60)
+    st, said = _sh(board, "wasi.alarm/alarm alarm", timeout=60)
+    assert st == 0 and said[0] == "clocks agree" and said[1] in ("rang after 2", "rang after 3"), (st, said)
 
 
 @needs("console")

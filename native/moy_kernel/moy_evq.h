@@ -300,7 +300,7 @@ int moy_evq_timer(uint32_t pid, uint32_t ms, uint32_t every, uint32_t *id);
 // An alarm: a timer due once, `ms` from now, handed as MOY_EVQ_AT;
 // one that `wakes` names its process to moy_evq_woke as it goes off.
 int moy_evq_alarm(uint32_t pid, uint32_t ms, bool wakes, uint32_t *id);
-// An alarm at wall time `t`, Unix seconds (the clock time() reads; one already
+// An alarm at wall time `t`, Unix seconds (moy_platform.h's moy_unix_time; one already
 // past is due now), that wakes: moy_evq_alarm's answers, and DENIED where
 // `pid`'s queue was not opened MOY_EVQ_ALARMS.
 int moy_evq_at(uint32_t pid, int64_t t, uint32_t *id);

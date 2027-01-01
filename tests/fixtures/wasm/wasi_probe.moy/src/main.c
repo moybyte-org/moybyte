@@ -6,6 +6,7 @@
 // outside its folder, each answer printed with its errno.
 #include <dirent.h>
 #include <errno.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -22,6 +23,20 @@ int term_size(unsigned *cols, unsigned *rows);
 static int fail(const char *what) {
     printf("%s: %s\n", what, strerror(errno));
     return 2;
+}
+
+// An alarm two seconds on by this program's clock, which is the console's:
+// the seconds it took, 99 where it never went off (ten seconds).
+static int alarm_rings(void) {
+    time_t from = time(NULL);
+    printf("clocks %s\n", labs((long)from - (long)moy_clock(0)) <= 1 ? "agree" : "differ");
+    if (moy_at((int32_t)from + 2) <= 0) {
+        return fail("at");
+    }
+    struct pollfd p = { MOY_EVQ_FD, POLLIN, 0 };
+    int heard = poll(&p, 1, 10000) > 0;
+    printf("rang after %d\n", heard ? (int)(time(NULL) - from) : 99);
+    return 0;
 }
 
 static int files(void) {
@@ -253,6 +268,9 @@ int main(int argc, char **argv) {
         printf("since 2000 %s, slept %s\n", r.tv_sec >= 946684800 ? "yes" : "no",
                ms >= 25 ? "yes" : "no");
         return 0;
+    }
+    if (strcmp(verb, "alarm") == 0) {
+        return alarm_rings();
     }
     if (strcmp(verb, "random") == 0) {
         unsigned char b[32] = {0};

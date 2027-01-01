@@ -1317,10 +1317,9 @@ def test_a_password_change_or_removal_signs_every_browser_out(tmp_path, monkeypa
 
 def test_every_stamp_is_unix_seconds(tmp_path):
     """A paired browser's times and a synced file's journal entry are Unix
-    seconds on every tier, the console's wallclock's own (moy_net.h,
-    moy_net_time: a board's system clock counts from 2000 and takes its
-    epoch back there, once); nothing else in moy_net reads the clock or
-    shifts it."""
+    seconds on every tier, the console's wallclock's own (moy_platform.h's
+    moy_unix_time, tests/test_wall_clock.py); nothing else in moy_net reads
+    the clock or shifts it."""
     import time
     h = _host(tmp_path)
     _paired(h)
@@ -1328,9 +1327,6 @@ def test_every_stamp_is_unix_seconds(tmp_path):
     assert abs(created - time.time()) < 5 and seen == created
     from runtime import moy_journal, wallclock
     assert moy_journal._EPOCH == wallclock._EPOCH
-    hdr = (ROOT / "native" / "moy_net" / "moy_net.h").read_text()
-    assert "#ifdef MOY_ON_BOARD\n#define MOY_NET_CLOCK_EPOCH 946684800" in hdr
-    assert "return (int64_t)time(NULL) + MOY_NET_CLOCK_EPOCH;" in hdr
     for name in ("moy_webauth.c", "moy_webhost.c", "modmoy_net.c"):
         src = (ROOT / "native" / "moy_net" / name).read_text()
         for word in ("time(NULL)", "mp_hal_time_ns", "VM_EPOCH", "epoch"):

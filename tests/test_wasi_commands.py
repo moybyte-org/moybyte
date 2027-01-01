@@ -73,6 +73,11 @@ def term(tmp_path, built):
     man["id"], man["title"] = "wasi.bare", "Bare Wasi"
     man["moybyte"]["permissions"] = []
     (bare / "manifest.json").write_text(json.dumps(man))
+    alarm = carts / "wasi_alarm.moy"
+    shutil.copytree(str(bare), str(alarm))
+    man["id"], man["title"] = "wasi.alarm", "Alarm Wasi"
+    man["moybyte"]["permissions"] = ["alarms"]
+    (alarm / "manifest.json").write_text(json.dumps(man))
     svc = carts / "wasi_svc.moy"
     if svc.exists():                    # the service fixture, run here as a command
         man = json.loads((svc / "manifest.json").read_text())
@@ -118,7 +123,7 @@ def out(app, text):
 
 def test_the_commands_are_on_the_path(term, built):
     _ws, app = term
-    want = ["bare", "cat", "crypto"] + (["hello"] if "wasi_hello" in built else []) + [
+    want = ["alarm", "bare", "cat", "crypto"] + (["hello"] if "wasi_hello" in built else []) + [
         "probe", "svc"]
     assert " ".join(out(app, "ls /bin")).split() == want
 
@@ -210,6 +215,15 @@ def test_clocks_random_and_the_terminal_s_size(term):
     assert out(app, "wasi.probe/probe random") == ["random yes"]
     cols, rows = app.face.size()
     assert out(app, "wasi.probe/probe term") == ["0 %d %d" % (cols, rows)]
+
+
+def test_a_program_s_alarm_goes_off_by_its_own_clock(term, running_clock):
+    """time() and `moybyte.clock` are one clock, which the alarm is set by; on a board,
+    tests/glass/test_services.py."""
+    _ws, app = term
+    said = out(app, "wasi.alarm/alarm alarm")
+    assert said[0] == "clocks agree" and said[1] in ("rang after 2", "rang after 3"), said
+    assert out(app, "wasi.bare/bare alarm") == ["clocks agree", "at: Permission denied"]
 
 
 def test_the_crypto_rows_answer_a_wasi_command_with_no_permission(term):

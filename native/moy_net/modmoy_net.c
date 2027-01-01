@@ -932,7 +932,7 @@ static mp_obj_t mod_sync_apply(size_t n_args, const mp_obj_t *args) {
         .files = str_or_null(args[1]),
         .kinds = names_of(args[2], kinds, sizeof(kinds)),
         .journal = mp_obj_is_true(args[5]),
-        .ts = moy_net_time(),
+        .ts = moy_unix_time(),
         .apps = n_args > 6 ? str_or_null(args[6]) : NULL,
     };
     const char *rid = mp_obj_str_get_str(args[3]);

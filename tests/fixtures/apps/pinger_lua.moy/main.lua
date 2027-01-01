@@ -10,7 +10,7 @@ function _init()
   end)
   moybyte.send("local.echo", "ping", 41)
   NOTE = moybyte.notify("Pinger", "Sent a ping")
-  moybyte.at(os.time(), function() RANG = RANG + 1 end)
+  moybyte.at(moybyte.clock(), function() RANG = RANG + 1 end)
   moybyte.log(moybyte.INFO, "pinged the echo")
 end
 

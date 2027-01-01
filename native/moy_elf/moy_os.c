@@ -890,9 +890,10 @@ int *moy_os___errno(void) {
 }
 
 // -- the rows: time ------------------------------------------------------------------
+// The wall clock counts from 1970, as POSIX has it and as a file's stamp does (moy_os_stat).
 
 time_t moy_os_time(time_t *out) {
-    time_t now = time(NULL);
+    time_t now = (time_t)moy_unix_time();
     if (out != NULL) {
         *out = now;
     }
@@ -908,6 +909,9 @@ int moy_os_clock_gettime(clockid_t clock, struct timespec *ts) {
         moy_os_errno_set(errno);
         return -1;
     }
+    if (clock == CLOCK_REALTIME) {
+        ts->tv_sec += MOY_CLOCK_EPOCH;
+    }
     return 0;
 }
 
@@ -920,6 +924,7 @@ int moy_os_gettimeofday(struct timeval *tv, void *tz) {
         moy_os_errno_set(errno);
         return -1;
     }
+    tv->tv_sec += MOY_CLOCK_EPOCH;
     return 0;
 }
 

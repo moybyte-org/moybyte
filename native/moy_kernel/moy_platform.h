@@ -28,6 +28,16 @@
 // arbitrary origin: esp_timer on a board (safe from an ISR: always inlined),
 // CLOCK_MONOTONIC elsewhere.
 //
+// THE WALL CLOCK. moy_unix_time() is the wall clock in seconds since 1970 on
+// every tier, which moybyte.clock() answers, an alarm is set by and every
+// stamp is on. A board's system clock counts from 2000, MicroPython's epoch
+// on the esp32 port (machine.RTC sets it so, and the WiFi driver sets NTP's
+// answer MOY_CLOCK_EPOCH back, moy_wifi.c); the unix port, the browser and
+// the host count from 1970. So time(), gettimeofday and CLOCK_REALTIME are
+// nobody's answer as they stand (tests/test_wall_clock.py). Who reads it
+// includes <time.h>: on a board that brings newlib's BSD names with it
+// (`quad` is a macro there), too many for every module.
+//
 // THE MUTEX. moy_mutex_t is a lock a task may hold across a wait or an
 // allocation, plain (MOY_MUTEX_INIT) or recursive (MOY_RMUTEX_INIT), made at
 // its first use so a static one costs nothing until then. On a board it is
@@ -115,6 +125,15 @@ static inline bool moy_in_image(const void *p, size_t n) {
     return at >= (uintptr_t)_rodata_start && at <= end && n <= end - at;
 }
 #endif
+
+#ifndef MOY_CLOCK_EPOCH                     // (a test builds with a board's)
+#ifdef MOY_ON_BOARD
+#define MOY_CLOCK_EPOCH 946684800       // 1970-01-01 to 2000-01-01
+#else
+#define MOY_CLOCK_EPOCH 0
+#endif
+#endif
+#define moy_unix_time() ((int64_t)time(NULL) + MOY_CLOCK_EPOCH)
 
 #if defined(MOY_ON_BOARD) || defined(CLOCK_MONOTONIC)
 static inline uint64_t moy_now_ms(void) {

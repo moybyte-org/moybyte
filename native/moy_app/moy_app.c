@@ -2382,7 +2382,7 @@ DOOR(moybyte_service_running) {
 }
 #define door_moybyte_service_stop door_moybyte_service_running
 
-// moybyte.clock: the wall clock in Unix seconds (moy_net_time, the one epoch
+// moybyte.clock: the wall clock in Unix seconds (moy_unix_time, the one epoch
 // every tier stamps with), on the caller's own task. Its local time is the
 // door's Python half's, which holds the zone (runtime/system/wallclock.py):
 // NEEDS_VM where the call runs where it was made, so the tier hops it, and
@@ -2393,7 +2393,7 @@ DOOR(moybyte_clock) {
         return -MOY_APP_STALE;
     }
     a->counts[row]++;
-    int64_t t = moy_net_time();
+    int64_t t = moy_unix_time();
     if (!v[0].i) {
         return (int32_t)t;
     }
