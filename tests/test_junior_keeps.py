@@ -485,6 +485,26 @@ def test_a_sound_picked_before_its_pictures_are_drawn(child, body, monkeypatch):
     assert c.ws.editor_app.junior and len(R.strips(c.j.program(), "hero")[0].acts) >= 4
 
 
+@pytest.mark.parametrize("body", ["hand", "tall"])
+def test_home_by_the_keys_goes_home_with_no_error(child, body):
+    """A on Junior's Home button, which the page runs as it draws."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    L = c.ws.junior_layer
+    if body == "hand":
+        L.sheet("more")             # its Home is on the sheet
+        c.frames(2)
+    L.run("focus_to", "sheet_leave" if body == "hand" else "leave")
+    c.frames(2)
+    c.drv.hold("a", True, "pad")
+    c.frames(3)
+    c.drv.hold("a", False, "pad")
+    c.frames(3)
+    assert c.ws.wm.top_is("launcher") and c.ws.cart_error is None
+    c.fresh()
+    assert _hero_pixels(c) == 2
+
+
 # -- a full card, a hand at the files -------------------------------------------------------
 
 class _Full:

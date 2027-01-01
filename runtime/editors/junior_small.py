@@ -533,7 +533,7 @@ class Small(PageHost, Layer):
         """The page, then the pictures it asked for and has not got: the next
         frame shows them."""
         PageHost.draw(self, dt)
-        if self._pictures():
+        if self.junior is not None and self._pictures():    # None: a button of the page left
             self.ws.request_frame()
 
     def _pictures(self):
@@ -609,7 +609,7 @@ class Small(PageHost, Layer):
             self.draw(0)
 
     def _behind(self):
-        return self._synced != self._stands()
+        return self.junior is None or self._synced != self._stands()
 
     def _stands(self):
         j = self.junior
