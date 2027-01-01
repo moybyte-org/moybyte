@@ -77,6 +77,10 @@ for op in ops:
         print("entry", ser(scrub(moy_carts.entry(arg))))
     elif kind == "load":
         print("load", ser(scrub(moy_carts.load(arg))))
+    elif kind == "into":
+        held = moy_carts.entry(arg)
+        held.update(title="Old", author="Old", scene_names=["old"], graduated=None)
+        print("into", ser(scrub(moy_carts.load(arg, True, held))))
     elif kind == "loads":
         try:
             v = moy_store.loads(arg) if moy_store else json.loads(arg)
@@ -131,6 +135,26 @@ def test_the_two_faces_read_the_same_shelf_over_every_cart(tmp_path):
     for a, b in zip(vm, cp):
         assert a == b
     assert len(vm) == len(cp)
+
+
+def test_the_shelfs_entry_takes_what_the_editor_wrote_behind_it(tmp_path):
+    """`load`'s `into`: a name, an author or a level written into the folder
+    is the entry's again, on both faces."""
+    from runtime import moy_carts
+    root = _store(tmp_path)
+    paths = [c["path"] for c in moy_carts.entries(root)]
+    vm, cp = _both([["into", p] for p in paths], tmp_path)
+    assert vm == cp and len(vm) == len(paths)
+    levels = 0
+    for p in paths:
+        whole = moy_carts.load(p, True)
+        held = moy_carts.entry(p)
+        held.update(title="Old", author="Old", scene_names=["old"])
+        assert moy_carts.load(p, True, held) is held
+        for k in ("title", "author", "scene_names", "graduated"):
+            assert held[k] == whole[k], (p, k)
+        levels += len(held["scene_names"])
+    assert levels > 5
 
 
 # -- generated folders ----------------------------------------------------------------

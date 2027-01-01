@@ -485,12 +485,15 @@ class CartManager:
         ws = self.ws
         if not cart.get("lazy") or ws.carts_store is None or not cart.get("path"):
             return cart
+        title = cart.get("title")
         try:
             full = self.store.call(_lean_load(cart))
         except Exception:  # noqa: BLE001 -- SD hiccup: stay slim, surface downstream
             full = None
         if full:
             cart["lazy"] = False
+            if cart.get("title") != title:
+                self.titled += 1
         return cart
 
     def reload(self, cart):
@@ -544,9 +547,9 @@ class CartManager:
     def new(self, kind="python"):
         """Create a fresh GAME cart of `kind` (`moy_catalogue.NEW_KINDS`:
         Editor Junior's empty one, the Python template or its Lua twin),
-        adopt the new roster and return the created cart: None on a
-        read-only store (a device without SD writes) or a failed write, so
-        the caller can stay put rather than crash."""
+        adopt the new roster and return the created cart as the shelf holds
+        it: None on a read-only store (a device without SD writes) or a failed
+        write, so the caller can stay put rather than crash."""
         if not self.store.writable():
             return None
         ws = self.ws
@@ -557,10 +560,11 @@ class CartManager:
             print("Moybyte new cart failed:", exc)
             self._say_if_full(exc, "Can't make")
             return None
-        if new:
-            _perms().made_here(ws, new)
-            self.rescan([new["path"]])
-        return new
+        if not new:
+            return None
+        _perms().made_here(ws, new)
+        self.rescan([new["path"]])
+        return self._held(new["path"])
 
     def dup(self, sel):
         """COPY on the home's Make tab: duplicate the cart `sel` as the kid's
@@ -586,8 +590,14 @@ class CartManager:
         if consent is None or not perms.asks_first(sel, consent.get(perms.app_id(sel))):
             perms.made_here(ws, made)
         self.rescan([made["path"]])
+        return self._held(made["path"])
+
+    def _held(self, path):
+        """The shelf's entry of the cart at `path`, or None. The Editor edits
+        that one: a level or a name given to another dict of the same cart is
+        gone from the shelf's at the next opening."""
         for cart in self.all:
-            if cart.get("path") == made["path"]:
+            if cart.get("path") == path:
                 return cart
         return None
 

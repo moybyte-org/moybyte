@@ -839,6 +839,18 @@ static void cat_note(void *ctx, const char *what, const char *path,
     }
 }
 
+// What the Editor writes of a cart's manifest: its name, its author and its
+// levels.
+static void put_made(mp_obj_t d, const moy_cat_entry_t *e) {
+    put(d, MP_QSTR_title, json_or(e->title, MP_OBJ_NEW_QSTR(MP_QSTR_cart)));
+    put(d, MP_QSTR_author, json_or(e->author, MP_OBJ_NEW_QSTR(MP_QSTR_)));
+    mp_obj_t sn = mp_obj_new_list(0, NULL);
+    for (size_t i = 0; i < e->scenes_n; i++) {
+        mp_obj_list_append(sn, new_str(e->scenes[i], e->scene_n[i]));
+    }
+    put(d, MP_QSTR_scene_names, sn);
+}
+
 // What the Blocks write with a cart's code (moy_carts.follow_blocks).
 static void put_run(mp_obj_t d, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_fps, json_or(e->fps, MP_OBJ_NEW_SMALL_INT(e->spec ? 30 : 0)));
@@ -870,8 +882,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
         put(d, MP_QSTR_path, mp_obj_new_str_from_vstr(&vs));
     }
     put(d, MP_QSTR_id, new_str(e->id, e->id_n));
-    put(d, MP_QSTR_title, json_or(e->title, MP_OBJ_NEW_QSTR(MP_QSTR_cart)));
-    put(d, MP_QSTR_author, json_or(e->author, MP_OBJ_NEW_QSTR(MP_QSTR_)));
+    put_made(d, e);
     put(d, MP_QSTR_type, json_or(e->type, MP_OBJ_NEW_QSTR(e->spec ? MP_QSTR_game : MP_QSTR_app)));
     put(d, MP_QSTR_runtime, json_or(e->runtime,
                                     MP_OBJ_NEW_QSTR(e->spec ? MP_QSTR_lua : MP_QSTR_python)));
@@ -936,11 +947,6 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     if (e->broken != NULL) {
         put(d, MP_QSTR_broken, mp_obj_new_str(e->broken, strlen(e->broken)));
     }
-    mp_obj_t sn = mp_obj_new_list(0, NULL);
-    for (size_t i = 0; i < e->scenes_n; i++) {
-        mp_obj_list_append(sn, new_str(e->scenes[i], e->scene_n[i]));
-    }
-    put(d, MP_QSTR_scene_names, sn);
     if (e->rows) {
         mp_obj_t want = mp_obj_new_list(e->ph, NULL);
         for (size_t i = 0; i < e->ph; i++) {
@@ -1081,13 +1087,15 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     } else {
         // An entry the shelf holds: its fields are the catalogue's, and of
         // what the shelf drops (CartManager.slim) only the palette is one.
-        // `graduated` is read again: the journal's grad commits (a
-        // graduation, an undo across one) write it in place, behind the
-        // entry the shelf holds (moy_journal.c); and what the Blocks write
-        // with a cart's code (moy_carts.follow_blocks).
+        // Read again is what is written in place behind the entry the shelf
+        // holds: `graduated` (the journal's grad commits, a graduation and an
+        // undo across one, moy_journal.c), what the Blocks write with a
+        // cart's code (moy_carts.follow_blocks) and what the Editor writes
+        // of its manifest.
         put(d, MP_QSTR_palette, json_or(c->e.palette, mp_const_none));
         put(d, MP_QSTR_graduated, mp_obj_new_bool(c->e.graduated));
         put_run(d, &c->e);
+        put_made(d, &c->e);
     }
     mp_obj_t cfg = mp_obj_new_dict(0);
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
@@ -1138,8 +1146,9 @@ static int load_one(void *ctx, const moy_cart_t *c) {
 // "images" holds each loose image's text and each image of its pack as a
 // reference, (path, offset, length) (moy_load.h's `packed`). `into`, the
 // cart's entry as the shelf holds it, is filled with what loading adds to
-// an entry (moy_carts.PAYLOADS and the palette) and its `graduated` read
-// again, and answered, its entry's other fields untouched.
+// an entry (moy_carts.PAYLOADS and the palette) and what is written in place
+// behind it read again (load_one), and answered, its entry's other fields
+// untouched.
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     mp_obj_t path = args[0];
     cat_ctx_t c;
