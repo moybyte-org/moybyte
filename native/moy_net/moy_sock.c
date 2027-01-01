@@ -40,7 +40,7 @@
 #define RX 4096u                        // read at once, a handshake's answer whole
 #define BYE 1000                        // our own close's code
 #define BYE_MS 50u
-#define BYE_WAIT_MS 1000u               // for the server's answer to it
+#define BYE_WAIT_MS 2500u               // for the server's answer to it, one lost and sent again
 #define BYE_LOOK_MS 100u                // and whether the link is still up
 
 // A frame ready for the wire.
@@ -499,6 +499,9 @@ uint32_t moy_sock_host_bye;             // a test's: the host has no task to wai
 
 // Our own close is out: the server's answer awaited, so that one the radio
 // lost is sent again before the radio goes. What else comes is read past.
+#ifdef CONFIG_LWIP_TCP_RTO_TIME
+_Static_assert(BYE_WAIT_MS >= CONFIG_LWIP_TCP_RTO_TIME + 1000u, "a lost goodbye goes again within the wait");
+#endif
 static void farewell(sock_t *s) {
     uint32_t t0 = moy_net_ms();
     s->in.cap = 0;

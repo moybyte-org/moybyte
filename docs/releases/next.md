@@ -2,27 +2,28 @@
 
 lead: Moy Home for the kitchen, and a game editor for kids who can't read yet.
 
-- **Moy Home.** Put a console in your kitchen and it shows the time, the weather, your lights and your music. Moy lives behind the clock and waters his plant in the morning. You need Home Assistant running at home. It's in Get Carts.
-  [![Moy in his room behind the clock in Moy Home, on a rainy afternoon](media/next/release.webp "Screens recorded on a PC")](https://youtu.be/VIDEO)
+- **Moy Home.** Put a console in your kitchen and it shows the time, the weather, your lights and your music. Moy, our mascot, waters his plant behind the clock. It's in Get Carts and needs Home Assistant, a smart-home program.
+  ![Moy reads by the window, beside the clock in Moy Home, in the evening](media/next/moyhome.png)
   try on: Guition P4 upright, a small console
-- **Editor Junior on every console.** Draw a cat, put it on some grass, make it walk. It's all pictures, so kids can use it before they can read.
+- **Editor Junior on every console.** Draw a cat, put it on some grass, make it walk. It's all pictures, no reading needed.
   try on: T-Deck, CoreS3, Guition S3
-- **Touch controls follow your thumb.** Put it anywhere on the left and the stick is there. On big consoles a game can fill the screen's height: Settings, Games, Game picture, Large.
+- **Touch controls follow your thumb.** Touch anywhere on the left and the stick appears there. On big consoles (7 inches and up) a game can be bigger: pick Large in Settings→Games→Game picture.
   try on: Waveshare P4, Guition S3, CoreS3
-- **Turn the screen.** Big consoles can stand upright or be flipped, so the cable comes out where you want it. Settings, Screen, Which way up, then restart.
+- **Turn the screen.** Big consoles can stand upright or be flipped, so the cable comes out where you want it. Settings→Screen→Which way up, then restart.
   try on: Guition P4, Waveshare P4
-- **Backups.** In Settings, Storage and backups, Backups. They go to the SD card, or to your computer if you have no card. Wi-Fi and passwords aren't in them.
+- **Backups.** Copy your work to the SD card, or to your computer if you have no card: Settings→Storage and backups→Backups. Wi-Fi settings and passwords aren't included.
   try on: CoreS3 with a card, Guition S3 without one
-- **Your work is safer.** With several games open, the Editor could save one over another. That's fixed. If it happened to yours, try Undo, or install it again from Get Carts. Undo survives a restart. A power cut only loses your last change.
+- **Fewer lost changes.** With several games open, the Editor could save one over another. That's fixed. If it happened to you, try Undo. Games from Get Carts can be reinstalled. Undo works after a restart. A power cut can lose your last change.
   try on: any console
-- **New looks.** Two themes, and four moving wallpapers for the big consoles. Emerald Gorge is a screensaver on the small ones too. Themes and wallpapers are in Settings now, under Home and look.
+- **New looks.** Two themes, and four moving wallpapers for the big consoles. One, Emerald Gorge, is a screensaver on small consoles too. Themes and wallpapers are in Settings→Home and look now.
   try on: Waveshare P4 sideways, Guition P4 upright, T-Deck
-- **Updating from 0.26.** If the console says it can't update over Wi-Fi, install once by cable from os.moybyte.com. Only games on an SD card stay. If Moy Mesh is off on a Zero, turn it on in Settings, Kids and access, Running in the background.
+- **Updating from 0.26.** If the console says it can't update over Wi-Fi, install once by cable from os.moybyte.com. Only games on an SD card stay. If you use Moy Mesh, our messenger, on a Zero, check it's on in Settings→Kids and access→Running in the background.
   try on: every board, from the last release
 - **For cart makers.** API level 34. net, on_net and wifi are gone: see the [reference](https://github.com/moybyte-org/moybyte/blob/master/docs/api_reference.md). Buttons on a game's own page act when the finger lifts. If you use a crontab, type "cron reload" once.
 
 ## Known limits
 
-- Moy Home is not a smoke or gas alarm. Get real detectors.
-- The Home Assistant account you give it can control everything there, locks too.
-- P4 boards with the newer v3 chip don't work yet.
+- Moy Home is not a smoke or gas alarm.
+- The Home Assistant account you give it can control everything, locks too.
+- The Editor can still lose a change now and then.
+- P4 boards with the newer v3 chip don't work.

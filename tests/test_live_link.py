@@ -886,6 +886,42 @@ def test_a_page_that_reconnects_says_no_goodbye(twin_exe, page_so, tmp_path, mon
         ha.end()
 
 
+@pytest.mark.parametrize("again", [False, True])
+def test_a_page_that_goes_while_its_board_writes_to_it_is_heard(
+        twin_exe, page_so, tmp_path, monkeypatch, air, again):
+    """The board's own frame is the first to find the page's end closed (a
+    match's frames go down all the time): the goodbye is said as for a close
+    it reads, and not for a page that said it opens another (`again`)."""
+    ha, pa, (la, wa), (lc, wc), clock = _page_meets_console(
+        twin_exe, page_so, tmp_path, monkeypatch, air)
+    try:
+        _will(la, pa)
+        down = lambda: re.search(r"down=(\d+)", _last_live(ha)).group(1)  # noqa: E731
+        pa.c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        was, still, end = None, 0, time.monotonic() + 20
+        while still < 6 and time.monotonic() < end:     # the page reads nothing: the board's frame waits
+            for _ in range(40):
+                air.carry(MAC_C, BCAST, b"?" * 240)
+            pa.send(b"cb")              # its worker's beat: going, not silent
+            time.sleep(0.03)
+            now = down()
+            still, was = still + 1 if now == was else 0, now
+        assert still >= 6, "the board still writes: %s" % _last_live(ha)
+        if again:
+            pa.send(struct.pack(">H", 4000), op=8)
+            time.sleep(0.3)             # it has reached the board: a reset drops what still waits here
+        pa.c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        pa.drop()
+        for _ in range(100):
+            if "live=0" in _last_live(ha):
+                break
+            time.sleep(0.02)
+        assert "live=0" in _last_live(ha), "the socket ended"
+        assert "wills=%d" % (not again) in _last_live(ha), _last_live(ha)
+    finally:
+        ha.end()
+
+
 def test_a_board_with_a_screen_keeps_its_radio(tmp_path_factory, page_so, tmp_path,
                                                monkeypatch, air):
     """Its own matches play on it: the probe names no link, and a page that
