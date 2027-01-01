@@ -16,8 +16,11 @@ method, path, its JSON), `home.up` (False hangs up on everyone), `home.slow`
 WebSocket: "whole", "old" with neither `subscribe_entities` nor templates, None
 for a home with none), `home.lines` (each connection of it, to `drop()`),
 `home.areas` (the room each entity is in), `home.user` (who every token stands
-for, `is_admin` in it), `home.given` (the access tokens a sign-in was given)
-and `home.kept` (its refresh tokens: one taken out is one signed out).
+for, `is_admin` in it), `home.given` (the access tokens a sign-in was given),
+`home.kept` (its refresh tokens: one taken out is one signed out), and
+`home.instead`: called with (handler, method, path) for every request, and with
+(handler, "LINE", message, say) for a command on the line, it is true where it
+answered in the home's place.
 """
 
 import argparse
@@ -102,6 +105,7 @@ class Home:
         self.states, self.asked = {}, []
         self.up, self.slow = True, 0
         self.line, self.lines, self.errors = "whole", [], []
+        self.instead = lambda *a: False
         self.on = []                    # the lines that are up
         self.areas = {}
         self.talks = {}                 # conversation id -> the sentences said
@@ -452,6 +456,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
         def result(ok, what=None):
             say(id=id_, type="result", success=ok, **({"result": what} if ok else {"error": {"code": what, "message": ""}}))
+        if home.instead(self, "LINE", msg, say):
+            return
         if kind == "subscribe_entities" and home.line == "whole":
             has = {k: small(home.states[k]) for k in msg["entity_ids"] if k in home.states}
             result(True)
@@ -505,6 +511,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._hang_up()
         if home.slow:
             time.sleep(home.slow)
+        if home.instead(self, method, self.path):
+            return None
         path, _, query = self.path.partition("?")
         if self._sign_in(method, path, query, sent):
             return None

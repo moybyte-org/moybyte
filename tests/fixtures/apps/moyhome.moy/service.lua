@@ -315,14 +315,28 @@ local MOVE = {
 local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000, bell = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 
+-- What the home says, as the kind of value it is shown as: a number no measure of a home is past (a sensor
+-- nobody ever set says 3.4e38), and words, nil for none.
 local function number(v)
-    return type(v) == "number" and v or tonumber(v)
+    v = tonumber(v)
+    return v and math.abs(v) < 1e6 and v or nil
 end
+local function words(v)
+    v = type(v) == "number" and tostring(v) or v
+    return type(v) == "string" and v ~= "" and v or nil
+end
+local function list_of(list)
+    local out = {}
+    for _, v in ipairs(type(list) == "table" and list or {}) do out[#out + 1] = words(v) end
+    return out
+end
+local function share(v) return v and math.max(0, math.min(100, math.floor(v + 0.5))) end        -- in percent
 
 local function forecast(rows, day)
     local out = {}
     for i, r in ipairs(type(rows) == "table" and rows or {}) do
-        out[i] = { at = r.datetime, look = r.condition, rain = number(r.precipitation_probability) }
+        r = type(r) == "table" and r or {}
+        out[i] = { at = words(r.datetime), look = words(r.condition), rain = share(number(r.precipitation_probability)) }
         if day then
             out[i].hi, out[i].lo = number(r.temperature), number(r.templow)
         else
@@ -334,7 +348,8 @@ end
 
 -- Home Assistant's state object as an item, nil for what is not shown.
 local function item_of(e)
-    local id, a = e.entity_id, type(e.attributes) == "table" and e.attributes or {}
+    if type(e) ~= "table" then return nil end
+    local id, a, state = e.entity_id, type(e.attributes) == "table" and e.attributes or {}, words(e.state) or "unknown"
     if type(id) ~= "string" then return nil end
     local kind = KINDS[id:match("^[^.]+")]
     if kind == "temp" then kind = MEASURES[a.device_class] end
@@ -342,23 +357,24 @@ local function item_of(e)
     if domain == "binary_sensor" and a.device_class == nil then kind = "bell" end
     if domain == "event" and a.device_class and not RINGS[a.device_class] then return nil end
     if not kind or domain == "cover" and not DOORS[a.device_class] or kind == "warns" and not WARNS[a.device_class] then return nil end
-    local it = { id = id, kind = kind, name = a.friendly_name or id }
-    local there = e.state ~= "unavailable" and e.state ~= "unknown"
+    local it = { id = id, kind = kind, name = words(a.friendly_name) or id }
+    local there = state ~= "unavailable" and state ~= "unknown"
     if kind == "temp" or kind == "damp" then
         it.there = there
-        it.value, it.unit = there and number(e.state) or nil, a.unit_of_measurement
+        it.value, it.unit = there and number(state) or nil, words(a.unit_of_measurement)
     elseif kind == "sky" then
-        it.look, it.value, it.unit = there and e.state or nil, number(a.temperature), a.temperature_unit
+        it.look, it.value, it.unit = there and state or nil, number(a.temperature), words(a.temperature_unit)
     elseif kind == "player" then
         it.there = there
-        it.on = e.state == "playing"
-        it.title, it.artist = a.media_title, a.media_artist
-        it.volume = number(a.volume_level) and math.floor(a.volume_level * 100 + 0.5)
-        it.picks, it.group = a.source_list or {}, a.group_members or { id }
+        it.on = state == "playing"
+        it.title, it.artist = words(a.media_title), words(a.media_artist)
+        local loud = number(a.volume_level)
+        it.volume = loud and share(loud * 100)
+        it.picks, it.group = list_of(a.source_list), a.group_members and list_of(a.group_members) or { id }
         it.picture = a.entity_picture ~= nil or it.title ~= nil
     end
     if kind == "guard" then
-        it.there, it.is, it.can = there, e.state, math.tointeger(number(a.supported_features) or 0) or 0
+        it.there, it.is, it.can = there, state, math.tointeger(number(a.supported_features) or 0) or 0
         it.of = domain == "lock" and "lock" or domain == "cover" and DOORS[a.device_class] or "alarm"
         local form = type(a.code_format) == "string" and a.code_format      -- a lock's is a pattern
         it.code = form and ((form == "number" or not form:gsub("\\d", ""):find("%a")) and "digits" or "text") or nil
@@ -367,18 +383,19 @@ local function item_of(e)
     if kind == "bell" then
         it.there, it.of = there, domain == "event" and (RINGS[a.device_class] or "Button") or "Signal"
         if domain == "event" then
-            it.at, it.silent = e.state, a.device_class == "doorbell" and a.event_type ~= nil and a.event_type ~= "ring"
+            it.at, it.silent = state, a.device_class == "doorbell" and a.event_type ~= nil and a.event_type ~= "ring"
         else
-            it.on = e.state == "on"
+            it.on = state == "on"
         end
     end
-    if kind == "warns" then it.there, it.on, it.of = there, e.state == "on", WARNS[a.device_class] end
+    if kind == "warns" then it.there, it.on, it.of = there, state == "on", WARNS[a.device_class] end
     if kind == "lamp" then
         local modes = {}
         for _, m in ipairs(type(a.supported_color_modes) == "table" and a.supported_color_modes or {}) do modes[m] = true end
-        it.there, it.on = there, e.state == "on"
+        it.there, it.on = there, state == "on"
         it.dims = next(modes) ~= nil and not modes.onoff
-        it.level = it.on and (it.dims and number(a.brightness) and math.max(1, math.floor(a.brightness / 2.55 + 0.5)) or 100) or nil
+        local bright = it.dims and number(a.brightness)
+        it.level = it.on and (bright and math.max(1, share(bright / 2.55)) or 100) or nil
         if modes.color_temp then
             it.kelvin, it.lo, it.hi = number(a.color_temp_kelvin), number(a.min_color_temp_kelvin) or 2700,
                                       number(a.max_color_temp_kelvin) or 6500
@@ -511,7 +528,7 @@ function Src:act(id, verb, v, done)
     local j = post("/api/services/media_player/" .. how[1], body)
     j.once, j.done = true, function(changed, why)
         done(changed and true or nil, why)
-        for _, e in ipairs(changed or {}) do
+        for _, e in ipairs(type(changed) == "table" and changed or {}) do
             local it = item_of(e)
             if it then self.heard(it) end
         end
@@ -549,11 +566,11 @@ function Src:say(text, done, lang)
     local j = post("/api/conversation/process",
                    { text = text .. (self.talker ~= STEPS.BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang })
     j.once, j.done = true, function(got, why)
-        local r = got and got.response
-        if not r then return done(nil, why) end
-        self.talk = got.conversation_id
-        local plain = r.speech and r.speech.plain
-        done(plain and plain.speech or "", r.response_type)
+        local r = type(got) == "table" and got.response
+        if type(r) ~= "table" then return done(nil, why) end
+        self.talk = words(got.conversation_id)
+        local plain = type(r.speech) == "table" and r.speech.plain
+        done(type(plain) == "table" and words(plain.speech) or "", r.response_type)
     end
     self:job(j)
 end
@@ -633,8 +650,8 @@ end
 function Src:forecast(id, type_, it)
     local j = post("/api/services/weather/get_forecasts?return_response", { entity_id = id, type = type_ })
     j.done = function(got)
-        local r = got and got.service_response and got.service_response[id]
-        if not r then return end
+        local r = type(got) == "table" and type(got.service_response) == "table" and got.service_response[id]
+        if type(r) ~= "table" then return end
         local f = self.sky[id] or {}
         self.sky[id] = f
         f[type_ == "daily" and "days" or "hours"] = forecast(r.forecast, type_ == "daily")
@@ -872,9 +889,8 @@ local function take(at)
         if opening ~= this then return end
         address = at or prefs.get("address")
         all, call = {}, {}
-        local things = prefs.get("things")
-        for _, it in ipairs(type(things) == "table" and things or {}) do
-            if type(it.id) == "string" and not it.off then
+        for _, it in ipairs(chosen_things() or {}) do
+            if not it.off then
                 all[#all + 1], names[it.id] = it.id, it.name
                 if calls(it.id, it.kind) then call[#call + 1] = it.id end
             end

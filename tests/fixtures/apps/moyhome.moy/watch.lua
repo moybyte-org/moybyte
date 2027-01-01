@@ -28,6 +28,19 @@ function calls(id, kind)
     return kind == "warns" or kind == "bell" or kind == "guard" and id:match("^alarm_control_panel%.") ~= nil
 end
 
+-- What the person chose, as it is kept: { id, name, kind, room, off, late } each, once. Nil before the first Setup.
+function chosen_things()
+    local kept, out, seen = prefs.get("things"), {}, {}
+    if type(kept) ~= "table" then return nil end
+    for _, it in ipairs(kept) do
+        if type(it) == "table" and type(it.id) == "string" and type(it.name) == "string" and not seen[it.id] then
+            seen[it.id], it.room = true, type(it.room) == "string" and it.room or nil
+            out[#out + 1] = it
+        end
+    end
+    return out
+end
+
 --   Rows(o)          the service's end: o.row(it), an item before it goes; o.gone(), no window is left
 --   r.put(it)        what stands now, or what happened
 --   r.window         "open", "rest", or nil

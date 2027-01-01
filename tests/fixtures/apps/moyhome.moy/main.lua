@@ -320,17 +320,17 @@ ui.hook("opened", function()
     prefs.clear("pin")              -- (nothing asks for these: a trial's, and what Settings' "Back after" is now)
     prefs.clear("back")
     prefs.clear("calls")
-    local address, things = prefs.get("address"), prefs.get("things")
+    local address, things = prefs.get("address"), chosen_things()
     if type(address) == "string" then s.address = address end
     s.fresh = type(address) ~= "string"
     offered()
-    if type(things) == "table" and (s.offer ~= "sign" or let_in() == ENDED) then
-        for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
+    if things and (s.offer ~= "sign" or let_in() == ENDED) then
+        for _, it in ipairs(things) do off[it.id] = it.off or nil end
         begin(things)
         src.open()
         s.link, s.roam = "start", true
     else
-        if type(things) == "table" then s.trouble = "This screen isn't signed in to Home Assistant." end
+        if things then s.trouble = "This screen isn't signed in to Home Assistant." end
         ui.push("setup")
     end
 end)

@@ -4,11 +4,9 @@ function begin(list)
     homed = true
     have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = {}, known = {}, said = s, look = LOOK, scene = picture ~= nil, up = picture and picture.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
-    for _, it in ipairs(list) do                    -- as they were kept, by whichever version
-        if type(it.id) == "string" and type(it.name) == "string" then
-            names[it.id] = it.name
-            if not off[it.id] then shown[#shown + 1] = it end
-        end
+    for _, it in ipairs(list) do
+        names[it.id] = it.name
+        if not off[it.id] then shown[#shown + 1] = it end
     end
     have.rooms = rooms_of(shown, have.known)
     for _, it in ipairs(shown) do
@@ -70,9 +68,7 @@ end
 -- What was chosen the last time, by its id, `n` its place.
 local function kept_things()
     local out = {}
-    for i, t in ipairs(type(prefs.get("things")) == "table" and prefs.get("things") or {}) do
-        if type(t.id) == "string" then t.n, out[t.id] = i, t end
-    end
+    for i, t in ipairs(chosen_things() or {}) do t.n, out[t.id] = i, t end
     return out
 end
 
