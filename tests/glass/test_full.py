@@ -6,16 +6,22 @@ refused are the boot's.
 
 from glass import needs
 
-# Every free run of PSRAM of 4 KB and more taken, then the region's room, a UI
-# store at a time (each asks the region first, then PSRAM's heap): a setting
-# changed and written, and both given back.
+# The region's room taken, a UI store at a time (each asks the region first,
+# then PSRAM's heap) until it refuses one: a store is a Python object too, and
+# Python's heap grows only while PSRAM has room. Then every free run of PSRAM
+# of 4 KB and more, and what the region has left: a setting changed and
+# written, and both given back.
 _FULL = """
 def _full():
     import esp32, gc, moy_kernel, moy_mem, moy_uitree
     held, stores, size = [], [], len(ws.system.file())
     def run():
         return max(r[2] for r in esp32.idf_heap_info(0x400))
+    pool = moy_kernel.kpool
     try:
+        refused = pool() and pool()[1]
+        while pool() and pool()[1] == refused:
+            stores.append(moy_uitree.Engine(True))
         while run() >= 4096:        # (a store the region refuses drops a cache, whose room is taken too)
             while run() >= 4096:
                 held.append(moy_mem.buf(run() - 1024))

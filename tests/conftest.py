@@ -431,10 +431,14 @@ _LEAK_WHY = ("every cache slot is taken", "the block table is full")
 # console tests outpaces: past this many live caches (a quarter of
 # MOY_MEM_CACHES) a test's teardown collects.
 _CACHES_COLLECT = 64
+# The tests after which more caches than before stayed live through a
+# collection, on this worker: (the caches, the test). What holds them is
+# theirs or their file's, and a later test is the one that finds no slot.
+_CACHES_KEPT = []
 
 
 @pytest.fixture(autouse=True)
-def _console_globals_back():
+def _console_globals_back(request):
     """After each test, the module globals that hold a console let it go
     (`_CONSOLE_GLOBALS`), so its canvas rows and ledger caches go with the
     test's references; and a test whose cache the ledger refused for a slot
@@ -458,11 +462,18 @@ def _console_globals_back():
         if now[14] > _CACHES_COLLECT:
             import gc
             gc.collect()
+            live = mm.stats()[14]
+            if live <= _CACHES_COLLECT:
+                _CACHES_KEPT.clear()
+            elif live > (_CACHES_KEPT[-1][0] if _CACHES_KEPT else _CACHES_COLLECT):
+                _CACHES_KEPT.append((live, request.node.nodeid))
         why = mm.why()
         if now[9] > st[9] and any(w in why for w in _LEAK_WHY):
             pytest.fail("the ledger refused %d cache(s) this test asked for: %s (%d caches "
                         "live): a module global or fixture still holds an earlier "
-                        "test's console" % (now[9] - st[9], why, now[14]), pytrace=False)
+                        "test's console. Still live after: %s"
+                        % (now[9] - st[9], why, now[14], "; ".join("%d %s" % k for k in _CACHES_KEPT[-8:])
+                           or "none, so they are this test's own"), pytrace=False)
 
 
 @pytest.fixture(autouse=True)
