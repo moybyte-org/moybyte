@@ -81,67 +81,106 @@ end
 
 -- -- how they stand -------------------------------------------------------------
 
--- What a hand did shows at once. The home hears of it a moment later, and what
--- it says before then is the lamp as it was: for HOLD ms only an answer that
--- agrees is taken.
-local HOLD = 1800
+-- What a hand set, by its thing's id: it shows at once, and the home hears of it a moment later. What the
+-- home says before then may be the thing as it was: for HOLD ms it is kept, and stands after them. Where it
+-- says nothing at all for SILENT more, the thing is as it was.
+--
+--   a.put(id, was, n)    press `n` set it; `was` how the home had it
+--   a.keeps(id, it, same)   the home says `it`, `same` as was set: true where it isn't to be shown yet
+--   a.undo(id, n)        press `n` came to nothing: how the home has it, nil where a later press stands
+--   a.tick(show)         show(id, it, silent) for each that is over, `silent` where the home said nothing of it
+local HOLD, SILENT = 1800, 4000
 
--- The lamps, by id: `now(ms)` the clock, `say(verb, ids, v)` sends, `shown(id)`
--- is called for each that changed.
+function Asked(now)
+    local A, held = {}, {}
+    function A.put(id, was, n)
+        held[id] = { till = now() + HOLD, was = held[id] and (held[id].word or held[id].was) or was, n = n }
+    end
+    function A.keeps(id, it, same)
+        local h = held[id]
+        if h and not same and now() < h.till then
+            h.word = it
+            return true
+        end
+        held[id] = nil
+        return false
+    end
+    function A.undo(id, n)
+        local h = held[id]
+        if not h or h.n ~= n then return nil end
+        held[id] = nil
+        return h.word or h.was
+    end
+    function A.tick(show)
+        for id, h in pairs(held) do
+            if now() >= h.till + (h.word and 0 or SILENT) then
+                held[id] = nil
+                show(id, h.word or h.was, not h.word)
+            end
+        end
+    end
+    return A
+end
+
+-- The lamps, by id: `now(ms)` the clock, `say(verb, ids, v, n)` sends, n the press, `shown(id)`
+-- is called for each that changed, `missed()` where a press moved nothing.
 function Lights(o)
-    local L = { at = {}, held = {}, was = {} }
+    local L = { at = {}, was = {} }
+    local asked, n = Asked(o.now), 0
 
     local function put(id, it)
+        it.last = it.level or it.last or L.at[id] and L.at[id].last     -- how bright it comes on again
         L.at[id] = it
         o.shown(id)
     end
 
+    local function same(it)
+        local now = L.at[it.id]
+        return now and it.on == now.on and math.abs((it.level or 0) - (now.level or 0)) <= 2
+    end
     function L.heard(it)
-        local held, now = L.held[it.id], L.at[it.id]
-        if held then
-            local same = now and it.on == now.on and math.abs((it.level or 0) - (now.level or 0)) <= 2
-            if not same and o.now() < held.till then return end
-            L.held[it.id] = nil
-        end
-        it.last = it.level or now and now.last      -- how bright it comes on again
-        put(it.id, it)
+        if not asked.keeps(it.id, it, same(it)) then put(it.id, it) end
+    end
+    function L.tick()
+        asked.tick(function(id, it, silent)
+            if silent and not same(it) then o.missed() end
+            put(id, it)
+        end)
     end
 
     -- The link is lost: nothing is known of any.
     function L.forget()
-        L.held = {}
-        for id, it in pairs(L.at) do put(id, { id = id, last = it.last }) end
+        asked = Asked(o.now)
+        for id in pairs(L.at) do put(id, { id = id }) end
     end
 
-    -- `ids` did not do it: each as it was.
-    function L.undo(ids)
+    -- Press `n` on `ids` came to nothing.
+    function L.undo(ids, n)
         for _, id in ipairs(ids) do
-            local held = L.held[id]
-            L.held[id] = nil
-            if held then put(id, held.was) end
+            local it = asked.undo(id, n)
+            if it then put(id, it) end
         end
     end
 
     local function set(ids, change)
+        n = n + 1
         for _, id in ipairs(ids) do
-            local was, held = L.at[id], L.held[id]
-            local it = {}
+            local was, it = L.at[id], {}
             for k, v in pairs(was) do it[k] = v end
             change(it)
-            it.last = it.level or it.last
-            L.held[id] = { till = o.now() + HOLD, was = held and held.was or was }
+            asked.put(id, was, n)
             put(id, it)
         end
     end
 
     function L.on(ids)
         set(ids, function(it) it.on, it.level = true, it.last or 100 end)
-        o.say("on", ids)
+        o.say("on", ids, nil, n)
     end
 
     function L.off(ids)
         set(ids, function(it) it.on, it.level = false, nil end)
-        o.say("off", ids)
+        o.say("off", ids, nil, n)
     end
 
     -- How bright, 0 for off. `sent` false: shown alone, a finger is still on it.
@@ -151,7 +190,7 @@ function Lights(o)
             return
         end
         set(ids, function(it) it.on, it.level = true, it.dims and v or 100 end)
-        if sent ~= false then o.say("level", ids, v) end
+        if sent ~= false then o.say("level", ids, v, n) end
     end
 
     -- The lamps of `ids` that are on, that are off, and those nobody hears of.
@@ -217,7 +256,7 @@ function Lights(o)
         end
         for v, ids in pairs(by) do
             set(ids, function(it) it.on, it.level, it.kelvin = true, it.level or it.last or 100, v end)
-            o.say("white", ids, v)
+            o.say("white", ids, v, n)
         end
     end
     return L

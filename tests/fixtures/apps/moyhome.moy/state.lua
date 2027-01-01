@@ -138,6 +138,7 @@ function weekday(z) return DAYS[(z + 3) % 7 + 1] end
 
 items = {}
 chosen = false                -- whether the person picked the room, not the music
+loud = Asked(function() return time() end)      -- the volume a finger set
 
 function show_room()
     local it = items[s.room_k]
@@ -146,7 +147,7 @@ function show_room()
     s.playing = it.on or false
     s.song = it.title or (it.on and "Playing" or it.there and "Nothing playing" or "Not there now")
     s.singer = it.artist or ""
-    s.volume = it.volume or 0
+    if not loud.keeps(it.id, it, it.volume == s.volume) then s.volume = it.volume or 0 end
     local rows = {}
     for i, p in ipairs(it.picks) do rows[i] = { id = tostring(i), name = p } end
     s.picks:set(rows)
@@ -253,9 +254,14 @@ the_room = nil                    -- whose page is open, its place in have.rooms
 WHITES = { warm = 2700, mid = 4000, cool = 5500 }
 local LAMPS_SAY = {
     now = function() return time() end,
-    say = function(verb, ids, v)
-        src:act(ids, verb, v, function(ok) if not ok then unheard(ids) end end)
+    say = function(verb, ids, v, n)
+        src:act(ids, verb, v, function(ok)
+            if ok then return end
+            lights.undo(ids, n)
+            tell("The light didn't answer")
+        end)
     end,
+    missed = function() tell("The light didn't answer") end,
     shown = function(id) show_lamp(id) end,
 }
 lights = Lights(LAMPS_SAY)
@@ -313,7 +319,7 @@ local WARNS_SAY = {
 warns = Warns(WARNS_SAY)
 -- Another home, or other things of it: nothing of what stood before is left.
 function emptied()
-    items, names, chosen, shows = {}, {}, false, {}
+    items, names, chosen, shows, loud = {}, {}, false, {}, Asked(function() return time() end)
     lights, warns, doors = Lights(LAMPS_SAY), Warns(WARNS_SAY), Guards(DOORS_SAY)
     for _, list in ipairs({ s.guards, s.warners, s.players, s.temps, s.days, s.picks }) do list:set({}) end
     s.room_k, s.room, s.song, s.singer, s.playing, s.volume = "", "", "", "", false, 0

@@ -27,10 +27,11 @@ ui.action("white_is", "White", function(w)
 end, { takes = "arg" })
 
 -- A slider shows at once and is sent once the finger rests.
-local sliding
-local function slid(set)
+local sliding, slider
+local function slid(which, set)
     touched()
-    sliding = set
+    if sliding and slider ~= which then sliding(true) end       -- another finger's, or a quick one's
+    sliding, slider = set, which
     set(false)
     ui.cancel("send_level")
     ui.after(150, "send_level")
@@ -42,21 +43,21 @@ end)
 for i = 1, ROOMS do
     ui.hook("lev_moved" .. i, function()
         local v = s["lev" .. i]
-        slid(function(sent) lights.room_level(have.rooms[i], v, sent) end)
+        slid("lev" .. i, function(sent) lights.room_level(have.rooms[i], v, sent) end)
     end)
 end
 for k = 1, LAMPS do
     ui.hook("blev_moved" .. k, function()
         local v = s["blev" .. k]
-        slid(function(sent) lights.level({ have.rooms[the_room].lamps[k] }, v, sent) end)
+        slid("blev" .. k, function(sent) lights.level({ have.rooms[the_room].lamps[k] }, v, sent) end)
     end)
 end
+-- What became of something asked, over every place for a moment.
 ui.hook("word_gone", function() s.word = "" end)
-function unheard(ids)                 -- the home did not do it
-    lights.undo(ids)
-    s.word = "The light didn't answer"
+function tell(line)
+    s.word = line
     ui.cancel("word_gone")
-    ui.after(4000, "word_gone")
+    if line ~= "" then ui.after(8000, "word_gone") end
 end
 
 -- A room: how bright it is, its lamps one by one, and their white.
@@ -160,19 +161,41 @@ end, { title = "{the_room}" })
 
 -- -- music ----------------------------------------------------------------------
 
-function act(verb, v)
+local press = 0
+function act(verb, v, id)
     touched()
-    if s.room_k ~= "" then src:act(s.room_k, verb, v) end
+    id, press = id or s.room_k, press + 1
+    if id == "" then return end
+    local mine = press
+    if verb == "volume" then loud.put(id, items[id], mine) end
+    src:act(id, verb, v, function(ok)
+        if ok then return end
+        if loud.undo(id, mine) and id == s.room_k then show_room() end
+        tell("The speaker didn't answer")
+    end)
+end
+-- The beat's: what a hand set and the home didn't say again is as the home has it.
+function asked_beat()
+    lights.tick()
+    loud.tick(function(id, _, silent)
+        if id ~= s.room_k then return end
+        local v = s.volume
+        show_room()
+        if silent and v ~= s.volume then tell("The speaker didn't answer") end
+    end)
 end
 ui.action("play", "Play", function() act("play") end, { icon = "play" })
 ui.action("next", "Next", function() act("next") end, { icon = "next" })
 ui.action("prev", "Back a song", function() act("prev") end, { icon = "prev" })
+local turned                            -- the volume a finger left, and whose: { id, v }
 ui.hook("set_volume", function()
     touched()
+    turned = { s.room_k, s.volume }
+    if items[s.room_k] then loud.put(s.room_k, items[s.room_k], 0) end
     ui.cancel("send_volume")
     ui.after(150, "send_volume")
 end)
-ui.hook("send_volume", function() act("volume", s.volume) end)
+ui.hook("send_volume", function() act("volume", turned[2], turned[1]) end)
 ui.action("room_is", "Choose", function(row)
     s.room_k, chosen = row.id, true
     show_room()
@@ -183,11 +206,6 @@ ui.action("pick", "Play it", function(row) act("pick", row.name) end, { takes = 
 
 -- -- locks, doors and alarms -------------------------------------------------------
 
-local function tell(line)
-    s.word = line
-    ui.cancel("word_gone")
-    if line ~= "" then ui.after(8000, "word_gone") end
-end
 local function ask_over()
     s.code = ""
     ui.close("guard_ask")

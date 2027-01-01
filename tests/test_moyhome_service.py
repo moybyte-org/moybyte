@@ -44,7 +44,7 @@ class Room:
         self.before = {n.id for n in notifications.NOTES.list}
         self.until(lambda: self.svc() is not None and self.link() == "ok")
         self.rest(1.5)
-        assert self.lines() == 1
+        assert self.lines() == (1 if self.home.line else 0)
 
     def frame(self):
         self.drv.frame(1 / 30)

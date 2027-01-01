@@ -213,6 +213,7 @@ ui.hook("beat", function()
     if ring then ringing() end
     shown()
     guard_beat(away and 1000 or TICK)
+    asked_beat()
     beats = beats + 1
     if beats % (away and 3 or 8) == 0 then let_in_again() end
     if beats % (away and 1 or 4) == 0 then src.beat() end

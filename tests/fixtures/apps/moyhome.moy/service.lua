@@ -322,6 +322,7 @@ local MOVE = {
 local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000, bell = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 local DOUBT = 4000
+local HAND = 5000                                               -- how long what a hand asked may wait to be sent
 
 -- What the home says, as the kind of value it is shown as: a number no measure of a home is past (a sensor
 -- nobody ever set says 3.4e38), and words, nil for none.
@@ -490,9 +491,22 @@ function Src:go_on()
 end
 function Src:busy() return self.r ~= nil or #self.jobs > 0 or self.asks_rooms ~= nil or self.asks_who ~= nil end
 
-function Src:job(j, first)
+function Src:job(j)
     if self.link == "refused" then return j.done and j.done(nil, "refused") end
-    table.insert(self.jobs, first and 1 or #self.jobs + 1, j)
+    self.jobs[#self.jobs + 1] = j
+end
+-- What a hand asked goes before what nobody waits for and after what a hand asked before it, and soon or not at all.
+function Src:hand(j)
+    if self.link ~= "ok" and self.link ~= "start" then return j.done(nil, self.link == "refused" and "refused" or "lost") end
+    local at = 1
+    while self.jobs[at] and self.jobs[at].hand do at = at + 1 end
+    j.once, j.hand, j.till = true, true, self.now + HAND
+    table.insert(self.jobs, at, j)
+end
+-- Whether the line takes it: not ahead of what waits for a request.
+function Src:direct()
+    local now, first = self.job_now, self.jobs[1]
+    return self.line and self.line.up and not (now and now.hand or first and first.hand)
 end
 -- The home won't let it in: nothing more is asked, and who waits is told.
 function Src:refused()
@@ -521,13 +535,13 @@ function Src:light(ids, verb, v, done)
             if self.due[id] then self.due[id] = got and self.now + 1500 or 0 end
         end
     end
-    if self.line and self.line.up then
+    if self:direct() then
         self.line:ask({ type = "call_service", domain = "light", service = how[1], service_data = body }, told)
         return true
     end
     local j = post("/api/services/light/" .. how[1], body)
-    j.once, j.done = true, told
-    self:job(j, true)               -- a hand is waiting
+    j.done = told
+    self:hand(j)
     return true
 end
 
@@ -538,14 +552,14 @@ function Src:act(id, verb, v, done)
     if not how or KINDS[id:match("^[^.]+")] ~= "player" then return false end
     local body = { entity_id = id }
     if how[2] then body[how[2]] = how[3] and how[3](v) or v end
-    if self.line and self.line.up then      -- what it changed comes by itself
+    if self:direct() then                   -- what it changed comes by itself
         self.line:ask({ type = "call_service", domain = "media_player", service = how[1], service_data = body }, function(got, why)
             done(got and true or nil, why)
         end)
         return true
     end
     local j = post("/api/services/media_player/" .. how[1], body)
-    j.once, j.done = true, function(changed, why)
+    j.done = function(changed, why)
         done(changed and true or nil, why)
         for _, e in ipairs(type(changed) == "table" and changed or {}) do
             local it = item_of(e)
@@ -555,7 +569,7 @@ function Src:act(id, verb, v, done)
             if KINDS[other:match("^[^.]+")] == "player" then self.due[other] = self.now + 700 end
         end
     end
-    self:job(j)
+    self:hand(j)
     return true
 end
 
@@ -574,7 +588,7 @@ function Src:guard(id, verb, code, done)
     end
     local j = post("/api/services/" .. domain .. "/" .. how, body)
     j.once, j.guard, j.done = true, true, told
-    self:job(j, true)
+    self:hand(j)
     return true
 end
 
@@ -722,6 +736,13 @@ function Src:tick(ms)
     if self.line then self.line:tick(ms) end
     -- with no line, what stands is as good as the last answer
     if self.link == "ok" and self.r and self.now - self.job_t > DOUBT and not (self.line and self.line.up) then self.link = "lost" end
+    for i = #self.jobs, 1, -1 do
+        local j = self.jobs[i]
+        if j.till and self.now > j.till then
+            table.remove(self.jobs, i)
+            j.done(nil, "lost")
+        end
+    end
     if self.asks_rooms then self:ask_rooms() end
     if self.asks_who then self:ask_who() end
     if self.r and not (self.reads or self.bit) then self:answer() end

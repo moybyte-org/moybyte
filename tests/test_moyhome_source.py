@@ -5,6 +5,7 @@ sends, a lost link and a refused token."""
 import json
 import os
 import random
+import socket
 import sys
 import time
 from pathlib import Path
@@ -261,8 +262,15 @@ def test_a_lamp_that_does_not_answer_is_told_and_never_asked_twice(app):
     assert app.home.states["light.hall_light"]["state"] == "on"
 
 
+def _forgets(home):
+    """The home takes this screen's token no more, and closes what it let in with it."""
+    home.token = "another"
+    for c in list(home.on):
+        c.s.shutdown(socket.SHUT_RDWR)
+
+
 def test_what_waits_as_the_home_refuses_is_told_so_and_so_is_what_comes_after(app):
-    app.home.token = "another"
+    _forgets(app.home)
     app.lua("""TOLD = {}
         local function put(what) return function(got, why) TOLD[#TOLD + 1] = what .. (got == nil and " " .. tostring(why) or " got") end end
         A:act({ 'light.hall_light' }, 'off', nil, put('first')) A:say('pause the music', put('second')) A:look(put('third')) LATER = put('later')""")
@@ -296,7 +304,7 @@ def test_what_a_person_asked_for_is_never_sent_again(app):
 
 
 def test_a_refused_token_stops_it_asking(app):
-    app.home.token = "another"
+    _forgets(app.home)
     app.lua("A:watch({ 'sensor.kitchen_temperature' })")
     app.tick(until="A.link == 'refused'")
     app.arrive()

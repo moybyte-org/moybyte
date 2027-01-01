@@ -10,6 +10,11 @@ from runtime import host_app
 from test_moyhome_service import Room
 from test_moyhome_words import SPY
 
+SPY += """HOOKS = {}
+local hook = ui.hook
+ui.hook = function(name, run, ...) HOOKS[name] = run return hook(name, run, ...) end
+"""
+
 LAMP, LOCK, PLAYER = "light.kitchen_ceiling", "lock.front_door", "media_player.living_room"
 
 
