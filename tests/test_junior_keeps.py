@@ -485,6 +485,23 @@ def test_a_sound_picked_before_its_pictures_are_drawn(child, body, monkeypatch):
     assert c.ws.editor_app.junior and len(R.strips(c.j.program(), "hero")[0].acts) >= 4
 
 
+@pytest.mark.parametrize("body", ["desk", "hand", "tall"])
+def test_a_picker_stays_open_after_another_game(child, body):
+    """Another game opened, and this one again: a picture the Junior from
+    before drew once more closed the picker just opened."""
+    c = child(body, "Moy's Jump")
+    c.do_act(209, 357, 266)
+    c.do_away(c.OUT.index("another"), 1, 0)
+    c.take(("tab", "rules"))
+    c.take(("page", R.LEVEL))
+    for k in range(len(c.j.strips()[0].acts)):
+        c.take(("tile", 0, k))
+        m = c.j.mapview()
+        c.frames(5)
+        assert c.j.pick is not None and c.j.mapview() is m
+        c.take(("off",))
+
+
 @pytest.mark.parametrize("body", ["hand", "tall"])
 def test_home_by_the_keys_goes_home_with_no_error(child, body):
     """A on Junior's Home button, which the page runs as it draws."""

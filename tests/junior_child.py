@@ -226,13 +226,8 @@ class Child:
         was = self.shown()
         from runtime import junior
         other = junior.Junior(ws, j.desk)
-        other._field = j._field
-        keep = p.junior
-        p.junior = other
-        try:
-            now = self.shown(other)
-        finally:
-            p.junior = keep
+        other._field, other._of = j._field, p
+        now = self.shown(other)
         if was != now:
             raise Wrong("memory", "only the open Junior knows: " + self.differ(was, now))
 

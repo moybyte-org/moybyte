@@ -227,6 +227,7 @@ class Junior:
         self.page = None            # whose rules: a thing's tag, or R.LEVEL
         self.words = False          # Aa: every tile's word under it
         self.touched = None         # (page, strip, tile or -1) last touched: Grow's landing
+        self._of = None             # the workspace (`Project`) its pages and steps are of (`field`)
         self.pick = None            # an open picker: dict(kind, strip, tile, ...)
         self.keys = False           # a key or pad press came last: rings and hints
         self.focus = (0, 0)         # (row, stop) of the focus stops
@@ -511,9 +512,9 @@ class Junior:
         with none."""
         project = self.ws.run.project
         path = self.ws.editor_app._path()
-        if project.junior is not self or self._field[0] != path:
-            project.junior = self
+        if self._of is not project or self._field[0] != path:
             self._let_go()
+            self._of = project
         if self._field[0] != path:
             import moy_carts
             got = self.ws.with_sd(lambda: moy_carts.junior_of(path)) if path else {}
@@ -554,6 +555,7 @@ class Junior:
         hold, no slide, no sound, and no page that reads its sheet and levels
         or remembers its kinds, made again at its first use."""
         self.hush()
+        self._of = None
         self._map = self._paint = self._kinds = None
         self._note = None
         self.pick = self.touched = self.flash = self.held = self.carry = None
