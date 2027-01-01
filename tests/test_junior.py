@@ -1144,6 +1144,33 @@ def test_an_editor_left_holds_nothing_of_the_game_junior_had(junior, way):
     assert shown[0] == shown[1] and len(set(shown[0][1])) > 8
 
 
+def test_an_editor_left_by_going_home_holds_nothing_of_its_game(tmp_path):
+    """Every workspace shown and warmed, then home: no part the desk keeps
+    holds the project, its sheet or its map."""
+    import gc
+    import weakref
+    ws, drv = _desk(str(tmp_path / "carts"))
+    cart = [c for c in ws.carts.all if c.get("title") == "Star Catcher"][0]
+    for _ in range(2):
+        ws.open_in_editor(cart)
+        _frames(ws, drv)
+        desk = ws.built_editor_desk
+        assert len(desk.keys()) == 6
+        for key in desk.keys():
+            desk.switch(key)
+            _frames(ws, drv)
+            for _ in range(40):                 # quiet: the other workspaces warm
+                drv.frame(DT)
+        pe = ws.paint
+        assert pe is not None and ws.paint_layer._made[0] is pe
+        game = [weakref.ref(x) for x in (pe, ws.run.project, ws.run.project.sheet, ws.run.project.tilemap)]
+        del pe
+        ws.home.go_home()
+        _frames(ws, drv)
+        gc.collect()
+        assert [g() for g in game] == [None] * 4
+
+
 def test_a_grown_cart_keeps_its_way_back_to_junior_after_a_reboot(junior, tmp_path):
     from runtime import moy_carts
     ws, drv = junior

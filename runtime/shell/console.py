@@ -1543,7 +1543,7 @@ class Workstation:
             self._editor_app.release()
         self.forget_editor_pages()
         if self.wm.KEEPS_EDITOR_PARTS:
-            for attr in ("map_ui", "scene_ui", "block_ui"):
+            for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
                 ui = self.built(attr)
                 if ui is not None:
                     ui.reset()

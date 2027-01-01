@@ -329,6 +329,13 @@ class PaintLayer(Layer):
         coords (None before it drew)."""
         return None if self.page is None else self.page.rect_of(key)
 
+    def reset(self):
+        """The Editor was left with its workspace (`Workstation.release_editor`):
+        the editor and the sheet the page was last synced from are let go."""
+        g = self._made
+        for n in range(len(g)):
+            g[n] = None
+
     def _sync(self):
         """The editor's state the page shows, handed to its `sync` hook
         where it moved."""
