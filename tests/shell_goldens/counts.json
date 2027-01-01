@@ -766,12 +766,12 @@
     "settings_paired": [[10, 12], [4, 3]],
     "settings_password": [[10, 13], [10, 13]],
     "settings_services": [[8, 35], [8, 11]],
-    "settings_tz": [[22, 59], [22, 37]],
+    "settings_tz": [[20, 55], [20, 34]],
     "settings_usb": [[6, 7], [6, 7]],
-    "theme_config": [[57, 236], [3, 2]],
+    "theme_config": [[46, 234], [3, 2]],
     "tip": [[42, 29], [0, 0]],
     "update_cable": [[9, 11], [9, 11]],
-    "update_sd": [[30, 37], [11, 10]]
+    "update_sd": [[33, 37], [11, 10]]
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [[26, 44], [0, 0]],
