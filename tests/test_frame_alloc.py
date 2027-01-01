@@ -808,7 +808,6 @@ def code(loop, info, tag="code_c"):
     cl.page = uitree_editor.page(getattr(code_ui, cl.PAGE), cl._host, code_layer._Damage(ws))
     cl.page.host_arrows = True
     cl.page.pointer_down = old.pointer_down
-    cl._opened = False
     ed.set_text("\n".join("value_%d = probe(%d) + 1  # a line of the cart" % (i, i)
                           for i in range(120)))
     ed.row = 5
@@ -910,7 +909,7 @@ def code(loop, info, tag="code_c"):
     info[tag + "_glide_us"] = us[len(us) // 2] if us else None
     del page.paint
     cl.page = old                       # the console's own page again, for the passes after
-    cl._opened = False
+    old.forget()
     ws.spine.exit()
     for _ in range(30):
         loop.step()

@@ -110,7 +110,6 @@ class CardsLayer(Layer):
         # again per Editor visit (`Workstation.release_editor`)
         self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_cards", None, self)
         self.page = None              # the pages' engine, made at the tab's first open
-        self._opened = False
         self._shown = None            # what `_sync` read last
         self._got = {}                # what `_sync` offered the page last
         self._count = (None, 0)       # (the cart's path, its files)
@@ -136,10 +135,13 @@ class CardsLayer(Layer):
         fresh cart)."""
         if self._opened:
             self.page.forget()
-            self._opened = False
         self._count = (None, 0)
 
     # -- the page's state ---------------------------------------------------------
+
+    @property
+    def _opened(self):
+        return self.page is not None and not self.page.gone()
 
     @property
     def s(self):
@@ -427,8 +429,7 @@ class CardsLayer(Layer):
         if self.page is None:
             self.page = uitree_app.hosted_page(editor_settings.cards_page, self._host,
                                                _Damage(self.ws), gen=True, env=self)
-        if not self._opened:
-            self._opened = True
+        if self.page.gone():
             self._shown = None
             self.page.open()
         self._sync()
@@ -440,7 +441,7 @@ class CardsLayer(Layer):
     def view_owed(self):
         """A picker's picture in view waits for its first draw (uitree_pics):
         the console steps it before the frame paints."""
-        return self._opened and self.page.view_owed
+        return self.page is not None and self.page.view_owed
 
     def idle_step(self):
         self.page.idle_step()

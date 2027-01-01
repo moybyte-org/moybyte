@@ -401,6 +401,17 @@ class EditorDesk(Layer):
         """The workspace keys the open cart has, in the row's order."""
         return [k for k, _l, _i in self.ws.editor_app.workspaces()]
 
+    def pages(self):
+        """Every page it has made: the workspaces', their headers' and its own
+        panes'."""
+        hosts = list(self._heads.values()) + list(self._parts.values())
+        return list(self._shapes.values()) + [h.page for h in hosts if h.page is not None]
+
+    def pages_gone(self):
+        """Its pages were let go (`Workstation.forget_editor_pages`): the next
+        visit warms the workspaces again."""
+        self._warm_for = None
+
     def _page(self, key=None, area=None, u=1):
         """Workspace `key`'s page (editor_ui.SPACES, or the one an upright
         `area` takes, editor_ui.UP): its panes, whose bodies this desk

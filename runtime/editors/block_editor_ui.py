@@ -407,12 +407,13 @@ class BlockEditorUI:
         self._cur_at = [0, 0, 0, 0]   # the cursor's row's rect, as it was last drawn
 
     def page(self):
-        """The page's engine, made and opened at its first use."""
+        """The page's engine, made at its first use and opened at a visit's."""
         if self._page is None:
             self._page = uitree_editor.page(editor_blocks.blocks_page, self._host,
                                             _Damage(self.ws), gen=True)
             self._page.env = self           # what its handlers reach (`uitree_app.env()`)
             self._page.band = False         # the keys are the host's: no hints band
+        if self._page.gone():
             self._page.open(hook="none")
         return self._page
 

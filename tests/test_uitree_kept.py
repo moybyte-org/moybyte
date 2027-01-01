@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import uitree_aot  # noqa: E402
 import uitree_c  # noqa: E402
+from editor_app import _OPENS  # noqa: E402
 from test_uitree_aot import compiled  # noqa: E402,F401
 from ws_helpers import boot_on_fixture, build_desktop_ws, build_ws, make_drv, open_cart  # noqa: E402
 
@@ -28,6 +29,27 @@ STAY = {"bar_ui.bar", "bar_shape_ui.strip", "home_ui.band", "home_ui.page", "hom
 # need a board's own).
 PAGES = ("wifi", "bt", "crash", "tz", "paired", "computers", "achievements", "licences", "log", "permissions",
          "password", "services", "appearance")
+
+
+def _editor(ws, frames, left, leaves):
+    """Every tab of the Editor on a game, once for each of `leaves`, the ways
+    out of it: a tab opened again shows what it did, its store loaded again."""
+    cart = next(c for c in ws.carts.all if c.get("title") == "Star Catcher")
+    first = None
+    for leave in leaves:
+        ws.open_in_editor(cart)
+        shown = []
+        for tab in _OPENS:
+            ws.editor_app.set_tab(tab)
+            frames(3)
+            if ws.editor_app.tab == tab:
+                shown.append((tab, bytes(ws.sys_canvas._buf)))
+        leave()
+        frames(3)
+        left()
+        first = first or shown
+        assert len(first) >= 6 and [t for t, _b in shown] == [t for t, _b in first]
+        assert [t for (t, a), (_t, b) in zip(first, shown) if a != b] == []
 
 
 @pytest.mark.parametrize("desk", (True, False), ids=("desk", "handheld"))
@@ -76,8 +98,14 @@ def test_only_the_pages_on_the_glass_and_settings_first_keep_a_store(tmp_path, m
     frames(3)
     ws.pause.chosen("Quit")
     frames(4)
-    gc.collect()
-    held = {e.pages[0].__module__.rpartition(".")[2] + "." + e.pages[0].__name__
-            for e in (r() for r in engines) if e is not None and e._x is not None}
-    assert "settings_rows.rows_page" in held or "settings_rows.wide_page" in held
-    assert held <= STAY, "pages left that keep a store: %s" % sorted(held - STAY)
+
+    def left():
+        gc.collect()
+        held = {e.pages[0].__module__.rpartition(".")[2] + "." + e.pages[0].__name__
+                for e in (r() for r in engines) if e is not None and e._x is not None}
+        assert "settings_rows.rows_page" in held or "settings_rows.wide_page" in held
+        assert held <= STAY, "pages left that keep a store: %s" % sorted(held - STAY)
+        assert uitree_c._BARE == {}, "a page that was left was written to"
+    left()
+    _editor(ws, frames, left, (ws.home.go_home,
+                               (lambda: ws.wm.close_window_kind("menu")) if desk else ws.home.go_home))

@@ -97,38 +97,39 @@ RUN_SLACK = 64 * 1024
 # anew mid-session, the class #456 is about, and these have not been rid of
 # it yet; what makes it, each step measured alone with LASTING_SKIP, the
 # popovers and the status lights in every one (so the parts overlap and do
-# not add up to the whole). On the T-Deck, measured 2026-12-21 over eight
-# runs: 24 to 27 KiB over the whole session.
+# not add up to the whole). About 5 KiB of either tier's total is the census's
+# own answer (`types`). On the T-Deck, measured 2027-01-01 over nine runs:
+# 24,448 to 26,208 B over the whole session.
 MADE_AGAIN_FROM = (
-    # about 17 KiB: a cart's run, its Project and the run's records, kept
+    # about 16 KiB: a cart's run, its Project and the run's records, kept
     # until the next run replaces them
     "carts",
-    # about 13 KiB: Settings' pages, their rows' dicts and the time zone
-    # page's lists made again on each open
+    # about 14 KiB: Settings' rows' dicts and the time zone page's lists,
+    # made again on each open
     "settings",
-    # about 11 KiB: an app's page rows (its uitree state's values) written
+    # about 12 KiB: an app's page rows (its uitree state's values) written
     # again on each open, and the home carousel's lists
     "apps",
     # about 10 KiB: the Editor's head row's engine and its pages' rows, made
     # again per visit
     "editor",
 )
-MADE_AGAIN = 27 * 1024
-# On the desk, measured 2026-12-30 over 34 runs of two commits, on a free PC
-# and a crowded one: 51,952 to 60,496 B over the whole session, most of them 52
-# to 57 KiB, and those with a fourth window's canvas alive up to 5.5 KiB more.
-# Six were far out, 85 to 166 KB: a page chance kept (TRIES).
+MADE_AGAIN = 26 * 1024
+# On the desk, measured 2027-01-01 over eleven runs on a crowded PC: 33,488 to
+# 38,016 B over the whole session. Of 34 runs on 2026-12-30 six were far out,
+# 85 to 166 KB: a page chance kept (TRIES).
 DESK_MADE_AGAIN_FROM = (
-    # about 74 KiB alone, more than the whole: Music, built again at each
+    # about 61 KiB alone, more than the whole: Music, built again at each
     # open and kept built while its session holds work (`holds_work`), and
     # each window's buffer canvas (a SystemCanvas and its sprite batch
-    # table, 5.5 KiB) made at its window's open, the last closed ones alive
-    # with no holder on the heap (a root the walk does not name)
+    # table, 5.5 KiB) made at its window's open: the one the last frame was
+    # painted to stays, and the last closed one, with no holder on the heap
+    # (a root the walk does not name)
     "apps",
-    # about 25 KiB: the Editor's head row's engine, made again per visit,
-    # and the Config tab's pictures
+    # about 25 KiB: the open cart's Project, the Config tab's rows and
+    # pictures, and its window's canvas
     "editor",
-    # about 19 KiB: Settings' pages and their rows, as on the T-Deck
+    # about 17 KiB: Settings' rows, as on the T-Deck
     "settings",
     # about 12 KiB: a cart's run and its records, and the last run's audio
     # session with its Project, which only going home closes and a desk
@@ -138,7 +139,7 @@ DESK_MADE_AGAIN_FROM = (
 # A block counts when it stands at an address free after round 2, so the total
 # moves with where a remade canvas lands while the live bytes stay; a context
 # kept each round is SLACK_BYTES' to fail (its buffer counts as live).
-DESK_MADE_AGAIN = 56 * 1024
+DESK_MADE_AGAIN = 36 * 1024
 # ...and what the total may move from run to run: the wall clock's frames (a
 # toast's end, the settle) and the driver's own answers; on the desk also
 # whether a closed window's buffer canvas (5.5 KiB) is still alive.

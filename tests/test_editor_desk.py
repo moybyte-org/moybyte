@@ -11,6 +11,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import uitree_c                           # noqa: E402
 from runtime import editor_panes as P      # noqa: E402
 from runtime import host_app                # noqa: E402
 from runtime import ui_draw                 # noqa: E402
@@ -212,6 +213,43 @@ def _tap(drv, code, mods=0):
     if mods:
         drv.set_mods(0)
         drv.frame(DT)
+
+
+def test_the_editor_left_lets_every_pages_store_go(desk, monkeypatch):
+    """Its six workspaces, their panes' pages and headers, and its head row,
+    at its window's X and at home; opened again, each workspace shows what it
+    did."""
+    ws, drv = desk
+    cart = ws.editor_app.project.cart
+    made, stores = uitree_c.CEngine._made, {}
+
+    def store(self):
+        if self.gone():
+            stores[id(self)] = self
+        return made(self)
+    monkeypatch.setattr(uitree_c.CEngine, "_made", store)
+
+    def shown():
+        out = []
+        for key in "123456":
+            _tap(drv, ord(key), 1)
+            for _ in range(3):
+                drv.frame(DT)
+            out.append((ws.editor_desk.key, bytes(ws.sys_canvas._buf)))
+        return out
+    first = shown()
+    ws.wm.close_window_kind("menu")
+    assert all(page.gone() for page in ws._editor_pages())
+    stores.clear()
+    ws.open_in_editor(cart)
+    again = shown()
+    assert [k for k, _b in again] == [k for k, _b in first]
+    assert [k for (k, a), (_k, b) in zip(first, again) if a != b] == []
+    assert len(stores) > 30
+    ws.home.go_home()
+    for _ in range(3):
+        drv.frame(DT)
+    assert {e.pages[0].__name__ for e in stores.values() if not e.gone()} <= {"strip", "badge"}
 
 
 def test_the_editor_opens_full_screen_on_its_workspaces(desk):

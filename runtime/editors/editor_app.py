@@ -1551,12 +1551,18 @@ class EditorApp:
 
     def release(self):
         """The Editor was left with its workspace (`Workstation.release_editor`):
-        it lets go of the project, of Junior with it, and of its head row's
-        page, which the next visit makes again (`bar_zone`)."""
+        it lets go of the project, and of Junior with it."""
         self.leave_project()
         self.project = None
         self._tab_was = None
-        self._head_zone = None
+
+    def forget_head(self):
+        """Its head row's page is let go (`Workstation.forget_editor_pages`):
+        the next visit makes it again (`bar_zone`)."""
+        z, self._head_zone = self._head_zone, None
+        if z is not None:
+            z.engine.forget()
+            self.ws.bar_layer.forget_zone(z)
 
     @_owned
     def close(self):

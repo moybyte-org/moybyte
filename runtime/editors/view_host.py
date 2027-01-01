@@ -170,14 +170,15 @@ class PageHost:
     # -- the page ------------------------------------------------------------
 
     def _page(self):
-        """The page's engine, made and opened at its first use, the view
-        holding the keys."""
+        """The page's engine, made at its first use and opened at a visit's,
+        the view holding the keys."""
         if self.page is None:
             pg = self.page = uitree_editor.page(self._build, self._host, _Damage(self.ws), gen=self.OWN_GROUND)
             pg.env = self                   # what its handlers reach (`uitree_app.env()`)
             pg.bare = not self.OWN_GROUND   # else its ground is the host's
             pg.band = self.BAND
-            pg.open(hook="none")
+        if self.page.gone():
+            self.page.open(hook="none")
             self._sync()
             self.run("home")
         return self.page
