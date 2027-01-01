@@ -337,7 +337,8 @@ def _jr_key(name, code):
         src.key(code)
     if name:
         src.set_button(name, True)
-        moybyte.WAKES.after(60, lambda: src.set_button(name, False))
+        # the shell's own, so a press that ends what is in front is let go too
+        __import__('devices').as_shell(lambda: moybyte.WAKES.after(60, lambda: src.set_button(name, False)))
 ws._jr_key = _jr_key
 """
 
@@ -366,6 +367,7 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
             if board.pyval("ws.launcher.tab") == "make":
                 break
             press("tab", 0.5)
+        board.pyexec("ws.launcher.sel = 0", strict=True)    # New: the tab keeps the tile it was left on
         press("a", 0.8)
         press("a", 0.5)
         _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
@@ -397,7 +399,8 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         board.drain(0.6)
         assert board.pyval(at, strict=True) > x
     finally:
-        board.pyexec("ws.input.source('ble').set_button('right', False); ws._jr_key = None")
+        board.pyexec("for n in ws.input.source('ble').held_names(): ws.input.source('ble').set_button(n, False)\n"
+                     "ws._jr_key = None")
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
         _made_off(board, path)
