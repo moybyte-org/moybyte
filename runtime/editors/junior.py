@@ -523,6 +523,19 @@ class Junior:
                 m.rec_close()
             m.quiet()
 
+    def left(self):
+        """The Editor is left and its pages let go: the pictures in colour and
+        the list go too, made again at the next visit's first draw."""
+        self.pics = _pics.Pictures()
+        self.list, self._read = None, 0
+
+    def reset(self):
+        """The Editor was left with its workspace (`Workstation.release_editor`):
+        what reads the game's sheet and levels goes with it, made again at its
+        first use."""
+        self._let_go()
+        self._map = self._paint = self._kinds = None
+
     def _let_go(self):
         """Nothing kept of the workspace open before: no picker, no finger's
         hold, no slide, no sound."""

@@ -1545,10 +1545,13 @@ class Workstation:
             self._history.drop_code_history()       # of an editor no visit opens again
         self.forget_editor_pages()
         if self.wm.KEEPS_EDITOR_PARTS:
-            for attr in ("map_ui", "scene_ui", "block_ui"):
+            for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
                 ui = self.built(attr)
                 if ui is not None:
                     ui.reset()
+            desk = self.built_editor_desk
+            if desk is not None and desk.junior is not None:
+                desk.junior.reset()
             return
         mu = self._music_ui
         if mu is not None:
