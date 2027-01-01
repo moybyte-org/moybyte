@@ -67,9 +67,10 @@ class Family(Hand):
         import try_moyhome
         self.size, self.how, self.dice, self.seed = size, how, random.Random(dice), dice
         self.w, self.h = map(int, size.split("x"))
-        self.did, self.now = [], [ticks._ticks_ms()]
+        self.did = []
         self.ws, self.home = try_moyhome.console(size, font_scale=1, save_dir=str(tmp_path), desk=how != "hand")
         self.drv = host_app.ConsoleDriver(no_unlock_banner(self.ws))
+        self.now = [ticks._ticks_ms()]      # from here: the console's making took the machine's time
         hold_ticks(monkeypatch, self.now)
         self.app = self.ws.run.player
         # Home's own time goes by the frame, the clock it shows stands at noon, and its picture is
@@ -120,16 +121,19 @@ class Family(Hand):
         return yes if yes and self.value("home_now().shown.over") == "yes" else no
 
     def quiet(self, most=400):
-        """The home answered and is asked nothing more, and the song's cover is there: it comes last.
+        """The home answered and is asked nothing more, its link and the strip over the page (a lost link's,
+        a warning's, gone a beat after it) stand as they stood for 25 frames, in which the page has slid to
+        its place, and the song's cover is there: it comes last.
         Home rights itself on beats of its own, a moment late: what it shows meanwhile is the known faults' below."""
-        asked, since = -1, 0
+        stood, since = None, 0
         for i in range(most):
             self.frames()
-            if len(self.home.asked) != asked:
-                asked, since = len(self.home.asked), i
+            stands = (len(self.home.asked), self.value("home_now().shown.link .. home_now().shown.over"))
+            if stands != stood:
+                stood, since = stands, i
             if i - since < 25:
                 continue
-            if i >= 45 and self.value("home_now().shown.link") == "ok" and self.missing() <= ALL - self.tiles \
+            if i >= 45 and stands[1].startswith("ok") and self.missing() <= ALL - self.tiles \
                     and ("music" not in self.tiles or self.value("home_now().shown.cover ~= nil") == "true"):
                 break
 
