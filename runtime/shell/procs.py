@@ -922,6 +922,7 @@ class Procs:
         if ed is not None and ed.project is not None and ed.project is ws.run.project:
             if not ed.keep():       # it goes on over its own cart, nothing owed
                 ed.say_unsaved()
+            ed.owes = True
         live = FRONT in getattr(wm, "windows", {})
         if live:
             self._uncover()
@@ -1023,10 +1024,6 @@ class Procs:
             self.account(now)
         ws = self.ws
         wm = ws.wm
-        ed = ws.built("editor_app")
-        if ed is not None and ed.strayed() and wm.input_kind() == "menu":
-            if not ed.come_back(end=self.handheld()):
-                wm.move_focus(FRONT)
         if not self.list:
             if (self._front_min is not None or getattr(wm, "windows", None) is not None
                     or wm.stack.has(FRONT) and wm.stack.top() != FRONT):

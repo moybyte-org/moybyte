@@ -172,6 +172,9 @@ class EditorApp:
         self.ws = ws
         self._NAMES = names
         self.project = None           # the open cart's workspace (set by open())
+        # Another cart's run came in front of it, and what its saves have
+        # still to come is not known to be done (`HistoryRouter.idle_tick`).
+        self.owes = False
         # Stage 4 (#46 zoned bar): bumped whenever the active tab ACTUALLY changes --
         # the ONLY thing that varies in the Editor's lent left zone (which icon is
         # highlighted). BarLayer folds this into its cache key so the zoned strip
@@ -1455,6 +1458,7 @@ class EditorApp:
         """Another cart opens where the Editor's stood: what its tab holds is
         written, and the tab kept for `come_back`."""
         self.save_current()
+        self.owes = True
         self.leave_project()
         if self._tab_was is None:
             self._tab_was = self.tab

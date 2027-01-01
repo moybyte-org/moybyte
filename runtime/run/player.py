@@ -2705,7 +2705,8 @@ class Player(PlayerDiag):
         # own table (E-02: the cart's fset stays the run's).
         if self._flag_put is not None:
             self.run.project.flag_edits(self._flag_put)
-        self.run.project.sheet_edits()
+        if self.run.project.sheet_seen is not None:
+            self.run.project.sheet_edits()
         # MICROSECONDS, not ms. These three brackets and the backdrop one
         # above feed DRAWBRK's split, and `chrome` is what is left after
         # subtracting them from the frame -- on a ms clock every one of

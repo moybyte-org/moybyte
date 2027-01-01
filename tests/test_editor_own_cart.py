@@ -407,6 +407,27 @@ def test_a_handheld_switching_games_saves_the_editors_tab(tmp_path, tab):
     assert _wrote(ws, drv, tab, before, *others) == SAVED
 
 
+def test_a_handhelds_editor_whose_cart_cannot_be_read_again_says_so(tmp_path, monkeypatch):
+    """Back at the Editor behind another game, its cart gone from the heap and
+    not read again: the person is told, once, and the console goes on."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    a, b, _c = _three(ws)
+    ws.open_in_editor(a)
+    _frames(drv)
+    ws.open(b)
+    _frames(drv)
+    ws.editor_app.project.cart.pop("src", None)
+    monkeypatch.setattr(ws.carts, "rehydrate", lambda cart: cart)
+    told, notice = [], ws.notices.notice
+    monkeypatch.setattr(ws.notices, "notice", lambda *x, **k: (told.append(x[0]), notice(*x, **k)))
+    ws.wm.stack.remove("desktop")
+    assert ws.wm.input_kind() == "menu"
+    for _ in range(5):
+        drv.frame(1 / 30)
+    assert told == ["Couldn't open Aaa. Try again."]
+
+
 def test_a_store_with_an_overwritten_game_opens_and_saves(tmp_path):
     """What v0.26 left of a game the Editor wrote another's code into: that
     code journaled as its first entry, with none of its own before it, and the
