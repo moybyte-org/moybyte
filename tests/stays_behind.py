@@ -180,7 +180,7 @@ def modules():
 
 HANDLE = 4096                   # an int key past this names a block or a generation, never a slot
 _PLAIN = SCALARS + (str, bytes, type)
-_TUPLES = {}                    # {id: the tuple} of those that hold plain values alone, all the way down
+_TUPLES = {}                    # {id: the tuple} of those one walk found to hold plain values alone
 
 
 def _plain(o):
@@ -256,6 +256,7 @@ class Snapshot:
         while self.q:
             self._look(*self.q.popleft())
         del self.q
+        _TUPLES.clear()
 
     def let_go(self):
         """The objects no longer held: what stood where stays."""
