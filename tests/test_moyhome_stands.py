@@ -3,7 +3,7 @@ something else at its address, and of a thing the home has no more."""
 
 import pytest
 
-from moyhome_glass import LAMP, LOCK, Glass
+from moyhome_glass import LAMP, LOCK, PLAYER, Glass
 from test_moyhome_service import _its_time_runs  # noqa: F401
 
 SINK = "binary_sensor.kitchen_sink"
@@ -112,3 +112,11 @@ def test_a_leak_sensor_that_is_a_plain_switch_now_rings_at_no_door(glass):
     glass.rest(1)
     assert glass.page().split()[1] == "0" and glass.told() == []
     assert glass.lua("home_now().shown.rang") == ""
+
+
+def test_what_became_nothing_goes(glass):
+    """A title and a loudness the home now has as null, and no more as "there is none"."""
+    glass.say(PLAYER, "paused", media_title="Paper Boats", volume_level=0.3)
+    glass.until(lambda: glass.s("song") == "Paper Boats" and glass.s("volume") == "30")
+    glass.say(PLAYER, media_title=None, volume_level=None)
+    glass.until(lambda: glass.s("song") == "Nothing playing" and glass.s("volume") == "0")

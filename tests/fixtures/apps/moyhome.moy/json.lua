@@ -1,11 +1,12 @@
 -- JSON read and written: JSON.read(text) -> value, or nil and why. A null
 -- reads as nil, an object as a table of its keys, a list as a sequence.
+-- JSON.nulls[object]: the names in it that were null, nil where none was.
 -- JSON.each(keep) -> feed(piece): a list of objects read as it comes, however
 -- long: `keep` is called with each object, whole, and only one is held.
 -- JSON.slowly(fn, ...) -> step: fn(...), whose reading is cut into short calls, a service's: step()
 -- answers false until it is through, then true and what fn does.
 
-JSON = {}
+JSON = { nulls = setmetatable({}, { __mode = "k" }) }
 
 local ESC = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
 
@@ -62,6 +63,10 @@ local function object(s, i, depth)
         i = skip(s, i)
         if s:byte(i) ~= 58 then error("a colon expected at " .. i, 0) end
         t[k], i = value(s, i + 1, depth)
+        if t[k] == nil then
+            local none = JSON.nulls[t] or {}
+            none[#none + 1], JSON.nulls[t] = k, none
+        end
         i = skip(s, i)
         local c = s:byte(i)
         if c == 125 then return t, i + 1 end

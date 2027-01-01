@@ -98,7 +98,9 @@ function Line:entities(ev)
         if e then
             e.state = more.s or e.state
             for k, v in pairs(more.a or {}) do e.attributes[k] = v end
-            for _, k in ipairs(less.a or {}) do e.attributes[k] = nil end
+            for _, gone in ipairs({ less.a or {}, more.a and JSON.nulls[more.a] or {} }) do
+                for _, k in ipairs(gone) do e.attributes[k] = nil end
+            end
             self.heard(e)
         end
     end
