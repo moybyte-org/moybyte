@@ -3,14 +3,16 @@
 -- sensor says it is over: seen by a person it is only quieter, and a sensor
 -- that falls silent takes none back.
 --
---   Warns(o)       o.raise(told), a warning nobody has seen, `told` where somebody was told of it
---                  before; o.calm(), none is left
+--   Warns(o)       o.raise(told, it), a warning nobody has seen, `told` where somebody was told of it
+--                  before, or with no `it` fewer of them stand; o.calm(), none is left nobody has seen
 --   w.heard(it)    a "warns" item of the source, `it.told` how far it is known already
 --   w.seen(ids)    a person read these
---   w.on           the items that warn, the oldest first
+--   w.on           the items that warn, the worst first, then the oldest
 --   w.known        the ids that warn, each "told" or "seen"
 --   w.line(it)     "Water: Kitchen sink"
 --   w.word(it)     how the sensor is, in two words
+
+WORST = { Smoke = 1, ["Carbon monoxide"] = 2, Gas = 3, Alarm = 4, Water = 5 }
 
 function Warns(o)
     local W, unseen = { on = {}, known = {} }, {}
@@ -20,13 +22,15 @@ function Warns(o)
         if it.there and not it.on then
             unseen[it.id], W.known[it.id] = nil, nil
             if at then table.remove(W.on, at) end
-            if at and next(unseen) == nil then o.calm() end
+            if at then if next(unseen) == nil then o.calm() else o.raise(true) end end
         elseif it.on and not at then
             local was = it.told or W.known[it.id]
-            W.on[#W.on + 1] = it
+            local i = #W.on
+            while i > 0 and WORST[W.on[i].of] > WORST[it.of] do i = i - 1 end
+            table.insert(W.on, i + 1, it)
             if was == "seen" then return end
             unseen[it.id], W.known[it.id] = true, "told"
-            o.raise(was == "told")
+            o.raise(was == "told", it)
         end
     end
     function W.seen(ids)

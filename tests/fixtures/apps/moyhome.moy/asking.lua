@@ -38,7 +38,7 @@ local function show_step(n)
 end
 
 asking, waited = 0, 0         -- which question is out, and since when
-local function answered(text)
+local function answered(text)            -- (its page may lie under another by now)
     if not text then
         s.said, s.answer = "told", "No answer: the connection to your home was lost."
         return
@@ -51,7 +51,7 @@ local function answered(text)
     recipe = got.steps
     s.dish = got.title ~= "" and got.title or s.asked
     s.needs, s.steps, s.said = STEPS.kept(table.concat(got.needs, " \u{b7} ")), #recipe, "ask"
-    shut()
+    if not ui.close("ask") then return end      -- nobody waits for it
     show_step(1)
     ui.push("recipe")
 end
@@ -81,7 +81,7 @@ ui.action("ask", "Ask helper", function()
 end, { icon = "spark" })
 ui.action("ask_close", "Close", function()
     asking = asking + 1
-    shut()
+    ui.close("ask")
 end)
 ui.action("ask_go", "Ask", function()
     if s.question ~= "" then put_question(s.question) end
@@ -92,7 +92,7 @@ ui.action("ask_try", "Ask this", function(i)
 end, { takes = "arg" })
 ui.action("step_next", "Next", function() show_step(s.step_no + 1) end, { icon = "next", when = "!last_step", off = "grey" })
 ui.action("step_prev", "Back", function() show_step(s.step_no - 1) end, { icon = "prev", when = "!first_step", off = "grey" })
-ui.action("recipe_done", "Close", function() shut() end)
+ui.action("recipe_done", "Close", function() ui.close("recipe") end)
 
 -- Asking: the words at the head, and under them, in one place, what to try,
 -- the waiting and the answer.
@@ -213,5 +213,5 @@ end, { when = "step_secs || timing", off = "hide" })
 ui.action("timer_stop", "Stop", function()
     s.timing = false
     timer_key()
-    shut()
+    ui.close("rung")
 end, { icon = "timer" })

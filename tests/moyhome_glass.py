@@ -61,6 +61,16 @@ class Glass(Room):
         """What the home was asked to do, in its order."""
         return [(a[1].rpartition("/")[2], a[2]) for a in self.home.asked if "/services/" in a[1] and "forecast" not in a[1]]
 
+    def tap(self, x, y):
+        """A finger for two frames, `y` from the page's top, or under 0 from its foot."""
+        _, top, _, h = self.ws.app_content_rect()
+        self.drv.touch(x, top + (h + y if y < 0 else y))
+        for _ in range(2):
+            self.frame()
+        self.drv.touch_up()
+        for _ in range(6):
+            self.frame()
+
     def cut(self):
         for c in list(self.home.lines):
             try:

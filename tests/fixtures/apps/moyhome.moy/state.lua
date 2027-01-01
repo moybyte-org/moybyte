@@ -49,7 +49,7 @@ local STATE = {
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
     bar_is = ui.enum("dots", "timer", { init = "dots" }), rung_is = ui.enum("left", "up", { init = "up" }),
     timer_says = "", timer_text = "",
-    warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
+    warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "", warn_ok = false,
     -- what is asked about first (doors.lua)
     guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
     guard = "", guard_is = "", guard_acts = ui.model { key = "id", id = "", word = "" },

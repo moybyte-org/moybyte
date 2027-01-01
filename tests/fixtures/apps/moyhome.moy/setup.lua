@@ -316,7 +316,7 @@ ui.action("place_is", "Choose", function(row)
     off[placing.id] = row.id == "-" or nil
     if row.id ~= "-" then placing.room = row.id end
     s.found:update(placing.id, { on = row.id ~= "-", what = "Light, " .. placing.room })
-    ui.pop()
+    ui.close("place")
 end, { takes = "row" })
 ui.action("found_moved", "Show or hide", function(row)
     if found(row.id).kind == "lamp" then return ask_place(found(row.id)) end

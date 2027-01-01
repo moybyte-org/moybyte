@@ -387,7 +387,6 @@ function go(page)
     ui.go(page)
     touched()
 end
-function shut() ui.pop() end
 function beside(d)
     local place = at()
     for i, p in ipairs(ROAD) do
@@ -400,6 +399,7 @@ ui.hook("shown", function()
     local place, over = at()
     s.roam = not over
     touched()
+    if over ~= "warning" and warns.waits() then return ui.push("warning") end      -- nothing lies over one nobody has seen
     if over == "guard_ask" then
         if not doors.now() then return ui.close("guard_ask") end
         return ui.focus("guard_no")

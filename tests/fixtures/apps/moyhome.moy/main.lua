@@ -34,14 +34,15 @@ if moybyte.house then
                     ui.button("house_end")
                 end)
             end)
-            keys(1, function() ui.button("more_close") end)
+            keys(1, function() ui.button("house_shut") end)
         end)
     end, { title = "In Home Assistant", stay = true })
+    ui.action("house_shut", "Close", function() ui.close("house_in") end)
 end
 
 -- -- night ----------------------------------------------------------------------
 
-ui.action("wake", "Wake", function() shut() end, { icon = "sun" })
+ui.action("wake", "Wake", function() ui.close("night") end, { icon = "sun" })
 -- A touch anywhere on the night clock wakes it and does nothing else: it is over once the finger
 -- is up, and so no key under it hears of it.
 local waking = nil                      -- nil where the clock isn't shown, else whether a finger has touched it
@@ -54,7 +55,7 @@ ui.hook("night_look", function()
     waking = waking or tapped or held or false
     if waking and not held then
         waking = nil
-        return shut()
+        return ui.close("night")
     end
     ui.after(0, "night_look")           -- every tick: the shortest touch is one
 end)
@@ -111,13 +112,15 @@ local function call(n, on, secs)
 end
 local function ringing()
     local now = moybyte.clock()
-    if not on(ring.on) or now > ring.till then ring = nil return end
+    if now > ring.till or not (on(ring.on) or ring.on == "warning" and warns.waits()) then ring = nil return end
     if now >= ring.at then
         ring.at = now + AGAIN
         sfx(ring.n)
     end
 end
 
+local stands = {}                       -- the warnings its page tells of
+ui.hook("warn_ready", function() s.warn_ok = true end)
 ui.hook("warn", function()
     if #warns.on == 0 then return end           -- (over by now: the service tells of it)
     local kinds, seen = {}, {}
@@ -126,12 +129,16 @@ ui.hook("warn", function()
     end
     s.warning = table.concat(kinds, ", ")
     for i = 1, WARN_LINES do
-        local it = warns.on[i]
-        s["warn" .. i] = it and (#kinds > 1 and warns.line(it) or it.name) or ""
+        local it, more = warns.on[i], #warns.on - WARN_LINES + 1
+        s["warn" .. i] = it and (i == WARN_LINES and more > 1 and ("and %d more"):format(more) or #kinds > 1 and warns.line(it) or it.name) or ""
     end
+    s.warn_ok = false                           -- a hand on its way to another key is not one that has read it
+    ui.cancel("warn_ready")
+    ui.after(1000, "warn_ready")
     if untold then call(1, "warning", 600) end
     untold = false
-    for _, it in ipairs(warns.on) do shows[it.id] = "warning" end
+    stands = {}
+    for i, it in ipairs(warns.on) do stands[i], shows[it.id] = it.id, "warning" end
     if on("warning") then return end
     ui.close("night")
     ui.push("warning")
@@ -169,7 +176,7 @@ function shown()
     end
 end
 ui.hook("bell_over", function() ui.close("bell") end)
-ui.action("bell_seen", "OK", function() shut() end)
+ui.action("bell_seen", "OK", function() ui.close("bell") end)
 ui.hook("hushed_is", function() prefs.set("hushed", s.hushed) end)
 sheet("bell", function(w, h)
     w, h = w * FS, h * FS
@@ -184,12 +191,10 @@ end, { title = "Doorbell", stay = true })
 
 ui.hook("warn_over", function() ui.close("warning") end)
 ui.action("warn_seen", "I have seen it", function()
-    local ids = {}
-    for i, it in ipairs(warns.on) do ids[i] = it.id end
-    warns.seen(ids)
-    src.read(ids)
-    shut()
-end)
+    warns.seen(stands)
+    src.read(stands)
+    if not warns.waits() then ui.close("warning") end
+end, { when = "warn_ok", off = "grey" })
 sheet("warning", function(w, h)
     w, h = w * FS, h * FS
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = air(GAP), pad = air(GAP) }, function()
@@ -254,8 +259,8 @@ function timer_page(is, says)
     if not on("rung") then ui.push("rung") end
 end
 ui.action("timer_open", "The timer", function() timer_page("left", s.timer) end)
-ui.action("rung_ok", "OK", function() shut() end)
-ui.action("rung_shut", "Close", function() shut() end)
+ui.action("rung_ok", "OK", function() ui.close("rung") end)
+ui.action("rung_shut", "Close", function() ui.close("rung") end)
 sheet("rung", function(w, h)
     local n = 6
     local gap, pad, room_w, room_h = card_room(w, h, 40)

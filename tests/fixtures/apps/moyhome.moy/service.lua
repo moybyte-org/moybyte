@@ -799,7 +799,6 @@ local known, fresh, rings, ring_n = {}, {}, {}, 0       -- of a warning "told" o
 local names, src = {}, nil
 local rows, warns
 
-local WORST = { Smoke = 1, ["Carbon monoxide"] = 2, Gas = 3, Alarm = 4, Water = 5 }
 local function name(it) return names[it.id] or it.name or it.id end
 
 local telling = false
@@ -825,9 +824,8 @@ local function tells()
 end
 warns = Warns({
     calm = function() end,
-    raise = function(told)
+    raise = function(told, it)
         if told then return end
-        local it = warns.on[#warns.on]
         fresh[it.id] = it
         light()
         tells()
