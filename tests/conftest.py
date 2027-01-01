@@ -401,6 +401,7 @@ def _paint_reset(m):
 
 def _music_reset(m):
     m.STREAM.on_change = None       # the app's frame-owed callback, its layer bound
+    m.STREAM._end()                 # what a test left playing: Music keeps its page while something does
 
 
 def _editor_settings_reset(m):

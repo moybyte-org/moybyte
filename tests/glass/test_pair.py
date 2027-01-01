@@ -733,15 +733,23 @@ def _beam_cart(zero, tmp_path):
         r.put_folder(str(d), CARTS + "/" + BEAM_CART)
 
 
-def _arrived(z):
-    """The copies of BEAM_CART on Zero `z`'s shelf that it did not open with, `local.*` as a
-    person's cart is: this check's own, so the suite's to take off (`made`)."""
-    with z.repl() as r:
-        for p in r.tree(CARTS):
-            folder, _, name = p.rpartition("/")
-            if (name == "manifest.json" and folder.startswith(CARTS + "/local.") and folder not in z.before_tree
-                    and json.loads(r.read(p)).get("title") == "AAA Beam"):
-                z.made.add(folder)
+def _arrived(z, within=0):
+    """The copy of BEAM_CART on Zero `z`'s own shelf, whole, within that many seconds: a page that
+    got one writes it to its board after. It is `local.*`, as a person's cart is, so this names it
+    the suite's to take off (`made`). -> whether there was one."""
+    end = time.monotonic() + within
+    while True:
+        with z.quiet() as r:
+            for p, size in r.tree(CARTS).items():
+                folder, _, name = p.rpartition("/")
+                if (name == "main.py" and size > 49152 and folder.startswith(CARTS + "/local.")
+                        and folder not in z.before_tree
+                        and json.loads(r.read(folder + "/manifest.json") or b"{}").get("title") == "AAA Beam"):
+                    z.made.add(folder)
+                    return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(3)
 
 
 def _beams_to(a, b, tmp_path):
@@ -790,6 +798,7 @@ def test_a_cart_beams_between_two_zeros_pages(zero, mirror, tmp_path):
                 sent, got = _beams_to(a, b, tmp_path)
                 assert _said(sent, "Sent AAA Beam") and _said(got, "Got AAA Beam"), (
                     "%s to %s: sent %s, got %s" % (a.name, b.name, sent, got))
+                assert _arrived(b, 60), "%s's page got the cart, its board did not" % b.name
         finally:
             for z in (zero, peer):
                 _arrived(z)
