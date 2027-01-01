@@ -18,9 +18,7 @@ BODIES = pytest.mark.parametrize("body", ["desk", "hand"])
 @pytest.fixture
 def child(tmp_path):
     def make(body="desk", start="new", name="a"):
-        c = Child(tmp_path / name, body, start)
-        c.strict = False
-        return c
+        return Child(tmp_path / name, body, start)
     return make
 
 

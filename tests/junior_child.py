@@ -6,9 +6,6 @@ open in Junior, and a `do_*` for each thing a child does there, by the targets
 and presses the glass takes. Each `do_*` has three numbers, which it takes
 modulo what there is to pick. `step` does one and holds the game to its rules
 (test_junior_random.py names them): a broken one raises `Wrong`.
-
-What is known to be wrong is left out of those rules by a name of its own,
-`LONG`, and nothing else is. With `strict` it is held too.
 """
 
 import json
@@ -18,6 +15,7 @@ import shutil
 from pathlib import Path
 
 from runtime import blocks as B
+from runtime import moy_journal
 from runtime import host_app, moy_carts
 from runtime import junior_kinds as K
 from runtime import junior_music as Mu
@@ -70,11 +68,6 @@ class Child:
              "goto beat drums inst song ready undo undo undo redo redo away away cut wait mirror backdrop "
              "full full play hear beside").split()
 
-    # Past the journal's 64 entries the steps between show files of different ages: a game
-    # of this many steps is held at both ends only.
-    LONG = 30
-    strict = False                      # those held too
-
     def __init__(self, folder, body="desk", start="new"):
         self.folder = Path(folder)
         self.body = body
@@ -90,6 +83,7 @@ class Child:
         self.frames(6)
         self.path = self.ws.cart["path"]
         self.past = [self.game()]       # the games there were, as Undo goes back over them
+        self.thinned = False            # the journal had more steps than it holds: some are joined
         self.at = 0
         self.before = []
 
@@ -239,7 +233,7 @@ class Child:
             now = self.shown(other)
         finally:
             p.junior = keep
-        if was != now and self.strict:
+        if was != now:
             raise Wrong("memory", "only the open Junior knows: " + self.differ(was, now))
 
     def whole(self, path=None):
@@ -276,6 +270,7 @@ class Child:
         del self.past[self.at + 1:]
         self.past.append(now)
         self.at += 1
+        self.thinned = self.thinned or len(moy_journal.journal_list(self.path)) > 55
         if not self.j.can_undo():
             raise Wrong("one step", "an edit Undo does not know: " + self.differ(was, now))
 
@@ -629,24 +624,30 @@ class Child:
         return got + (Mu.READY[c % len(Mu.READY)][0],)
 
     def undo(self, redo):
-        """The arrow pressed: it moves the game."""
-        was = self.game()
+        """The arrow pressed: it moves the game, to the next one there was, or
+        past the journal's budget to one further on."""
+        was, what = self.game(), "Redo" if redo else "Undo"
         self.take(("undo", redo))
-        if self.game() == was:
-            raise Wrong("one step", "%s is lit and a press of it changes nothing" % ("Redo" if redo else "Undo"))
+        now = self.game()
+        if now == was:
+            raise Wrong("one step", "%s is lit and a press of it changes nothing" % what)
+        way = range(self.at + 1, len(self.past)) if redo else range(self.at - 1, -1, -1)
+        there = [i for i in way if self.past[i] == now]
+        if not there or not self.thinned and there[0] != way[0]:
+            raise Wrong("one step", "%s is not as it was%s: %s" % (
+                what, " in any step" if self.thinned else "", self.differ(self.past[way[0]], now)))
+        self.at = there[0]
 
     def do_undo(self, a, b, c):
         n = 0
         for _ in range(1 + a % 3):
             can = self.j.can_undo()
-            if can != (self.at > 0) and len(self.past) < self.LONG:
+            if can != (self.at > 0):
                 raise Wrong("one step", "Undo is %s, %d steps made" % ("lit" if can else "dark", self.at))
-            if not can or not self.at:
+            if not can:
                 break
             self.undo(False)
-            self.at -= 1
             n += 1
-            self.was(self.past[self.at], "Undo")
             if not self.j.can_undo(True):
                 raise Wrong("one step", "Redo is dark behind an Undo")
         return n
@@ -655,15 +656,13 @@ class Child:
         n = 0
         for _ in range(1 + a % 3):
             can = self.j.can_undo(True)
-            if can != (self.at < len(self.past) - 1) and len(self.past) < self.LONG:
+            if can != (self.at < len(self.past) - 1):
                 raise Wrong("one step", "Redo is %s, %d steps ahead" % (
                     "lit" if can else "dark", len(self.past) - 1 - self.at))
             if not can:
                 break
             self.undo(True)
-            self.at += 1
             n += 1
-            self.was(self.past[self.at], "Redo")
         return n
 
     def do_wait(self, a, b, c):
