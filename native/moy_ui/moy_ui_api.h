@@ -722,10 +722,10 @@ typedef struct {
     // The panes the last pass's splits cut (moy_ui_api_split_frame): a pane
     // a later split cut again (`sp_cut`, a bit a pane) is no pane of its own;
     // `sp_cur` the one a split's focus names (-1 none), `sp_held` whether a
-    // divider was held. `sf_gen` the gen the last split frame was asked with.
+    // divider was held, `sp_was` in the pass before it: it follows its finger and hears it lift. `sf_gen` the gen the last split frame was asked with.
     moy_ui_box_t sp_pane[MOY_UI_API_PANES];
     uint16_t sp_cut;
-    uint8_t sp_pn, sp_held;
+    uint8_t sp_pn, sp_held, sp_was;
     int8_t sp_cur;
     int32_t sf_gen;
     int16_t press_x, press_y, drag_y;   // drag_y: the drag's last place along its axis
@@ -2389,7 +2389,7 @@ void moy_ui_api_host_whole(moy_ui_ctx_t *c);
 // Whether nothing the frame begun last took shows on its page: begun as the one before it was, no input that acts, no focus, scroll
 // or page moved, no frame owed, and a held pointer only where it drags what doesn't scroll or went
 // down on no stop, as it did in the frame before (the first frame of a drag draws the mark its
-// press left off).
+// press left off). A divider held in the pass before is never calm.
 int moy_ui_api_calm(const moy_ui_ctx_t *c);
 // Where the input of the frame begun last can show on a canvas that kept its page
 // (moy_ui_api_host_kept): `r` (x, y, w, h) holds every stop it presses, taps, drags on, hovers or

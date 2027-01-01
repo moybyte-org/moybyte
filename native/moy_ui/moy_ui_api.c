@@ -1610,6 +1610,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->sp_pn = 0;
     c->sp_cut = 0;
     c->sp_cur = -1;
+    c->sp_was = c->sp_held;
     c->sp_held = 0;
     c->dlg.id = 0;
     c->dlg.held = 0;
