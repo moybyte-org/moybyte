@@ -1,0 +1,746 @@
+"""A random person in the Editor: seeded edits over its tabs, left by a random
+way, the game opened again on a fresh console, and every file and every tab
+compared with what the person saw; at the end everything undone, back to the
+start. On a handheld and on a desk. A failing run is shrunk to the shortest
+steps that fail the same way.
+
+The tests play a few fixed seeds. More of them, by hand:
+
+    .venv/bin/python tests/test_editor_random.py [--desk] [--full] [--seed N] [--runs N] [--steps N] [--one SEED]
+
+`--full`: the store runs out of room now and then, and has it again.
+"""
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import random
+import re
+import shutil
+import sys
+import tempfile
+import time as _time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+
+import pytest  # noqa: E402
+
+from runtime import blocks as B, host_app, moy_carts, ticks  # noqa: E402
+from runtime.editors_scene import SceneEditor  # noqa: E402
+from runtime.editors_sheet import SpriteSheet, TileMap, tile_flags  # noqa: E402
+from store_room import Room  # noqa: E402
+
+DT = 1 / 30
+EDIT = [{"key": "spd", "type": "int", "min": 0, "max": 10, "default": 3, "card": "SPD {value}"},
+        {"key": "hard", "type": "choice", "options": ["yes", "no"], "default": "no", "card": "HARD {value}"}]
+TABS = ("cards", "blocks", "code", "paint", "map", "scene", "music")
+SPACES = {"cards": "settings", "blocks": "blocks", "code": "code", "paint": "art", "map": "art",
+          "scene": "world", "music": "sound"}
+KINDS = ("blocks", "py", "lua", "multi", "multi")       # the game of seed N is KINDS[N % 5]
+
+
+class Clock:
+    """The console's ticks, moved by the run alone."""
+    t = 1000000
+
+    def ticks_ms(self):
+        return self.t
+
+    def __getattr__(self, n):
+        return getattr(_time, n)
+
+
+CLOCK = Clock()
+
+
+class Bad(Exception):
+    """What the person sees or finds is not what it must be."""
+
+
+# -- the carts -------------------------------------------------------------------------------
+
+def _copy_seed(carts, seed, folder, title):
+    dst = carts / folder
+    shutil.copytree(ROOT / "system_carts" / seed, dst)
+    man = json.loads((dst / "manifest.json").read_text())
+    man["title"], man["id"] = title, folder[:-4]
+    for k in ("system", "order", "seed", "fixture", "editor"):
+        man.setdefault("moybyte", {}).pop(k, None)
+    man["moybyte"]["edit"] = EDIT
+    (dst / "manifest.json").write_text(json.dumps(man))
+    return dst
+
+
+def make_store(root, kind):
+    carts = root / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    if kind == "py":
+        moy_carts.create("Table", str(carts), src="def _draw():\n    cls(1)\n", type="game", edit=EDIT)
+    elif kind == "multi":
+        d = carts / "local.table.moy"
+        d.mkdir()
+        (d / "manifest.json").write_text(json.dumps(
+            {"format": "moy-1", "title": "Table", "main": "main.lua", "runtime": "lua", "type": "game",
+             "id": "local.table", "sources": ["lib.lua", "main.lua"]}))
+        (d / "main.lua").write_text("function _draw() cls(1) end\n")
+        (d / "lib.lua").write_text("function helper() end\n")
+    else:
+        _copy_seed(carts, {"lua": "moybyte.sakura_lua.moy", "blocks": "moybyte.catch_the_stars.moy"}[kind],
+                   "local.table.moy", "Table")
+    _copy_seed(carts, "moybyte.catch_the_stars.moy", "local.other.moy", "Other")
+
+
+def boot(root, desk):
+    kw = dict(sys_size=(1024, 600), panel_diagonal_in=7.0, font_scale=1, windowed=True) if desk else {}
+    ws = host_app.build_workstation(str(root / "carts"), **kw)
+    ws.drv = host_app.ConsoleDriver(ws)
+    if desk:
+        ws.home.open_desk()
+    for c in ws.carts.all:
+        if ws.notices.asks(c):
+            import app_perms
+            ws.consent.record(app_perms.app_id(c), app_perms.perms_of(c))
+    return ws
+
+
+def cart_of(ws, title="Table"):
+    return next(c for c in ws.carts.all if str(c.get("title")).startswith(title))
+
+
+def frames(ws, n=2, ms=33):
+    for _ in range(n):
+        CLOCK.t += ms
+        ws.drv.frame(DT)
+
+
+def files(root, folder="local.other.moy"):
+    d = root / "carts" / folder
+    return {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*")
+            if p.is_file() and "thumbs" not in str(p) and "pmem" not in p.name}
+
+
+# -- what the cart is, on the card and in the Editor ------------------------------------------
+
+def _prog(p):
+    if p is None:
+        return None
+    p = {k: v for k, v in B.prune_empty_objects(p).items() if k not in ("made", "owed")}
+    return json.loads(json.dumps(p, sort_keys=True))
+
+
+def _scene(text):
+    return SceneEditor(text or "").serialize()
+
+
+def _sheet(text):
+    return bytes(SpriteSheet.from_hex(text, cols=16, rows=32).pix) if text else bytes(128 * 256)
+
+
+def _map(text):
+    if not text:
+        text = TileMap().to_hex()
+    m = TileMap.from_hex(text)
+    return (m.w, m.h, bytes(m.cells))
+
+
+def _cards(cfg):
+    """The settings as the cards show them: one not kept is its schema's default."""
+    return dict([(f["key"], f["default"]) for f in EDIT], **(cfg or {}))
+
+
+def on_card(path):
+    """The cart's documents as its files tell them."""
+    c = moy_carts.load(str(path))
+    if not c:
+        raise Bad("the cart does not load: %s" % path)
+    out = {"code:" + n: moy_carts.source_text(c, n) or "" for n in moy_carts.cart_sources(c)}
+    out["paint"] = _sheet(c.get("sprites"))
+    out["flags"] = bytes(tile_flags(c["flags"])) if c.get("flags") else bytes(512)
+    out["map"] = _map(c.get("map"))
+    for n in c.get("scene_names") or ():
+        out["scene:" + n] = _scene((c.get("scenes") or {}).get(n))
+    out["music"] = json.loads(json.dumps(c.get("sounds"))) if c.get("sounds") else None
+    out["blocks"] = _prog(c.get("blocks"))
+    out["cards"] = _cards(c.get("cfg"))
+    out["title"] = (c.get("title"), c.get("author") or "")
+    out["grad"] = bool(c.get("graduated"))
+    return out
+
+
+def in_ram(ws):
+    """The documents the Editor holds, as the person sees them: those it has built alone."""
+    app = ws.built("editor_app")
+    p = app.project if app is not None else None
+    if p is None or not p.cart:
+        return {}
+    out = {}
+    front = ws.run.project is p
+    for n in () if p.cart.get("blocks") else moy_carts.cart_sources(p.cart):
+        if moy_carts.source_text(p.cart, n) is not None:
+            out["code:" + n] = moy_carts.source_text(p.cart, n)
+    if ws.editor is not None and not ws.editor.read_only:
+        out["code:" + ws.text.code_file_name()] = ws.editor.text()
+    if ws.paint is not None and ws.paint.sheet is p._sheet:
+        out["paint"] = bytes(p._sheet.pix)
+    if not p._world_later:
+        out["flags"] = bytes(p._flags)
+        out["map"] = (p._tilemap.w, p._tilemap.h, bytes(p._tilemap.cells))
+        for n in p._scenes.names:
+            out["scene:" + n] = _scene(p._scenes.raw(n))
+    se = getattr(ws.built("scene_ui"), "sceneedit", None)
+    if se is not None and ws.scene_ui.scene_name:
+        out["scene:" + ws.scene_ui.scene_name] = _scene(se.serialize())
+    me = getattr(ws.built("music_ui"), "musicedit", None)
+    if me is not None and front:
+        out["music"] = json.loads(json.dumps(me.bank.to_dict()))
+    be = getattr(ws.built("block_ui"), "blocks_ed", None)
+    if be is not None and not ws.block_ui.blk_graduated and not ws.block_ui.blk_protect:
+        out["blocks"] = _prog(be.program)
+    if p.config is not None:
+        out["cards"] = _cards(p.config)
+        out["title"] = (p.cart.get("title"), p.cart.get("author") or "")
+    return out
+
+
+def _brief(v):
+    s = repr(v)
+    return s if len(s) < 160 else s[:70] + " ... " + s[-70:] + " (%d)" % len(s)
+
+
+def differ(want, got, what, skip=()):
+    for k in sorted(set(want) | set(got)):
+        if k in skip or k not in want or k not in got:
+            continue
+        a, b = want[k], got[k]
+        if a == b:
+            continue
+        if k == "music" and (a is None or b is None):
+            continue                    # the bank a game without one is shown
+        raise Bad("%s: %s is %s, and was %s" % (what, k, _brief(b), _brief(a)))
+
+
+# -- the steps -------------------------------------------------------------------------------
+
+def _touch(ws, tab):
+    """What the routers mark at an edit's press."""
+    ws.history.edit_ms = CLOCK.t
+    ws.mark_dirty()
+    desk = ws.editor_app._desk()
+    if desk is not None:
+        desk._owe_restart(tab)
+
+
+def edit_code(ws, r):
+    ed = ws.editor
+    if ed is None or ed.read_only:
+        return
+    ws.history.code_burst_open()
+    k = r.randrange(6)
+    ed.goto_row(r.randrange(len(ed.lines)), 0)
+    if k < 3:
+        for ch in "%s%d\n" % (r.choice(("# ", "x = ", "--")), r.randrange(100)):
+            ed.key(ord(ch)) if ch != "\n" else ed.key(13)
+    elif k == 3:
+        ed.key(ord(r.choice("(=ab\"")))
+    elif k == 4:
+        for _ in range(r.randrange(1, 9)):
+            ed.key(8)
+    else:
+        ed.key(ord(" "))
+    _touch(ws, "code")
+
+
+def edit_paint(ws, r):
+    pe = ws.paint
+    if pe is None:
+        return
+    pe.n, pe.color = r.randrange(24), r.randrange(1, 16)
+    k = r.randrange(9)
+    if k < 4:
+        pe.begin_stroke()
+        for _ in range(r.randrange(1, 5)):
+            pe.paint(r.randrange(8), r.randrange(8))
+        pe.end_stroke()
+    elif k == 4:
+        pe.fill(r.randrange(8), r.randrange(8))
+    elif k == 5:
+        ws.paint_layer._toggle_flag(r.randrange(8))
+    elif k == 6:
+        pe.clear()
+    elif k == 7:
+        pe.rotate()
+    else:
+        pe.stamp_shape(0, 0, r.randrange(8), r.randrange(8))
+    _touch(ws, "paint")
+
+
+def edit_map(ws, r):
+    me = ws.map_ui.mapedit
+    if me is None:
+        return
+    me.brush = r.randrange(1, 64)
+    w, h = me.tilemap.w, me.tilemap.h
+    me.begin_edit()
+    k = r.randrange(6)
+    x, y = r.randrange(w), r.randrange(h)
+    if k < 3:
+        me.place(x, y)
+    elif k == 3:
+        me.erase(x, y)
+    elif k == 4:
+        me.fill_rect(x, y, min(w - 1, x + 4), min(h - 1, y + 3))
+    else:
+        me.end_edit()
+        ws.map_ui._map_resize(*r.choice(((1, 0), (-1, 0), (0, 1), (0, -1))))
+        me.begin_edit()
+    me.end_edit()
+    _touch(ws, "map")
+
+
+def edit_scene(ws, r):
+    se = ws.scene_ui.sceneedit
+    if se is None:
+        return
+    k = r.randrange(6)
+    if k < 3 or not se.rows:
+        se.place(r.randrange(40) * 8, r.randrange(30) * 8)
+    else:
+        se.sel = r.randrange(len(se.rows))
+        if k == 3:
+            se.delete_sel()
+        elif k == 4:
+            se.nudge_sel(r.choice((-8, 8)), 8)
+        else:
+            se.set_tag(r.choice(("foe", "star", "hero")))
+    ws.scene_ui._sync_live()
+    _touch(ws, "scene")
+
+
+def edit_music(ws, r):
+    me = ws.music_ui.musicedit
+    if me is None:
+        return
+    k = r.randrange(9)
+    me.select_cursor(r.randrange(8))
+    if k < 3:
+        me.set_pitch(r.randrange(40, 70))
+    elif k == 3:
+        me.cycle_wave()
+    elif k == 4:
+        me.duplicate_sfx()
+    elif k == 5:
+        me.set_name(r.choice(("zip", "zap", "zop")))
+    elif k == 6:
+        me.add_slot()
+    elif k == 7:
+        me.delete_sound()
+    else:
+        me.nudge_speed(r.choice((-1, 1)))
+    _touch(ws, "music")
+
+
+def edit_blocks(ws, r):
+    be = ws.block_ui.blocks_ed
+    if be is None or ws.block_ui.blk_graduated or ws.block_ui.blk_protect:
+        return
+    k = r.randrange(7)
+    for _ in range(r.randrange(8)):
+        be.move(1)
+    if k < 3:
+        be.insert_block("cls", {"color": r.choice(("red", "blue", "green"))})
+    elif k == 3:
+        be.delete()
+    elif k == 4:
+        be.new_var()
+    elif k == 5:
+        be.duplicate()
+    else:
+        be.move_block(r.choice((-1, 1)))
+    _touch(ws, "blocks")
+
+
+def edit_cards(ws, r):
+    k = r.randrange(5)
+    cl = ws.cards_layer
+    if k < 3 and cl.field("spd"):
+        cl.set_int("spd", r.randrange(11))
+    elif k == 3:
+        cl.commit_meta("Table %d" % r.randrange(5), r.choice(("", "me", "you")))
+    _touch(ws, "cards")
+
+
+EDITS = {"code": edit_code, "paint": edit_paint, "map": edit_map, "scene": edit_scene, "music": edit_music,
+         "blocks": edit_blocks, "cards": edit_cards}
+
+
+class Run:
+    was_full = False
+
+    def __init__(self, root, desk, kind, room):
+        self.root, self.desk, self.kind, self.room = root, desk, kind, room
+        make_store(root, kind)
+        self.ws = boot(root, desk)
+        self.other = None
+        self.path = cart_of(self.ws)["path"]
+        self.open()
+        self.start = on_card(self.path)
+        self.tabs = [t for t in TABS if self.ws.editor_app._offers(t)]
+        self.other = files(root)
+
+    # -- the verbs
+    def open(self):
+        ws = self.ws
+        ws.open_in_editor(cart_of(ws))
+        frames(ws, 3)
+        if ws.cart is None or ws.editor_app.project is None:
+            raise Bad("the Editor did not open the game")
+
+    def tab(self, t):
+        ws = self.ws
+        if self.desk:
+            d = ws.editor_desk
+            d.switch(SPACES[t])
+            frames(ws, 1)
+            for i, (pane, _r, _p) in enumerate(d.panes()):
+                if t in pane:
+                    d._tabs[pane] = pane.index(t)
+                    d.focus_pane(i)
+        else:
+            ws.text.set_menu_view(t)
+        frames(ws, 1)
+        if ws.editor_app.tab != t:
+            raise Bad("tab %s did not open: %s" % (t, ws.editor_app.tab))
+
+    def pane(self, i):
+        """On a desk, a press on another pane of the workspace on show."""
+        if self.desk:
+            self.ws.editor_desk.focus_pane(i)
+            frames(self.ws, 1)
+
+    def seen(self):
+        """What the person would say the game is: the Editor's documents over the files."""
+        ws = self.ws
+        ws.history._seal_active_local()
+        out, ram = on_card(self.path), in_ram(ws)
+        if "map" in ram:                # the world is built: a scene it has not is undone away
+            out = {k: v for k, v in out.items() if not k.startswith("scene:")}
+        out.update(ram)
+        return out
+
+    def step(self, s):
+        ws, op = self.ws, s[0]
+        app = ws.editor_app
+        if op != "leave" and ws.wm.input_kind() != "menu":
+            return                      # the keys stayed with the other game: nothing reaches the Editor
+        if op == "tab":
+            self.tab(s[1])
+        elif op == "pane":
+            self.pane(s[1])
+        elif op == "edit":
+            t = app.tab
+            if t in EDITS:
+                EDITS[t](ws, random.Random(s[1]))
+                frames(ws, 1)
+        elif op in ("undo", "redo"):
+            if not self.room.full:          # (an undo past what the store refused loses it)
+                self.walk(op, s[1])
+        elif op == "wait":
+            frames(ws, 2, 3000)
+            frames(ws, 3, 400)
+        elif op == "file":
+            names = ws.text.code_sources()
+            if app.tab == "code" and len(names) > 1:
+                ws.text.open_code_file(names[s[1] % len(names)])
+                frames(ws, 1)
+        elif op == "sync":              # the shelf read again: nothing of its own is taken for another's
+            ws.carts.synced()
+            frames(ws, 1)
+            if ws.confirm.open or app.asked() or "changed" in str(ws.notice_up):
+                raise Bad("the Editor takes its own save for somebody else's: %s" % (ws.notice_up,))
+        elif op == "beside" and self.desk:
+            # another game opened in front of the Editor, looked at, and the Editor's window pressed
+            ws.open(cart_of(ws, "Other"))
+            frames(ws, 3)
+            if s[1] & 1:
+                frames(ws, 2, 3000)
+            ws.wm.move_focus("menu")
+            frames(ws, 3)
+            if ws.confirm.open:
+                ws.confirm.cancel()
+                frames(ws, 1)
+        elif op == "full":
+            self.room.full = bool(s[1])
+            self.was_full = True
+        elif op == "leave":
+            self.leave(s[1])
+
+    def walk(self, op, n):
+        """Undo or redo, `n` of them, and the same back: what it gives is what was, and no other tab moves."""
+        ws = self.ws
+        tab = ws.editor_app.tab
+        was, top = self.seen(), not ws.history.can_redo()
+        went = 0
+        for _ in range(n):
+            if not self.press(op):
+                break
+            went += 1
+            frames(ws, 1)
+        now = self.seen()
+        own = {"code": ("code:", "blocks", "grad"), "blocks": ("code:", "blocks", "grad"), "cards": ("cards", "title"),
+               "paint": ("paint", "flags"), "map": ("map",), "scene": ("scene:",), "music": ("music",)}[tab]
+        rest = [k for k in was if not k.startswith(own)]
+        differ({k: was[k] for k in rest}, now, "%s %d in %s moved another tab" % (op, went, tab))
+        back = "redo" if op == "undo" else "undo"
+        # edits no save had seen are one step once an undo went past them: back is as far as `was`
+        mine = {k: v for k, v in was.items() if k.startswith(own) and k != "grad"
+                and not (k.startswith("code:") and self.kind == "blocks")}
+        came = 0
+        for _ in range(went):
+            if all(self.seen().get(k) == v for k, v in mine.items()):
+                break
+            if not self.press(back):
+                break
+            came += 1
+            frames(ws, 1)
+        if top or op == "redo":         # from between two saves it comes back to the newest
+            differ(mine, self.seen(), "%s %d in %s and %s as often" % (op, went, tab, back))
+        for _ in range(came):
+            self.press(op)
+        frames(ws, 1)
+
+    def press(self, verb):
+        """The bar's Undo or Redo: its press arms the idle save, as the routers do."""
+        ws = self.ws
+        ws.history.edit_ms = CLOCK.t
+        return getattr(ws.history, verb)()
+
+    def leave(self, way):
+        """Left by `way`, and open again in a fresh console (but for play, other, home and x: in this one too)."""
+        ws = self.ws
+        want = self.seen()
+        fresh = True
+        if self.room.full:
+            if way == "restart":        # a restart with no room asks, where anything waits
+                card = on_card(self.path)
+                left = ws.keep_everything()
+                try:
+                    differ(want, card, "", ("grad", "code:main.py") if self.kind == "blocks" else ("grad",))
+                except Bad as exc:
+                    if not left:
+                        raise Bad("a restart with no room asks nothing: %s" % exc)
+            self.room.full = False          # room again, and nothing more is done to the game
+            want = self.seen()
+        if way == "home":
+            if self.desk:
+                ws.home.open_library()
+            ws.home.go_home()
+        elif way == "x":
+            if self.desk:
+                ws.wm.close_window_kind("menu")
+            else:
+                ws.home.go_home()
+        elif way == "restart":
+            left = ws.keep_everything()
+            if left:
+                raise Bad("a restart can't save %s" % (left,))
+        elif way == "update":
+            ws.leave_every_surface()
+        elif way == "other":
+            ws.open_in_editor(cart_of(ws, "Other"))
+            fresh = False
+        elif way == "run":              # another game, played from the home or the desk
+            ws.open(cart_of(ws, "Other"))
+        elif way == "play":
+            ws.editor_app.leave()
+            frames(ws, 3)
+            fresh = False
+        elif way == "playout":          # Play, and home from the game
+            ws.editor_app.leave()
+            frames(ws, 3)
+            ws.home.go_home()
+        elif way == "cut":              # the power, after the idle save had its time
+            ed = ws.editor              # code that does not parse waits in RAM by design (#154)
+            if ed is not None and not ws.carts_store.runtime_compile_check(ws.cart, ed.text())[0]:
+                want = {k: v for k, v in want.items() if not k.startswith("code:")}
+            frames(ws, 2, 3000)
+            frames(ws, 3, 400)
+            frames(ws, 20, 100)
+            if self.was_full:           # a refused save waits a minute at the most
+                frames(ws, 140, 1000)
+        frames(ws, 2)
+        if way not in ("cut", "run") and ws.editor_app.unsaved():
+            raise Bad("left by %s, the Editor still holds %s" % (way, ws.editor_app.unsaved()))
+        if way == "play":
+            del want["grad"]            # the save Play makes may take the code out of the blocks
+            if self.kind == "blocks":
+                want.pop("code:main.py", None)
+            differ(want, self.seen(), "after Play")
+            if ws.wm.top_is_player():
+                ws.spine.exit_to_caller()
+            frames(ws, 2)
+            differ(want, self.seen(), "back from Play")
+            return
+        got = on_card(self.path)
+        skip = ("grad",) + (("code:main.py",) if self.kind == "blocks" and not got["grad"] else ())
+        differ(want, got, "the files after %s" % way, skip)
+        if len(skip) > 1 and way != "cut":
+            if not B.source_roundtrips(moy_carts.load(str(self.path))["blocks"], got["code:main.py"] or ""):
+                raise Bad("main.py is not what the blocks make, after %s" % way)
+        if files(self.root) != self.other:
+            a, b = self.other, files(self.root)
+            odd = [k for k in set(a) | set(b) if a.get(k) != b.get(k) and not k.startswith("journal")]
+            if odd:
+                raise Bad("another game's files moved: %s, after %s" % (odd, way))
+            self.other = b
+        if fresh:
+            self.ws = ws = boot(self.root, self.desk)
+        self.open()
+        for t in self.tabs:
+            self.tab(t)
+        frames(ws, 2)
+        differ(want, dict(on_card(self.path), **in_ram(self.ws)), "open again after %s" % way, skip)
+
+    def unwind(self):
+        """Every tab undone to its floor: the start, in every file."""
+        for t in self.tabs:
+            self.tab(t)
+            for f in (self.ws.text.code_sources() if t == "code" else (None,)):
+                if f is not None and not self.ws.text.open_code_file(f):
+                    raise Bad("the script %s does not open" % f)
+                n = 0
+                while self.press("undo"):
+                    n += 1
+                    if n > 400:
+                        raise Bad("undo in %s never ends" % t)
+                frames(self.ws, 1)
+        self.leave("home")
+        end = on_card(self.path)
+        skip = [k for k in end if k.startswith("scene:") and k != "scene:main"]
+        differ(self.start, end, "undone to the start", skip + ["grad"])
+
+
+# -- the runs ------------------------------------------------------------------------
+
+# Runs that lost something before the Editor saved every tab that holds a change; from 100 on
+# with a store that fills. A step added to `steps_of` makes other runs of them: choose again then.
+SEEDS = {"handheld": (12, 16, 20, 47, 113, 115, 116, 138, 139),
+         "desk": (3, 7, 8, 9, 20, 116, 122, 123)}
+WAYS = ("home", "x", "restart", "update", "other", "run", "play", "playout", "cut")
+
+
+def steps_of(seed, n, desk, full=False):
+    r = random.Random(seed)
+    out = []
+    for _ in range(n):
+        k = r.random()
+        if k < .5:
+            out.append(("edit", r.randrange(1 << 30)))
+        elif k < .68:
+            out.append(("tab", r.choice(TABS)))
+        elif k < .74:
+            out.append(("pane", r.randrange(4)) if desk else ("file", r.randrange(4)))
+        elif k < .84:
+            out.append((r.choice(("undo", "redo")), r.randrange(1, 6)))
+        elif k < .86 and full:
+            out.append(("full", r.randrange(3)))
+        elif k < .87:
+            out.append(("sync",))
+        elif k < .9:
+            out.append(("beside", r.randrange(2)) if desk and r.random() < .3 else ("wait",))
+        else:
+            out.append(("leave", r.choice(WAYS)))
+    return out
+
+
+def play(steps, desk, kind):
+    """None, or what went wrong."""
+    root = Path(tempfile.mkdtemp(prefix="redit_"))
+    at = "the start"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ticks, "time", CLOCK)
+        mp.setattr(host_app, "_seed_system_carts", moy_carts.ensure_dirs)   # the run's own carts alone
+        try:
+            r = Run(root, desk, kind, Room(mp))
+            for at in steps:
+                if at[0] != "tab" or at[1] in r.tabs:
+                    r.step(at)
+            at = "the end"
+            r.leave("home")
+            at = "the undoing"
+            r.unwind()
+        except Bad as exc:
+            return "%s [at %s]" % (exc, at)
+        except Exception as exc:  # noqa: BLE001 -- whatever the console raises is a find
+            tb = traceback.extract_tb(exc.__traceback__)
+            return "%s: %s [at %s] %s" % (type(exc).__name__, exc, at, " < ".join(
+                "%s:%d" % (os.path.basename(f.filename), f.lineno) for f in reversed(tb[-5:])))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def shrink(steps, why, desk, kind, budget=120):
+    """The shortest steps that fail the same way, and what they say."""
+    def shape(w):
+        return re.sub(r"\d+", "#", w.split(" is ")[0].split("[at")[0][:60])
+    want = shape(why)
+    size = max(1, len(steps) // 2)
+    while size:
+        i = 0
+        while i < len(steps) and budget:
+            budget -= 1
+            less = steps[:i] + steps[i + size:]
+            got = play(less, desk, kind)
+            if got is not None and shape(got) == want:
+                steps, why = less, got
+            else:
+                i += size
+        size //= 2
+    return steps, why
+
+
+def one(seed, n, desk, full):
+    """None, or what the run of `seed` found, shrunk."""
+    kind = KINDS[seed % len(KINDS)]
+    steps = steps_of(seed, n, desk, full)
+    why = play(steps, desk, kind)
+    if why is None:
+        return None
+    steps, why = shrink(steps, why, desk, kind)
+    return "seed %d, %s, %s: %s\n  %s" % (seed, "desk" if desk else "handheld", kind, why, steps)
+
+
+@pytest.mark.parametrize("body, seed", [(b, n) for b in SEEDS for n in SEEDS[b]])
+def test_what_a_person_made_is_there_when_the_game_opens_again(body, seed):
+    got = one(seed, 30, body == "desk", full=seed >= 100)
+    assert got is None, got
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    a.add_argument("--desk", action="store_true")
+    a.add_argument("--full", action="store_true", help="the store runs out of room now and then")
+    a.add_argument("--seed", type=int, default=1, help="the first")
+    a.add_argument("--runs", type=int, default=20)
+    a.add_argument("--steps", type=int, default=30)
+    a.add_argument("--one", type=int, help="this seed alone")
+    o = a.parse_args()
+    seeds = range(o.seed, o.seed + o.runs) if o.one is None else (o.one,)
+    bad, t = 0, _time.time()
+    for seed in seeds:
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = one(seed, o.steps, o.desk, o.full)
+        if got is not None:
+            bad += 1
+            print(got, flush=True)
+    print("%d runs, %d failed, %d s" % (len(seeds), bad, _time.time() - t))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

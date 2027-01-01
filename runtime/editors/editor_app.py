@@ -1348,6 +1348,7 @@ class EditorApp:
                     and _quiet(p._config_hist))
         return False                 # unknown tab: commit as before
 
+    @_owned
     def unsaved(self):
         """The open project's tabs that hold what its files do not, in the
         order they are saved (`_tab_is_clean`): a desk shows several at once,

@@ -918,7 +918,7 @@ class HistoryRouter:
         if self.edit_ms is None:
             return
         ro = self.ws.run.project.read_only
-        if ro and app is not None and app.unsaved():
+        if ro and app is not None and app.project is p and app.unsaved():
             app.refuse_edit()             # a read-only project: the edit taken back
         view = self.ws.menu_view
         quiet = (self.draw_debounce_ms if view in DRAW_TABS
