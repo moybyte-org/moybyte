@@ -1677,11 +1677,10 @@ class EditorApp:
             p.save_again()
         j = self._junior()
         if j is not None and not p.read_only:
-            if not self.ws.history.settle(wait=False):
-                return              # the store refused the undone step: no save goes before it
-            with j.step():
-                j.commit()              # its other pages' files
-                self._save_tabs(soft)   # ...and its rules, whatever tab is open under it
+            if self.ws.history.settle(wait=False):      # refused: no save goes before the undone step
+                with j.step():
+                    j.commit()              # its other pages' files
+                    self._save_tabs(soft)   # ...and its rules, whatever tab is open under it
         else:
             self._save_tabs(soft)
         if finish and p is not None:
