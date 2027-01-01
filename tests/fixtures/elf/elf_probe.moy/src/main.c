@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,6 +148,11 @@ int main(int argc, char **argv) {
         line("mono", clock_gettime(CLOCK_MONOTONIC, &ts) == 0 && (ts.tv_sec > 0 || ts.tv_nsec > 0));
         long off = (long)time(NULL) - (long)moy_clock(0);
         line("wall", off >= -1 && off <= 1);
+    } else if (strcmp(mode, "alarm") == 0) {
+        time_t from = time(NULL);       // two seconds on by its own clock: heard in two or three
+        struct pollfd p = { MOY_EVQ_FD, POLLIN, 0 };
+        line("set", moy_at((int32_t)from + 2) > 0);
+        line("rang", poll(&p, 1, 10000) > 0 && time(NULL) - from >= 2 && time(NULL) - from <= 3);
     } else if (strcmp(mode, "files") == 0) {
         return files(arg);
     } else if (strcmp(mode, "deny") == 0) {
