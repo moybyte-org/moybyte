@@ -170,7 +170,7 @@ class Kinds:
         in it, which no save keeps, the levels' actors', then those the
         program says and the one to draw."""
         prog = self.j.program()
-        objs = [o for o in prog.get("objects") or () if "tile" in o or B.object_has_content(o)]
+        objs = [o for o in prog.get("objects") or () if B.object_kept(o)]
         out = R.tags_of({"objects": objs}, self.actors())
         for t, kind in self.said().items():
             if kind == THINGS and self._tag_of(t) not in out:
@@ -403,7 +403,7 @@ class Kinds:
                 self._keep(tag, tile)
         for o in self.j.program().get("objects") or ():
             tag = o.get("tag")
-            if isinstance(tag, str) and "tile" not in o and not B.object_has_content(o) \
+            if isinstance(tag, str) and not B.object_kept(o) \
                     and tag not in self.tags() and self.tile_of(tag) is not None:
                 self._keep(tag, self.tile_of(tag))
         if self.j.program().get("kinds") and self.j._be().dirty:

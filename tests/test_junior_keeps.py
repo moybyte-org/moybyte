@@ -561,6 +561,30 @@ def test_a_look_at_the_full_editor_is_no_step(child, body):
     assert c.at == 0
 
 
+@BODIES
+@pytest.mark.parametrize("when", ["start", "press:b"])
+def test_a_rule_with_no_action_yet_is_there_tomorrow(child, body, when):
+    c = child(body)
+    tag = _nowhere(c, "drawn")
+    c.j.edit(R.add_rule, tag, when)
+    _rest(c)
+    was = _main(c)
+    _home(c)
+    c.fresh()
+    assert _rules(c, tag) == [when]
+    _rest(c)
+    assert _main(c) == was
+
+
+def test_a_rule_with_no_action_compiles_to_nothing():
+    """A thing's "level starts" alone is kept and is none of the code."""
+    prog = B.level_program(320, 240)
+    was = B.compile_blocks(prog)
+    R.add_rule(prog, "t40", "start")
+    assert B.prune_empty_objects(prog)["objects"][-1]["tag"] == "t40"
+    assert B.compile_blocks(prog) == was
+
+
 # -- a full card, a hand at the files -------------------------------------------------------
 
 class _Full:

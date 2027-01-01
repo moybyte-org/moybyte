@@ -1724,8 +1724,8 @@ def _proc_info(procs):
 
 def collect_objects(program):
     """The validated per-object script list from program["objects"] (#85/#93). Each
-    entry is {"tag": str, "scripts": [hat,...]}. Skips entries with a blank tag or no
-    scripts and de-dups tags (first wins), so a tag compiles to exactly one actor
+    entry is {"tag": str, "scripts": [hat,...]}. Skips entries with a blank tag, no
+    scripts or no block in them (but one that names its picture) and de-dups tags (first wins), so a tag compiles to exactly one actor
     loop per lifecycle. Never raises -- a malformed entry is dropped (the runtime-
     facing "a stray block never breaks the cart" discipline)."""
     raw = program.get("objects", []) or []
@@ -1738,7 +1738,7 @@ def collect_objects(program):
         if not tag or tag in seen:
             continue
         scripts = o.get("scripts", []) or []
-        if not isinstance(scripts, list):
+        if not isinstance(scripts, list) or "tile" not in o and not object_has_content(o):
             continue
         seen[tag] = True
         out.append({"tag": tag, "scripts": scripts})
@@ -1754,16 +1754,27 @@ def object_has_content(obj):
     return False
 
 
+def object_kept(obj):
+    """Whether a save keeps an object entry: one with a block, with the picture of
+    a kind of Junior's that stands on no level (`tile`), or with a rule of Junior's
+    that has no action yet (a hat's `row`). The last two compile to nothing."""
+    if "tile" in obj or object_has_content(obj):
+        return True
+    for h in obj.get("scripts") or ():
+        if (h.get("p") or {}).get("row"):
+            return True
+    return False
+
+
 def prune_empty_objects(program):
     """`program`, or a shallow copy of it with all-empty object entries dropped (a
-    scene object the kid selected but never gave a block). Keeps blocks.json clean;
-    an entry that names its picture (`tile`, a kind of Junior's that stands on no
-    level) stays, and compiles to nothing. Leaves the input
+    scene object the kid selected but never gave a block, `object_kept`). Keeps
+    blocks.json clean. Leaves the input
     untouched (the live editor keeps the entry so the kid can still add to it)."""
     objs = program.get("objects")
     if not objs:
         return program
-    kept = [o for o in objs if object_has_content(o) or "tile" in o]
+    kept = [o for o in objs if object_kept(o)]
     if len(kept) == len(objs):
         return program
     out = dict(program)
