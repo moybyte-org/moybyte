@@ -619,6 +619,25 @@ def test_redo_brings_no_undone_title_over_a_setting_changed_after_it(tmp_path):
     assert ws.cart["title"] == "Table" and p.config["spd"] == 9
 
 
+def test_undo_past_a_games_first_actor_shows_none(tmp_path):
+    """The scene's file goes with its first actor, and the tab shows what the
+    file says, then and at the next opening."""
+    ws = _open(tmp_path, "py", "scene")
+    _place(80)(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    _idle(ws)
+    _place(160)(ws)
+    _idle(ws)
+    ws = _then(ws, tmp_path, "scene", "restarted")
+    assert len(ws.scene_ui.sceneedit.rows) == 1
+    assert ws.history.undo()
+    assert ws.scene_ui.sceneedit.rows == [] and not ws.run.project.scenes.scene()
+    _idle(ws)
+    assert ws.scene_ui.sceneedit.rows == [] and _holds(ws)["scenes"] == {}
+    assert ws.history.redo() and len(ws.scene_ui.sceneedit.rows) == 1
+
+
 def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
     ws = _open(tmp_path, "blocks", "code")
     for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):

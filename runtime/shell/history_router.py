@@ -759,8 +759,12 @@ class HistoryRouter:
         if "scenes" in art:
             p.scenes = ws.build_scenes()   # a scene undo must reach the live rows (#85)
             for f, text in (texts or {}).items():
-                if f.startswith("scenes/") and text is not None:
-                    p.scenes.put(f[7:f.rindex(".")], text)
+                if f.startswith("scenes/"):
+                    name = f[7:f.rindex(".")]
+                    if text is None:
+                        p.scenes.drop(name)     # back to before its first actor
+                    else:
+                        p.scenes.put(name, text)
             p.scenes.order(ws.cart.get("scene_names") or ())
         if "sounds" in art:
             ws.build_audio()
