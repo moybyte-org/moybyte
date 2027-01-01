@@ -114,7 +114,15 @@ def test_a_divider_follows_the_finger_on_a_page_at_rest(board, tmp_path):
         x, y, w, h = board.pyval("ws.wm.windows['desktop'].content_rect()", strict=True)
         assert board.pyval(held, strict=True) == "nil"
         grip, row = x + 106, y + h // 2         # a desk's units are pixels: 100, and half the gap
-        board.swipe(grip, row, grip + 60, row)
+        board.swipe_async(grip, row, grip + 60, row, frames=240)
+        board.drain(2.0)
+        # where a row of the page clear of the grip has another colour: the divider's line alone
+        at, line = board.pyval(
+            "(lambda c, y: (ws.pointer.x, [i for i in range(%d, %d) if c.pix(i, y) != c.pix(%d, y)]))"
+            "(ws.sys_canvas, %d)" % (x + 4, x + w - 4, x + 50, y + h - 30), strict=True)
+        board.wait_line("swipe done", 20.0)
+        board.drain(0.5)
+        assert at > grip + 10 and line and all(abs(i - at) <= 8 for i in line), (grip, at, line)
         side = board.pyval(held, strict=True)
         assert side != "nil" and abs(int(side) - 160) <= 12, "dragged from 100 to 160, it is at %s" % side
         board.drain(1.0)

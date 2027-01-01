@@ -2237,6 +2237,9 @@ int moy_ui_api_overfull(const moy_ui_ctx_t *c);
 // Whether another context had this one's block when its frame began: states its page was drawn with
 // are gone, so nothing of what it shows stands.
 int moy_ui_api_robbed(const moy_ui_ctx_t *c);
+// Box `b` in the look's colour `token`, as the page's rows draw: on a frame that draws a part of its
+// page, there alone. A ground drawn past that goes over the rows on it, which stand as they were.
+void moy_ui_api_fill(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int token);
 
 // What the pass drew over the app's own rows (a text view's overlay) into
 // out (x, y, w, h; w 0: none): the popover's card, or the whole surface

@@ -6088,6 +6088,13 @@ int moy_ui_api_split(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, 
     return cur;
 }
 
+void moy_ui_api_fill(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int token) {
+    clip_t k;
+    EACH_PIECE(c, k, s, b) {
+        moy_ui_fill_uncovered(s, b, (moy_ui_box_t){0, 0, 0, 0}, moy_ui_token(s->look, token));
+    }
+}
+
 int moy_ui_api_split_at(const moy_ui_ctx_t *c, int x, int y) {
     for (int i = 0; i < c->sp_n; i++) {
         if (mua_inside(c->sp_hit[i], x, y)) {
