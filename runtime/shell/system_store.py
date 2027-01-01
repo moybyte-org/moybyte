@@ -251,24 +251,29 @@ class SystemStore:
     def _landed_yet(self, wait):
         """The saver's answer for the write `_write` handed it (`wait`: once
         it has written it): True when it landed, False when it failed, which
-        leaves the rows dirty for the next write, None while it runs."""
+        leaves the rows dirty for the next write, None while it runs. That
+        mark takes no memory and comes before the line that says it, which
+        may be refused with Python's heap full."""
         ws = self.ws
         try:
             ok = ws.carts_store.system_saved(ws.carts_root, wait)
         except Exception as exc:  # noqa: BLE001 -- a store that cannot say is a write to make again
+            self._unlanded()
             print("Moybyte system save failed:", _err_text(exc))
-            ok = False
+            return False
         if ok is None:
             return None
-        self._sent = False
         if not ok:
+            self._unlanded()
             print("Moybyte system save failed: the saver's write")
-            self._owed = True
-            rows = self.rows
-            for k in rows.keys():
-                rows.set_text(k, rows.text(k), False)    # dirty again: the next write carries them
-                break
-        return ok
+            return False
+        self._sent = False
+        return True
+
+    def _unlanded(self):
+        self._owed = True
+        self.rows.unlanded()
+        self._sent = False
 
     # -- system/settings ---------------------------------------------------------
 
@@ -364,6 +369,7 @@ class SystemStore:
         if not self._now:
             self._due = _ticks_add(_ticks_ms(), self.BEHIND_MS)
             return False
+        self._owed = True                 # until it lands, whatever raises on the way
         ws = self.ws
         store = ws.carts_store
         behind = getattr(store, "save_system_behind", None)
@@ -379,7 +385,6 @@ class SystemStore:
                 self.store.call(lambda: behind(body, ws.carts_root))
                 self._sent = True
         except Exception as exc:  # noqa: BLE001 -- a failed write is the next one's
-            self._owed = True             # first: with the heap full the line itself may raise
             print("Moybyte system save failed:", _err_text(exc))
             return False
         self._owed = False
@@ -407,6 +412,7 @@ class SystemStore:
                 self.store.call(lambda: next(steps, None))
                 self._landed = gen
         except Exception as exc:  # noqa: BLE001 -- flush below writes it whole
+            self._owed = True
             print("Moybyte system save failed:", _err_text(exc))
         try:
             self._flush()

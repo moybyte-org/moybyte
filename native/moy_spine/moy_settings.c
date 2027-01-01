@@ -279,6 +279,12 @@ uint32_t moy_settings_dirty(const moy_settings_t *s) {
     return s->dirty;
 }
 
+void moy_settings_unlanded(moy_settings_t *s) {
+    moy_settings_lock();
+    s->dirty++;
+    moy_settings_unlock();
+}
+
 void moy_settings_clean(moy_settings_t *s) {
     s->dirty = 0u;
 }

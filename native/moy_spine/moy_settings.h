@@ -121,6 +121,9 @@ int moy_settings_flush(moy_settings_t *s);
 
 // The changes since the store was last clean.
 uint32_t moy_settings_dirty(const moy_settings_t *s);
+// A write said to have landed did not: the store dirty again, its rows and
+// their gen as they were. Takes the settings lock and no memory.
+void moy_settings_unlanded(moy_settings_t *s);
 // The changes since the store was made -- each set, delete and load one,
 // clean or not, wrapping: a reader keyed on what the rows hold compares
 // this, not the rows' text.

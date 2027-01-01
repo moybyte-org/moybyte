@@ -1174,6 +1174,14 @@ static mp_obj_t settings_dirty(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_dirty_obj, settings_dirty);
 
+// The saver's write did not land (moy_settings_unlanded). It makes no object:
+// the write most likely fails with the memory full.
+static mp_obj_t settings_unlanded(mp_obj_t self) {
+    moy_settings_unlanded(settings_of(self));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(settings_unlanded_obj, settings_unlanded);
+
 // The changes since the rows were made (moy_settings_gen), a small int.
 static mp_obj_t settings_gen(mp_obj_t self) {
     return MP_OBJ_NEW_SMALL_INT((mp_int_t)(moy_settings_gen(settings_of(self)) & 0x3fffffffu));
@@ -1333,6 +1341,7 @@ static const mp_rom_map_elem_t settings_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_delete), MP_ROM_PTR(&settings_delete_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget_service), MP_ROM_PTR(&settings_forget_service_obj) },
     { MP_ROM_QSTR(MP_QSTR_dirty), MP_ROM_PTR(&settings_dirty_obj) },
+    { MP_ROM_QSTR(MP_QSTR_unlanded), MP_ROM_PTR(&settings_unlanded_obj) },
     { MP_ROM_QSTR(MP_QSTR_gen), MP_ROM_PTR(&settings_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&settings_stamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&settings_flush_obj) },

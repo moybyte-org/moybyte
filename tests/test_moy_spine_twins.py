@@ -348,7 +348,7 @@ def test_a_random_walk_agrees_with_the_python_twin(name):
             agree(both(returns, "back"), (step, "back"))
         else:                                            # the settings rows
             op = rnd.choice(("set", "set", "set_text", "set_text", "get", "text",
-                             "delete", "load", "adopt", "flush", "land", "stamp"))
+                             "delete", "load", "adopt", "flush", "unlanded", "land", "stamp"))
             key = rnd.choice(KEYS)
             persist = rnd.random() < 0.7
             if op == "set":
@@ -362,8 +362,8 @@ def test_a_random_walk_agrees_with_the_python_twin(name):
                 got = both(sets, "get", key, rnd.choice([None, 0, "d"]))
             elif op == "delete":
                 got = both(sets, "delete", key, persist)
-            elif op == "flush":
-                got = both(sets, "flush")
+            elif op in ("flush", "unlanded"):
+                got = both(sets, op)
             elif op == "land":                       # the writes start or stop landing
                 landing[0] = rnd.random() < 0.5
                 got = (("ok", None), ("ok", None))
