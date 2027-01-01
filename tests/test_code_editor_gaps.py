@@ -1238,3 +1238,34 @@ def test_going_home_leaves_the_code_page_its_own_document(tmp_path):
     doc = code_ui.s._v["code"]
     assert doc is not held and doc is code_ui.s._init["code"]
     assert doc.field("match") == 0
+
+
+def test_going_home_lets_the_code_and_its_editor_go(tmp_path):
+    """The Editor, left, holds neither the cart's source nor the editor object that had its lines:
+    a few KB of text kept a 64 KB page of a board's Python heap for the session (#456)."""
+    import gc
+    import weakref
+    ws = _ws(tmp_path)
+    drv = _enter_code(ws)
+    drv.frame(DT)
+    app, ed = ws.editor_app, ws.editor
+    src = ed.text()
+    assert app._code_is_src(ed, src) and len(src) > 40
+    gone = weakref.ref(ed)
+    ed = None
+    ws.home.go_home()
+    drv.frame(DT)
+    gc.collect()
+
+    def within(v, deep=0):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, (tuple, list, set)) and deep < 4:
+            for i in v:
+                yield from within(i, deep + 1)
+        elif isinstance(v, dict) and deep < 4:
+            for i in v.values():
+                yield from within(i, deep + 1)
+
+    assert not [k for k, v in vars(app).items() if any(t == src for t in within(v))]
+    assert gone() is None

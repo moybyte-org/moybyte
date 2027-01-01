@@ -1554,7 +1554,7 @@ class EditorApp:
         it lets go of the project, and of Junior with it."""
         self.leave_project()
         self.project = None
-        self._tab_was = None
+        self._tab_was = self._code_seen = None
 
     def forget_head(self):
         """Its head row's page is let go (`Workstation.forget_editor_pages`):

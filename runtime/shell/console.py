@@ -1541,6 +1541,8 @@ class Workstation:
         The Editor lets go of the workspace (`EditorApp.release`)."""
         if self._editor_app is not None:
             self._editor_app.release()
+        if self._history is not None:
+            self._history.drop_code_history()       # of an editor no visit opens again
         self.forget_editor_pages()
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui"):
