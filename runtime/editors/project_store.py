@@ -1052,7 +1052,11 @@ class ProjectStore:
     def look(self, files=None):
         """The cart's files are as the Editor has them: read by it just now,
         or `files` written. What `moved` holds them against."""
-        if not (self.cart or {}).get("path") or files is not None and self._seen is None:
+        if not (self.cart or {}).get("path"):
+            return
+        if files is not None and "manifest.json" in files:
+            self.ws.carts.rewritten(self.cart)
+        if files is not None and self._seen is None:
             return
         try:
             now = self.ws.with_sd(lambda: self._stats(files))

@@ -29,7 +29,7 @@ def _opened(tmp_path, desk, tab, base="py"):
 
 def _tab(ws, tab):
     if ws.editor_desk is not None:
-        ws.editor_desk.switch({"code": "code", "paint": "art"}[tab])
+        ws.editor_desk.switch({"code": "code", "paint": "art", "cards": "settings"}[tab])
         _frames(ws)
     else:
         _show(ws, tab)
@@ -187,6 +187,37 @@ def test_a_read_only_project_shows_the_pushed_files(tmp_path):
     d = Path(_cart(ws)["path"])
     _push(ws, d, main_py=PUSHED)
     assert ws.editor.text() == PUSHED and not ws.confirm.open
+
+
+@both
+@pytest.mark.parametrize("way", ["saved", "undone"])
+def test_a_name_and_a_scene_made_after_the_shelf_was_read_again(tmp_path, desk, way):
+    """The shelf shows the name, and the game opened from it has the scene:
+    its entry is a new one by then, and not the one the Editor holds."""
+    ws, d = _opened(tmp_path, desk, "paint")
+    ws.carts.synced()
+    held = ws.editor_app.project.cart
+    assert _cart(ws) is not held
+    p = ws.run.project
+    scene = '[{"tag": "foe", "tile": 1, "x": 8, "y": 16}]'
+    p.commit_manifest(title="Table of mine")
+    p.commit_scene("main", scene)
+    _quiet(ws)
+    assert _cart(ws)["title"] == "Table of mine"
+    if way == "undone":
+        _tab(ws, "cards")
+        while ws.history.undo():
+            pass
+        _quiet(ws)
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == "Star Catcher"))
+    _frames(ws)
+    name = "Table" if way == "undone" else "Table of mine"
+    assert _cart(ws)["title"] == name
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    p = ws.run.project
+    assert p.cart is not held and p.cart["title"] == name
+    assert p.scenes.names == ["main"] and "foe" in p.scenes.raw("main")
 
 
 @both

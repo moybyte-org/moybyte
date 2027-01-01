@@ -352,6 +352,18 @@ class CartManager:
         except OSError:
             return False
 
+    def rewritten(self, cart):
+        """The manifest of open `cart` was saved. Its entry on the shelf is
+        another dict where the store was read since it was opened: that one is
+        read again, as an opening reads only what an entry lacks."""
+        for c in self.all:
+            if c is not cart and c.get("path") == cart["path"]:
+                new = self.store.call(lambda: moy_carts.entry(cart["path"]))
+                if new:
+                    new.pop("icon_rows", None)
+                    c.update(new)
+                    self.titled += 1
+
     def writable(self, cart):
         """Whether open cart `cart` may be written: its folder is the one it
         was opened from. A handle a failed read released is asked for again
