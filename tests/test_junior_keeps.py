@@ -9,8 +9,9 @@ import pytest
 
 from runtime import blocks as B
 from runtime import junior_kinds as K
+from runtime import moy_journal, project_store, ticks
 from runtime import junior_rules as R
-from junior_child import Child
+from junior_child import Child, Wrong
 
 BODIES = pytest.mark.parametrize("body", ["desk", "hand"])
 
@@ -410,6 +411,96 @@ def test_the_program_says_only_the_kinds_nothing_else_shows(child):
     for bad in (None, 7, [3], [[t]], [["33", "things"]], [[t, "other"]], [[True, "things"]]):
         c.j.program()["kinds"] = bad
         assert c.j.kinds().said() == {}
+
+
+# -- a full card, a hand at the files -------------------------------------------------------
+
+class _Full:
+    """The card full: the store refuses each save, at once as where it has no
+    room to take one (`now`), or its saver a frame later, as a board's."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def __enter__(self):
+        import moy_catalogue
+        self.cat, self.native = moy_catalogue, moy_journal._native
+        self.was = (self.native.save_step, self.native.save_steps, moy_catalogue.save_wait)
+        out = self.out = []
+
+        def step(cart, group, rows, *a):
+            if self.now:
+                raise OSError(28, "No room")
+            out.append(group)
+
+        def said():
+            got = self.was[1]() + [(g, 0, 0, 28) for g in out]
+            del out[:]
+            return got
+        self.native.save_step, self.native.save_steps = step, said
+        return self
+
+    def __exit__(self, *a):
+        self.native.save_step, _said, self.cat.save_wait = self.was
+        for o in list(project_store._OUT):
+            o.p.saver_look()                    # the last answers
+        self.native.save_steps = _said
+
+
+def _quiet(c):
+    """Junior left alone a while, as each retry waits for."""
+    _rest(c)
+    for _ in range(4):
+        if c.ws.history.edit_ms is not None:
+            c.ws.history.edit_ms = ticks._ticks_ms() - 10 ** 6
+        c.frames(1)
+    _rest(c)
+
+
+@BODIES
+def test_a_level_first_saved_on_a_full_card_can_be_undone_to_empty(child, body):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    _quiet(c)
+    with _Full(now=False):
+        _put(c, "hero", (5, 5))
+        _quiet(c)
+        assert c.ws.cart_error
+    _quiet(c)
+    _put(c, "hero", (7, 7))
+    _quiet(c)
+    assert ("hero", 7) in _level(c)
+    while c.j.can_undo():
+        c.take(("undo", False))
+    _quiet(c)
+    assert _level(c) == [] and _hero_pixels(c) == 0
+
+
+@BODIES
+def test_undo_on_a_card_that_refuses_at_once_breaks_nothing(child, body):
+    """Undo, an edit, another page, Play and home with no room at all: nothing
+    breaks, and with room again the edits made are saved."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    _put(c, "hero", (3, 12))
+    _quiet(c)
+    with _Full(now=True):
+        c.take(("undo", False))
+        _quiet(c)
+        _put(c, "hero", (7, 7))
+        c.take(("tab", "paint"))
+        c.do_draw(0, 4, 3)
+        _quiet(c)
+        n = _hero_pixels(c)
+        c.take(("play",))
+        c.frames(3)
+        c.ws.editor_app.junior_full_back()
+        c.frames(3)
+    _quiet(c)
+    assert not c.ws.run.project.unsaved
+    _home(c)
+    c.fresh()
+    assert _level(c) == [("hero", 7)] and _hero_pixels(c) == n
 
 
 # -- another game -------------------------------------------------------------------------

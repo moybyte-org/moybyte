@@ -1652,6 +1652,8 @@ class EditorApp:
             self.project.save_again()
         j = self._junior()
         if j is not None and not self.project.read_only:
+            if not self.ws.history.settle(wait=False):
+                return              # the store refused the undone step: no save goes before it
             with j.step():
                 j.commit()              # its other pages' files
                 self.save_tab("blocks")     # ...and its rules, whatever tab is open under it

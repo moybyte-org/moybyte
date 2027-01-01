@@ -305,6 +305,7 @@ class _Step:
         files = [f[0] for q in parts for f in q.files]
         if rc:
             self.p.unsaved.update((f, rc) for f in files)
+            self._known().difference_update(files)      # what they held goes before the next try
         else:
             self.p.now_saved(files)
         for q in parts:
