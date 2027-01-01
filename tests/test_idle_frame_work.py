@@ -13,7 +13,7 @@ import sys
 import pytest
 
 import wallclock
-from runtime import bar_layer, console_input, input_policy, layers, moybyte, screens
+from runtime import bar_layer, console_input, input_policy, layers, moybyte, project_store, screens
 from test_wallclock import _at, _kernel
 from ws_helpers import build_desktop_ws, build_ws, make_drv, no_unlock_banner, open_calc, quiesce
 
@@ -189,6 +189,8 @@ def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, mo
     monkeypatch.setattr(wallclock, "_now", lambda: noon)
     # (a wake an earlier test's console left, the Code tab's warm-up, is four calls a frame)
     monkeypatch.setattr(moybyte.WAKES, "list", [])
+    # (a save an earlier test's console left on its way is one)
+    monkeypatch.setattr(project_store, "_OUT", [])
     ws = make(tmp_path)
     no_unlock_banner(ws)
     quiesce(ws)
