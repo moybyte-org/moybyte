@@ -78,6 +78,7 @@ import cart_listing as _cl
 import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
+from cart_api import release_api
 from layers import _strip_tap
 import moy_play as _P
 try:
@@ -291,7 +292,7 @@ class Procs:
         self.list = []
         self._screens = []          # what screen_list answers, written in place
         self.by_key = {}
-        self.spare = None           # an emptied Run, kept for the next one
+        self.spare = None           # the stock canvas's Run, emptied, for the next one (`_retire`)
         self.n = THROTTLE_MIN       # the throttled games' draw divisor
         self._seq = 1
         self._ema = 0               # the loop period, smoothed (ms)
@@ -615,7 +616,8 @@ class Procs:
 
     def _fresh(self):
         """An empty Run for the next front run: the spare, else one made,
-        with a game canvas of its own; None where none can be made."""
+        with a game canvas of its own; None where none can be made. One Run
+        alone is on the stock canvas: the front, a Proc's or the spare."""
         w = self.spare
         if w is not None:
             self.spare = None
@@ -650,19 +652,39 @@ class Procs:
         return w
 
     def _retire(self, w):
-        """An emptied Run: kept as the spare, or its session closed and
-        the canvas made for it given back."""
+        """An emptied Run, its session closed: one on the stock canvas is
+        kept as the spare, a canvas made for one is given back."""
         w.close_audio()
-        if self.spare is None:
+        if w.canvas_tag is not None:
+            self._give_canvas(w)
+        elif self.spare is None:
             self.spare = w
-            return
-        tag = w.canvas_tag
+
+    def _give_canvas(self, w):
+        """The canvas made for emptied Run `w` goes back to the kernel."""
+        tag, w.canvas_tag = w.canvas_tag, None
         rl = getattr(w.canvas, "reclaim_layers", None)
-        if tag is not None and rl is not None:
+        if rl is not None:
             try:
                 rl(tag)
             except Exception:  # noqa: BLE001
                 pass
+
+    def rest(self):
+        """A run ended (`Player.release_world`, `close`): a front Run that
+        plays nothing takes the spare's stock canvas and gives back the one
+        made for it. Its project, which the Editor may stand on, stays. With
+        no run left the wallpaper's goes back too."""
+        w = self.ws.run
+        if self.serving is not None or not w.player.empty():
+            return
+        if self.spare is not None and w.canvas_tag is not None:
+            self._give_canvas(w)
+            w.canvas, self.spare = self.spare.canvas, None
+            release_api(w)              # its verbs hold the canvas that went
+        unhome = getattr(self.ws.wallpaper, "unhome", None)
+        if unhome is not None and not self.list and w.canvas_tag is None:
+            unhome()
 
     def _mute(self, pl):
         pl.set_deaf(False)
@@ -915,7 +937,7 @@ class Procs:
     def promote(self, p):
         """Focus reached Proc `p`'s window: its run becomes the front one.
         A front game in a window takes its place as a Proc; an emptied front
-        Run becomes the spare."""
+        Run is retired."""
         ws = self.ws
         wm = ws.wm
         ed = ws.built("editor_app")
@@ -985,6 +1007,7 @@ class Procs:
         pl.detached = False
         pl.min_held = False
         self._retire(p.run)
+        self.rest()
         self._pace_front()
         self.gen += 1
         if window and not self.handheld():
