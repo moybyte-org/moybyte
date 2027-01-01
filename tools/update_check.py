@@ -46,6 +46,7 @@ logs and a record a board, `BOARD.update.json`, go where a pass's do
 record and the line name settings by their key, never by their value."""
 
 import argparse
+import ast
 import contextlib
 import hashlib
 import json
@@ -146,6 +147,14 @@ def store_format(label):
                        capture_output=True, text=True)
     m = re.search(r"^STORE_FORMAT = (\d+)", p.stdout, re.M)
     return int(m.group(1)) if m else None
+
+
+def retired():
+    """The built-ins' folders this tree's firmware takes off a store
+    (moy_seed.RETIRED_FOLDERS), whose going is the update's work."""
+    with open(os.path.join(ROOT, "runtime", "carts", "moy_seed.py"), encoding="utf-8") as f:
+        m = re.search(r"^RETIRED_FOLDERS = (\(.*?\))", f.read(), re.M | re.S)
+    return set(ast.literal_eval(m.group(1)))
 
 
 # -- the board's port ----------------------------------------------------------
@@ -447,7 +456,7 @@ def judge(found, stable, beta, now, boots):
     bad = []
     if (now["label"], now["version"]) != (beta["label"], beta["version"]):
         bad.append("it runs %s, not %s" % (now["label"], beta["label"]))
-    lost = sorted((set(found["carts"]) | set(stable["carts"])) - set(now["carts"]))
+    lost = sorted((set(found["carts"]) | set(stable["carts"])) - set(now["carts"]) - retired())
     if lost:
         bad.append("%d cart%s gone: %s" % (len(lost), "" if len(lost) == 1 else "s", ", ".join(lost)))
     keys = moved(found, now)
