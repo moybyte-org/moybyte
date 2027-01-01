@@ -4780,6 +4780,30 @@ def test_the_system_menu_leaves_no_shade_beside_a_run_in_a_window(tmp_path, titl
         assert not ws.wm._pop_live() and not ws.wm.popover_owed()    # its marks paid too
 
 
+@pytest.mark.parametrize("tile", ["menu", "clock"])
+@pytest.mark.parametrize("windows", [False, True])
+def test_a_popover_with_no_room_to_ride_leaves_nothing_owed(tmp_path, windows, tile):
+    """It comes and goes with whole frames, which draw the focus mark and the bar's icon: no ride
+    is left to pay a debt of them, so none is made. The desk rests after, every buffer as a whole
+    repaint leaves it."""
+    import moy_mem as mm
+    ws, drv, ring = _scrim_desk(tmp_path, windows=windows)
+    try:
+        for step in range(4):
+            mm.chaos(mm.CHAOS_REFUSE)
+            ws.widget_tap(tile)
+            ring.settle(drv, 12)
+            assert ws.sysmenu.open == (step % 2 == 0) and not ws.wm.popover_owed(), step
+            assert ring.settle(drv, 4) == []
+            held = list(ring.bufs[ring.k:] + ring.bufs[:ring.k])
+            mm.chaos(mm.CHAOS_OFF)
+            if not ws.sysmenu.open:
+                for a, b in zip(held, ring.full(drv)):
+                    assert a == b, (step, _bbox(_differ(a, b), ws.sys_canvas.w))
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+
+
 def _bbox(px, w):
     """The (x0, y0, x1, y1) the 16-bit offsets `px` span, for a message."""
     xs = [i // 2 % w for i in px]

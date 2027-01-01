@@ -980,6 +980,41 @@ def test_a_console_with_room_for_one_picture_slides_every_page(small):
         assert len(sl.kept) <= 1
 
 
+@pytest.mark.parametrize("by", ["touch", "keys"])
+def test_the_pages_slide_after_a_full_screen_game_was_left_by_the_pause_menu(tmp_path, by):
+    """Its card is owed to every buffer as its row is pressed, and the game ends before they are
+    paid: nothing stays owed, so the console rests and a finger takes the page along."""
+    from test_wm_windowed import _Ring
+    for ws, drv in _rooms(tmp_path, "lua"):
+        ring, wm = _Ring(ws, 3), ws.wm
+        ring.settle(drv, 20)
+        rooms = ws.run.player
+        ws.home.launch_named("Star Catcher")
+        ring.settle(drv, 40)
+        assert ws.run.player is not rooms and wm.windows["desktop"].full()
+        ws.pause.show()
+        ring.settle(drv, 20)
+        assert ws.pause.open and wm._pause_rides() and not wm.popover_owed()
+        if by == "keys":
+            for k in ("down",) * 4 + ("a",):
+                drv.press(k)
+                ring.settle(drv, 2)
+        else:
+            x, y, bw, bh = ws.pause._host.box("Quit")
+            drv.touch(x + bw // 2, y + bh // 2)
+            ring.frame(drv)
+            drv.touch_up()
+            ring.frame(drv)
+        assert not ws.pause.open
+        ws.pointer.touched = False
+        ws.toast_until = 0
+        ring.settle(drv, 90)
+        assert ws.run.player is rooms and wm.top_kind() == "desktop" and not wm.popover_owed()
+        ring.settle(drv, 10)
+        assert ring.stacks == [], ring.stacks       # nobody touches it: no frame is drawn
+        assert _goes(ws, drv, w0(ws) * 3 // 4, -w0(ws) // 2) > w0(ws) // 4
+
+
 def test_a_slide_paints_its_rect_once_a_frame(app):
     """Either way, and on a page that landed a moment ago: the window under it copies nothing."""
     ws, drv = app
