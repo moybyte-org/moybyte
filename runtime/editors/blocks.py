@@ -11,6 +11,7 @@
 #   parse_number_literal   a kid's typed number made a stored literal
 #   compile_blocks         a block program -> cart source
 #   source_roundtrips      does the source still match the program (graduation)
+#   Digest                 the code's digest, a piece at a time (made_digest)
 #   loads                  blocks.json text -> program
 #   dumps                  program -> blocks.json text
 # Moybyte block-programming model + blocks -> Python compiler (issue #29, Part 1).
