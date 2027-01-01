@@ -870,15 +870,22 @@ static void jr_path(char *p, const char *f) {
 }
 
 static int jr_save(const char *v, size_t n, int64_t ts) {
-    if (scase == 27 || scase == 35) {   // the store's saver's: one call for all
+    if (scase == 27 || scase == 35) {   // the store's saver's: one call for all, or file by file
         moy_jfile_t f[3];
         moy_jstep_t s = { .ts = ts, .at = -1, .set = JR_FILES, .nset = 3 };
         uint32_t opened;
         for (size_t i = 0; i < 3u; i++) {
             f[i] = (moy_jfile_t){ .file = JR_FILES[i], .data = v, .n = n, .step = 1 };
         }
-        return moy_journal_save(JCART, f, 3, MOY_JSAVE_BASE | MOY_JSAVE_MARK | MOY_JSAVE_DONE,
-                                &s, &opened);
+        if (scase == 27) {
+            return moy_journal_save(JCART, f, 3, MOY_JSAVE_BASE | MOY_JSAVE_MARK | MOY_JSAVE_DONE,
+                                    &s, &opened);
+        }
+        int rc = 0;
+        for (size_t i = 0; i < 3u && rc == 0; i++) {
+            rc = moy_journal_save(JCART, &f[i], 1, MOY_JSAVE_BASE | MOY_JSAVE_MARK, &s, &opened);
+        }
+        return rc != 0 ? rc : moy_journal_save(JCART, NULL, 0, MOY_JSAVE_DONE, &s, &opened);
     }
     const char *const *fs = JREC ? JR_SOUND : JR_FILES;
     size_t nf = JREC ? 2u : 3u;
@@ -1313,7 +1320,7 @@ static void before(int with_v1) {
 //   23 undo over it   24 a save with a recording   25 undo over that   26 a thinning
 //   28 a compiled cart's save over its last  29 a folder moved into another
 //   30 two saves of one file, journaled   31 the two after an undo   32 an undo   33 a redo
-//   34 the save of three files after an undo   35 that by the store's saver
+//   34 the save of three files after an undo   35 that by the store's saver, file by file
 static void sequence(void) {
     if (scase != 1) {
         moy_fs_root(ROOT);

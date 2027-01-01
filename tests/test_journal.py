@@ -875,3 +875,19 @@ def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
     assert j.journal_recover(path)
     j.journal_done(path)
     assert _reads(path, "a.txt", "b.txt") == ["1", "1"]
+
+
+def test_a_step_closed_after_its_saves_leaves_no_mark(tmp_path):
+    """The saver is handed a step's files as they come and its end alone: a mark
+    left there took every save made since back at the next opening."""
+    from runtime import moy_journal
+    mc, path = _cart(tmp_path)
+    moy_journal.save_step(path, 1 << 21, (("main.py", "v1\n", True),), base=True)
+    moy_journal.save_step(path, (1 << 21) + 1, (("main.py", "v2\n", True),), mark=True)
+    assert (Path(path) / "journal" / "open.json").exists()
+    moy_journal.save_step(path, (1 << 21) + 1, (), done=True)
+    assert not (Path(path) / "journal" / "open.json").exists()
+    moy_journal.save_step(path, (1 << 21) + 2, (("main.py", "v3\n", True),))
+    moy_journal.save_steps()
+    moy_journal.journal_recover(path)
+    assert _live(path) == "v3\n"
