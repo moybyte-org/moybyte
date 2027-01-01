@@ -20,6 +20,7 @@ import json
 import os
 import subprocess
 
+from tools.board_config import runtime_file
 from unix_mp import require_unix_mp
 
 KIB = 1024
@@ -377,7 +378,7 @@ def test_a_long_text_grows_the_heap_with_no_second_collection(tmp_path):
     exe = require_unix_mp(board_model=True, why="tests/test_gc_solo.py runs the boards' split heap")
     script = tmp_path / "text.py"
     script.write_text(LONG_TEXT, encoding="utf-8")
-    args = {"grow": GROW_ROOM, "path": [os.path.join(ROOT, "runtime", d) for d in ("editors", "run")]}
+    args = {"grow": GROW_ROOM, "path": [str(runtime_file(n).parent) for n in ("blocks.py", "cart_verbs.py")]}
     done = subprocess.run([exe, "-X", "heapsize=%d" % (1024 * KIB), str(script), json.dumps(args)],
                           capture_output=True, text=True, timeout=120, env={"MOY_GC_ROOM": str(GROW_ROOM)})
     assert done.returncode == 0, done.stderr[-2000:]

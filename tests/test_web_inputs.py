@@ -253,7 +253,7 @@ def test_a_frame_says_where_an_edit_waits_for_its_autosave(web_boot, tmp_path, m
     monkeypatch.setitem(web_boot._S, "ws", ws)
     monkeypatch.setitem(web_boot._S, "driver", drv)
     monkeypatch.setattr(web_boot, "_UNSAVED", [0])
-    monkeypatch.setattr(ws.history, "idle_tick", lambda: None)     # the autosave waits
+    monkeypatch.setattr(ws.history, "idle_tick", lambda app=None: None)     # the autosave waits
 
     def unsaved():
         s = web_boot.step_frame_json(1 / 30)
