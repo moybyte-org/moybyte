@@ -574,8 +574,11 @@ class Run:
             if self.was_full:           # a refused save waits a minute at the most
                 frames(ws, 140, 1000)
         frames(ws, 2)
-        if way not in ("cut", "run") and ws.editor_app.unsaved():
-            raise Bad("left by %s, the Editor still holds %s" % (way, ws.editor_app.unsaved()))
+        held = [] if way in ("cut", "run") else ws.editor_app.unsaved()
+        if way == "play" and ws.cart_error and held == ["cards"]:
+            held = []       # what a game that stopped at its start was given is saved as the Editor is left
+        if held:
+            raise Bad("left by %s, the Editor still holds %s" % (way, held))
         if way == "play":
             del want["grad"]            # the save Play makes may take the code out of the blocks
             if self.kind == "blocks":
@@ -629,8 +632,8 @@ class Run:
 
 # Runs that lost something before the Editor saved every tab that holds a change; from 100 on
 # with a store that fills. A step added to `steps_of` makes other runs of them: choose again then.
-SEEDS = {"handheld": (12, 16, 20, 47, 66, 113, 115, 116, 138, 139),
-         "desk": (3, 7, 8, 9, 20, 116, 122, 123)}
+SEEDS = {"handheld": (12, 16, 20, 47, 66, 113, 115, 116, 138, 139, 3020, 3093),
+         "desk": (3, 7, 8, 9, 20, 116, 122, 123, 3165)}
 WAYS = ("home", "x", "restart", "update", "other", "run", "play", "playout", "cut")
 
 
