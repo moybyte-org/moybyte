@@ -540,6 +540,11 @@ class Run:
                         raise Bad("a restart with no room asks nothing: %s" % exc)
             self.room.full = False          # room again, and nothing more is done to the game
             want = self.seen()
+            held = in_ram(ws)
+            for f in ws.editor_app.project._refused:    # saved now, and no page that shows it is left to ask
+                k = {"sounds.json": "music", "map.moymap": "map", "sprites.moygfx": "paint"}.get(f)
+                if k not in held:
+                    want.pop(k, None)
         if way == "home":
             if self.desk:
                 ws.home.open_library()
@@ -581,6 +586,10 @@ class Run:
         held = [] if way in ("cut", "run") else ws.editor_app.unsaved()
         if way == "play" and ws.cart_error and held == ["cards"]:
             held = []       # what a game that stopped at its start was given is saved as the Editor is left
+        if held == ["blocks"] and self.was_full and on_card(self.path)["grad"]:
+            held = []       # code that waited for room took the game out of the blocks edited meanwhile
+            want.pop("blocks", None)
+            want.pop("code:main.py", None)
         if held:
             raise Bad("left by %s, the Editor still holds %s" % (way, held))
         if way == "play":
