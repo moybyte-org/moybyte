@@ -156,7 +156,7 @@ class SceneEditor(OpHistoryMixin):
 
     UNDO_MAX = 32     # bounded like MapEditor (#91); a step is one tiny typed op
     GRID = 8          # the snap grid: the sheet's tile size
-    TAG_MAX = 16      # tag length ceiling (fits the props field at 320px)
+    TAG_MAX = 16      # the longest tag to type (fits the props field at 320px)
 
     def __init__(self, text=""):
         self.rows = parse_rows(text)
@@ -271,7 +271,7 @@ class SceneEditor(OpHistoryMixin):
         if tag is None:
             tag = self.stamp_tag
         x, y = self.snap_xy(x, y)
-        row = {"tag": str(tag)[:self.TAG_MAX], "tile": self.n, "x": x, "y": y}
+        row = {"tag": str(tag), "tile": self.n, "x": x, "y": y}
         i = len(self.rows)
         self.rows.append(row)
         self.sel = i

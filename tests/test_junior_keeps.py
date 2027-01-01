@@ -517,6 +517,31 @@ def test_undo_is_dark_where_only_the_name_changed(child, body):
     assert c.ws.cart["title"] == "Cat Game"
 
 
+def _by_hand(c, name, change):
+    """File `name` changed on the card while the game is closed: what it was."""
+    _home(c)
+    p = Path(c.path) / name
+    was = p.read_text()
+    p.write_text(json.dumps(change(json.loads(was))))
+    c.fresh()
+    return was
+
+
+@BODIES
+def test_a_thing_with_a_long_name_stays_that_thing_when_stamped(child, body):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    long = "the_very_long_snake"
+    t = c.j.kinds().tile_of("hero")
+
+    def named(prog):
+        prog.setdefault("objects", []).append({"tag": long, "tile": t, "scripts": []})
+        return prog
+    _by_hand(c, "blocks.json", named)
+    _put(c, long, (4, 4))
+    assert _level(c) == [(long, 4)]
+
+
 # -- another game -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("way", ["straight", "window"])
