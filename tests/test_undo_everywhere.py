@@ -576,6 +576,49 @@ def test_past_its_budget_undo_goes_on_in_the_journal(tmp_path, tab, edit, seed):
     assert _doc(ws, tab) == states[-1]
 
 
+@pytest.mark.parametrize("tab,edit", EDITS)
+@pytest.mark.parametrize("yesterday", (True, False), ids=("a step before", "none before"))
+def test_a_change_made_after_an_undo_outlives_undo_and_redo(tmp_path, tab, edit, yesterday):
+    """Three changes saved and undone, one new one made; Undo as often as a
+    person presses it and Redo as often: the new change is back, and the ones
+    it was made in place of are not."""
+    ws = _open(tmp_path, "blocks", tab)
+    if yesterday:
+        edit(9)(ws)
+        ws = _then(ws, tmp_path, tab, "restarted")
+    for i in range(3):
+        edit(i)(ws)
+        _frames(ws)
+        ws.history._seal_active_local()
+    _idle(ws)
+    for _ in range(3):
+        assert ws.history.undo()
+    edit(4)(ws)
+    ws.history._seal_active_local()
+    mine = _doc(ws, tab)
+    assert ws.history.can_both() == (True, False)
+    while ws.history.undo():
+        pass
+    _frames(ws)
+    while ws.history.redo():
+        _frames(ws)
+    assert _doc(ws, tab) == mine
+    _idle(ws)
+    assert _doc(ws, tab) == mine and ws.history.can_both() == (True, False)
+
+
+def test_redo_brings_no_undone_title_over_a_setting_changed_after_it(tmp_path):
+    ws = _open(tmp_path, "blocks", "cards")
+    p = ws.run.project
+    assert p.commit_manifest(title="Table 2")
+    assert ws.history.undo() and ws.cart["title"] == "Table"
+    p.record_config("spd", p.config.get("spd"), 9)
+    p.config["spd"] = 9
+    assert ws.history.can_both() == (True, False)
+    assert not ws.history.redo()
+    assert ws.cart["title"] == "Table" and p.config["spd"] == 9
+
+
 def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
     ws = _open(tmp_path, "blocks", "code")
     for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):

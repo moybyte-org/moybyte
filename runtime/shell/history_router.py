@@ -547,6 +547,8 @@ class HistoryRouter:
         app = ws.built("editor_app")
         if app is None or app.project is not ws.run.project:
             app = None
+        if redo and hist is not None and hist.branched():
+            return False
         n = hist.owed() if hist is not None and app is not None else 0
         if n:                       # the newest edits, undone, are Redo's from here on
             for _ in range(n):
