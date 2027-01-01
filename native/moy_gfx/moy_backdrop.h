@@ -89,6 +89,8 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
  * stands at `t` ms of its own time, which only its moves read, and its eases, whose time begins at `t0`:
  * the shapes drawn, or -1: the file is malformed and nothing is drawn. */
 int mg_is_drawing(const uint8_t *f, size_t n);
+/* Why mg_drawing draws nothing of a file, for the app's log: the record it can't read, or how many shapes too many. */
+void mg_drawing_fault(const uint8_t *f, size_t n, char *out, size_t cap);
 /* Whether a drawing that mg_drawing drew holds moves or eases, and where its first ease is, 0 none. */
 int mg_drawing_moves(const uint8_t *f, size_t n);
 size_t mg_drawing_eases(const uint8_t *f, size_t n);

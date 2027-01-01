@@ -86,6 +86,10 @@ class WindowOverlays:
             cur = self._pop_cur = None
         self._pop_marks(n)
         if rect is None:
+            if not self._pop_live():
+                # Nothing rides to pay them: the whole frames of this close
+                # draw the marks and the icons as they now are.
+                self._mark_owed = self._desk_mark_owed = self._icon_owed = 0
             return
         if cur is None:
             j = 0 if slots[0][1] is None or slots[0][2] <= 0 else 1
@@ -250,6 +254,8 @@ class WindowOverlays:
             w[3] = False
         w[4] = up
         w[2] = n if ride else 0
+        if not up:
+            self._pause_owed = 0          # the pause menu's card goes with its scrim
         return ride
 
     def _wash_bbox(self):

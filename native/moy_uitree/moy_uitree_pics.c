@@ -861,7 +861,7 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, uint32_t ms, in
     const int same = holds[0] || holds[1] || follows[0] || follows[1], apart = known && !E->behind;
     int np = same ? mg_drawing_place(raw, n, w, h, E->ms, born, E->placed, MG_DRAWING_SHAPES) : 0;
     if (np < 0 || (!same && mg_drawing(px, w, h, raw, n, swap, E->ms, born, box[0], box[1], box[2], box[3]) < 0)) {
-        snprintf(why, wn, "not a drawing of 1 to %d shapes", MG_DRAWING_SHAPES);
+        mg_drawing_fault(raw, n, why, wn);
         UIT_FREE(file);
         if (px != E->px)
             UIT_FREE(px);

@@ -43,10 +43,12 @@ class WindowPaint:
     """The window buffers, the backdrop cache, the game's composite, the
     windows' draw and the shown ring of `WindowedWM` (its first base)."""
 
-    # play_viewport's wait on the desk: the frame the game's full-screen
-    # window took its rect at, and the rect (-1: none taken).
+    # The glass around the game in its window, as its last paint left it: the
+    # content rect, the game's place in it and whether the touch pad may stand
+    # there (`_around`); and play_viewport's wait on the desk, the frame it
+    # changed at or something else left it (-1: no wait begun).
+    _pv_rect = _pv_vp = _pv_pad = None
     _pv_since = -1
-    _pv_x = _pv_y = _pv_w = _pv_h = 0
 
     # -- window buffer lifetime ------------------------------------------------
     #
@@ -601,8 +603,8 @@ class WindowPaint:
         (FullscreenStackWM's one body, this tier's z-order empty), or on
         the desk a game full screen at the top of the windows, once the
         console has drawn the glass around it into every buffer it scans
-        since anything stood over it (`draw_stack`; the front keeps that
-        glass and draws only the game), the
+        since anything stood over it (`draw_stack`) or it changed
+        (`_around`; the front keeps that glass and draws only the game), the
         touch pad standing in it included once it stands still
         (`TouchPad.still`). None otherwise, and for a cart-declared view,
         which the console composes, but in console mode a trim a `trim`
@@ -618,17 +620,13 @@ class WindowPaint:
             self._pv_since = -1
             return None
         drawn = self.ws.frame_state.frames_drawn
-        if (self._pv_since < 0 or self._pv_x != win.x or self._pv_y != win.y
-                or self._pv_w != win.w or self._pv_h != win.h):
+        if self._pv_since < 0:
             self._pv_since = drawn
-            self._pv_x = win.x
-            self._pv_y = win.y
-            self._pv_w = win.w
-            self._pv_h = win.h
-            return None
-        if drawn - self._pv_since <= self.retained_n():
             return None
         vp = self._player_view(win)
+        if (drawn - self._pv_since <= self.retained_n()
+                or not self._around(win.content_rect(), vp)):
+            return None
         tp = self.ws.tpad
         if tp.on:
             cx, cy, cw, ch = win.content_rect()
@@ -643,6 +641,13 @@ class WindowPaint:
                         int(gw * scale), int(gh * scale)) and not tp.still():
                 return None
         return vp
+
+    def _around(self, rect, vp):
+        """Whether the glass around the game is as its last paint left it: in
+        the content rect `rect`, the game at `vp`, the touch pad wanted there
+        or not."""
+        return (self._pv_rect == rect and self._pv_vp == vp
+                and self._pv_pad == self.ws.tpad.on)
 
     def _bezel_held(self):
         """Whether every buffer holds this play's bezel and what stands in
@@ -1829,8 +1834,10 @@ class WindowPaint:
         # a WM view bracket (#175) instead of compositing its pixels afterwards --
         # so the bezel and the bracket must both precede the draw, or the bezel
         # would wipe the frame the cart just recorded.
-        cx, cy, cw, ch = win.content_rect()
-        ox, oy, scale = self._player_view(win)
+        at = win.content_rect()
+        vp = self._player_view(win)
+        cx, cy, cw, ch = at
+        ox, oy, scale = vp
         _view = getattr(self.root_canvas, "view", None)
         # A command-only game canvas (no `buf`) has NO pixels to composite, so the
         # bracket is not optional -- without it the cart's commands would land
@@ -1838,7 +1845,18 @@ class WindowPaint:
         # first cut of this shipped.) `scale` is the same integer magnification the
         # pixel path would have used, so the game FILLS its window.
         use_view = _view is not None and getattr(gc, "buf", None) is None
-        if full and not ws.run.app_window_canvas:
+        moved = win is self.windows.get("desktop") and not self._around(at, vp)
+        if moved:
+            # The game has another place in its window (a cart's view), or the
+            # pad came or went: every buffer is owed the glass around it, which
+            # the kernel's front keeps only then (`play_viewport`).
+            self._pv_rect = at
+            self._pv_vp = vp
+            self._pv_pad = ws.tpad.on
+            self._pv_since = ws.frame_state.frames_drawn
+            if not full:
+                ws.request_frame()      # this frame was to draw the game alone
+        if (full or moved) and not ws.run.app_window_canvas:
             self.root_canvas.rect(cx, cy, cw, ch, _SHADOW)   # letterbox bezel
             ws.tpad.under_painted()
         tp = ws.tpad
