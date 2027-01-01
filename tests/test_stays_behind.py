@@ -179,6 +179,9 @@ def ws(request, tmp_path, monkeypatch):
     world = sys.modules.get("moy_world")
     if world is not None:
         world._NOW[0] = None        # one for the process: an earlier test's may stand
+    play = sys.modules.get("moy_play")
+    if play is not None:
+        del play._BOUND[:]          # as the C run a test left open holds it, until the next one ends
     _carts(str(tmp_path / "carts"))
     ws = build_ws(tmp_path) if request.param == "hand" else \
         build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
