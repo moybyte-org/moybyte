@@ -1102,6 +1102,48 @@ def _desk(carts):
     return ws, host_app.ConsoleDriver(ws)
 
 
+@pytest.mark.parametrize("way", ("home", "window"))
+def test_an_editor_left_holds_nothing_of_the_game_junior_had(junior, way):
+    """Left by going home, the desk's Editor holds nothing of the game Junior
+    had; left by its window's X, which keeps the workspace, no picture in
+    colour and no store of the list's page. The next visit draws as the first."""
+    import gc
+    import weakref
+    ws, drv = junior
+    j = ws.editor_desk.junior_view()
+    cart = ws.cart
+
+    def leave():
+        game = [weakref.ref(x) for x in (ws.run.project, ws.run.project.sheet, ws.run.project.tilemap)]
+        pictures, page = weakref.ref(j.pics._sheet), j.list.page
+        assert not page.gone()
+        ws.home.go_home() if way == "home" else ws.wm.close_window_kind("menu")
+        _frames(ws, drv)
+        gc.collect()
+        assert pictures() is None and page.gone() and page not in ws.editor_desk.pages()
+        if way == "home":
+            assert [g() for g in game] == [None, None, None]
+
+    def rules():
+        """The list as the glass has it, and how far it is scrolled."""
+        _frames(ws, drv)
+        x, y, w, h = j.list_rect()
+        cv = ws.sys_canvas
+        px = len(cv._buf) // (cv.w * cv.h)
+        return j.strips_view.offset, [bytes(cv._buf[((y + n) * cv.w + x) * px:((y + n) * cv.w + x + w) * px])
+                                      for n in range(h)]
+    shown = []
+    for _ in range(2):
+        for tab in ("map", "paint", "rules"):
+            j.tab = tab
+            _frames(ws, drv)
+        shown.append(rules())
+        leave()
+        ws.open_in_editor(cart)
+        _frames(ws, drv)
+    assert shown[0] == shown[1] and len(set(shown[0][1])) > 8
+
+
 def test_a_grown_cart_keeps_its_way_back_to_junior_after_a_reboot(junior, tmp_path):
     from runtime import moy_carts
     ws, drv = junior

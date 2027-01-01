@@ -402,15 +402,19 @@ class EditorDesk(Layer):
         return [k for k, _l, _i in self.ws.editor_app.workspaces()]
 
     def pages(self):
-        """Every page it has made: the workspaces', their headers' and its own
-        panes'."""
+        """Every page it has made: the workspaces', their headers', its own
+        panes' and Junior's list."""
         hosts = list(self._heads.values()) + list(self._parts.values())
+        if self.junior is not None and self.junior.list is not None:
+            hosts.append(self.junior.list)
         return list(self._shapes.values()) + [h.page for h in hosts if h.page is not None]
 
     def pages_gone(self):
         """Its pages were let go (`Workstation.forget_editor_pages`): the next
-        visit warms the workspaces again."""
+        visit warms the workspaces again, and Junior lets go of its pictures."""
         self._warm_for = None
+        if self.junior is not None:
+            self.junior.left()
 
     def _page(self, key=None, area=None, u=1):
         """Workspace `key`'s page (editor_ui.SPACES, or the one an upright

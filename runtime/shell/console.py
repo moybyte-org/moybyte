@@ -1547,6 +1547,9 @@ class Workstation:
                 ui = self.built(attr)
                 if ui is not None:
                     ui.reset()
+            desk = self.built_editor_desk
+            if desk is not None and desk.junior is not None:
+                desk.junior.reset()
             return
         mu = self._music_ui
         if mu is not None:
