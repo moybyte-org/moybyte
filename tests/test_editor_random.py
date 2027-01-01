@@ -629,7 +629,7 @@ class Run:
 
 # Runs that lost something before the Editor saved every tab that holds a change; from 100 on
 # with a store that fills. A step added to `steps_of` makes other runs of them: choose again then.
-SEEDS = {"handheld": (12, 16, 20, 47, 113, 115, 116, 138, 139),
+SEEDS = {"handheld": (12, 16, 20, 47, 66, 113, 115, 116, 138, 139),
          "desk": (3, 7, 8, 9, 20, 116, 122, 123)}
 WAYS = ("home", "x", "restart", "update", "other", "run", "play", "playout", "cut")
 

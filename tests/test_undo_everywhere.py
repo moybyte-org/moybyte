@@ -513,6 +513,43 @@ def test_a_themes_undo_outlives_its_save(tmp_path, when):
     assert ws.editor.text() == was
 
 
+@pytest.mark.parametrize("save", ("before the undo", "by the undo"))
+@pytest.mark.parametrize("tab, base, first, then", [
+    ("cards", "py", lambda ws: ws.cards_layer.commit_meta("Table 3", "you"),
+     lambda ws: ws.cards_layer.set_int("spd", 5)),
+    ("paint", "blocks", lambda ws: (_stroke(3, 9)(ws), _save(ws), _flag(ws)), _stroke(4, 11)),
+], ids=["a name", "a flag"])
+def test_the_day_afters_undo_goes_past_its_own_change_to_the_tabs_other_file(tmp_path, tab, base, first, then, save):
+    """The step before is one of the tab's other file: it is the next to be
+    undone, and a change made instead of it leaves it where it was."""
+    ws = _open(tmp_path, base, tab)
+    start = _holds(ws)
+    first(ws)
+    _save(ws)
+    before = _holds(ws)
+    assert before != start
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    then(ws)
+    if save == "before the undo":
+        _save(ws)
+        made = _holds(ws)
+        assert made != before
+    assert ws.history.undo()
+    assert ws.history.undo(), "the first day's change"
+    _save(ws)
+    assert _holds(ws)["title"] == start["title"] and _holds(ws)["flags"] == start["flags"]
+    assert ws.history.redo()
+    _save(ws)
+    assert (_holds(ws)["title"], _holds(ws)["flags"]) == (before["title"], before["flags"])
+    assert ws.history.redo()
+    _save(ws)
+    if save == "before the undo":
+        assert _holds(ws) == made
+
+
 # -- the steps' budget in RAM --------------------------------------------------
 
 def _doc(ws, tab):

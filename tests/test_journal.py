@@ -838,6 +838,20 @@ def test_a_recording_a_cut_left_in_the_journal_comes_back(tmp_path):
     assert mc.journal_redo(path, ("clip_00.pcm",)) and live.read_bytes() == two
 
 
+def test_a_document_of_two_files_stands_at_the_newer_ones_step(tmp_path):
+    """Whichever of them its first save writes; the other gets no entry by it."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    _save(path, {"a.txt": "1"})
+    _save(path, {"b.txt": "2"})
+    newest = j.journal_base(path, ("b.txt",))
+    (Path(path) / "b.txt").write_text("other")
+    n = len(mc.journal_list(path))
+    assert 0 < j.journal_base(path, ("a.txt",)) < newest
+    assert j.journal_base(path, ("a.txt",), walk=("a.txt", "b.txt")) == newest
+    assert len(mc.journal_list(path)) == n
+
+
 def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
     """Not at the undone state, which the redo still has."""
     from runtime import moy_journal as j

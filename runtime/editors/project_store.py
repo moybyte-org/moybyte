@@ -232,7 +232,7 @@ class _Step:
         opened = hist is not None and not hist.knows()
         names = list(files) + list(sounds)
         if mark or opened or any(n not in known for n in names):
-            step = self._call(moy_catalogue.journal_base, files, sounds, mark)
+            step = self._call(moy_catalogue.journal_base, files, sounds, mark, self.walk)
             if step is not None:
                 known.update(names)
                 self.marked = self.marked or mark

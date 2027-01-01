@@ -380,9 +380,9 @@ def delete(h):
     moy_journal.journal_moved()         # its journal went with it, and `h` may come back
 
 
-def journal_base(h, files, sounds=(), mark=False):
+def journal_base(h, files, sounds=(), mark=False, walk=None):
     p = path(h)
-    return moy_journal.journal_base(p, files, sounds, mark)
+    return moy_journal.journal_base(p, files, sounds, mark, walk)
 
 
 def journal_follow(h, files=None):

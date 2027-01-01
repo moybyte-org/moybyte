@@ -985,7 +985,7 @@ static int project_save(const char *root, const char *kind, const char *name,
         char *d = project_dir(root, kind);
         moy_jstep_t st = { .ts = s_clock >= 0 ? s_clock : (int64_t)time(NULL), .at = -1 };
         if (d != NULL) {
-            moy_journal_base(d, &name, 1, 0, 0, st.ts, &st.seq);
+            moy_journal_base(d, &name, 1, 0, NULL, 0, 0, st.ts, &st.seq);
         }
         rc = moy_fs_publish(p, data, n);
         if (rc == 0 && d != NULL) {

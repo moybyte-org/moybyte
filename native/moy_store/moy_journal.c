@@ -1812,13 +1812,15 @@ static int follow(jr_t *j, const char *file, int sound, int64_t ts) {
 }
 
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
-                     size_t sounds, int mark, int64_t ts, uint32_t *step) {
+                     size_t sounds, const char *const *set, size_t nset, int mark,
+                     int64_t ts, uint32_t *step) {
     jr_t j;
     *step = 0;
     int rc = load(&j, cart);
-    for (size_t i = 0; i < nfiles && rc == 0; i++) {
-        rc = follow(&j, files[i], i >= nfiles - sounds, ts);
-        const cur_t *c = cursor_of(&j, files[i], strlen(files[i]));
+    for (size_t i = 0; i < nfiles + nset && rc == 0; i++) {
+        const char *f = i < nfiles ? files[i] : set[i - nfiles];
+        rc = i < nfiles ? follow(&j, f, i >= nfiles - sounds, ts) : 0;
+        const cur_t *c = cursor_of(&j, f, strlen(f));
         for (size_t k = 0; c != NULL && k < j.n; k++) {
             if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
                 *step = (uint32_t)j.e[k].step;
@@ -1913,7 +1915,8 @@ int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
                 names[k++] = f[i].file;
             }
         }
-        moy_journal_base(cart, names, k, 0, (how & MOY_JSAVE_MARK) != 0, st->ts, opened);
+        moy_journal_base(cart, names, k, 0, st->set, st->nset, (how & MOY_JSAVE_MARK) != 0,
+                         st->ts, opened);
         moy_store_yield();
     }
     moy_arena_t a = { 0 };
