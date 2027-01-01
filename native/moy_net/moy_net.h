@@ -141,22 +141,9 @@ void moy_net_sha256(const void *p, size_t n, uint8_t out[32]);
 // power-off reads unsynced until the next answer. The host, the unix port
 // and the browser read their machine's clock, synced.
 //
-// moy_net_time: the wall clock in Unix seconds on every tier, the one clock
-// the stamps the kernel takes are on (a paired browser's times, a synced
-// file's journal entry), so a board, the host and the browser stamp an
-// instant alike and the console's wallclock reads them as it reads every
-// time. A board's system clock counts from 2000, MicroPython's epoch on the
-// esp32 port (machine.RTC sets it so, and the WiFi driver sets NTP's answer
-// MOY_NET_CLOCK_EPOCH back, moy_wifi.c), so its time() takes the epoch back;
-// the unix port, the browser and the host count from 1970.
-#ifdef MOY_ON_BOARD
-#define MOY_NET_CLOCK_EPOCH 946684800       // 1970-01-01 to 2000-01-01
-#else
-#define MOY_NET_CLOCK_EPOCH 0
-#endif
-static inline int64_t moy_net_time(void) {
-    return (int64_t)time(NULL) + MOY_NET_CLOCK_EPOCH;
-}
+// The stamps taken here (a paired browser's times, a synced file's journal
+// entry) are moy_unix_time's (moy_platform.h, THE WALL CLOCK), so a board, the
+// host and the browser stamp an instant alike.
 #define MOY_CLOCK_UNSYNCED 0
 #define MOY_CLOCK_SYNCED 1
 #define MOY_CLOCK_ASKING 2          // unsynced, a first answer still awaited

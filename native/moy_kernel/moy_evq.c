@@ -1060,7 +1060,7 @@ int moy_evq_at(uint32_t pid, int64_t t, uint32_t *id) {
     if (rc != MOY_EVQ_OK) {
         return rc;
     }
-    int64_t s = t - (int64_t)time(NULL);
+    int64_t s = t - moy_unix_time();
     uint32_t ms = s <= 0 ? 0u : s >= (int64_t)(UINT32_MAX / 1000u) ? UINT32_MAX / 1000u * 1000u
                                                                    : (uint32_t)s * 1000u;
     return moy_evq_alarm(pid, ms, true, id);

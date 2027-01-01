@@ -45,7 +45,7 @@ end)
 moybyte.on("key", function() print("keyed " .. #moybyte.key_make("k")) end)
 moybyte.on("count", function(who) moybyte.send(who, "counted", n) end)
 moybyte.on("alarm", function()
-    moybyte.at(os.time() + 1, function() print("rang") end)
+    moybyte.at(moybyte.clock() + 1, function() print("rang") end)
     print("alarm set")
 end)
 '''
@@ -83,6 +83,8 @@ def fresh(monkeypatch):
     after it."""
     wakes = moybyte.WAKES
     _clear(wakes)
+    while moy_evq.woke():               # an alarm of an earlier test, which no frame took
+        pass
     s = S.Scheduler()
     monkeypatch.setattr(S, "SCHED", s)
     door = moy_loop._ROLE[0]
@@ -321,7 +323,7 @@ def test_a_lua_service_hears_and_answers_its_radio_through_a_vm_stop(
 ALARM_SVC = '''
 local ids = {}
 moybyte.on("set", function(_, secs, tag)
-    ids[tag] = moybyte.at(os.time() + secs, function() print("rang " .. tag) end)
+    ids[tag] = moybyte.at(moybyte.clock() + secs, function() print("rang " .. tag) end)
     print("set " .. tag)
 end)
 moybyte.on("unset", function(_, tag) moybyte.cancel(ids[tag]); print("unset " .. tag) end)
@@ -330,7 +332,7 @@ moybyte.on("unset", function(_, tag) moybyte.cancel(ids[tag]); print("unset " ..
 
 @pytest.mark.skipif(sched_lua.runtime() is None, reason="no Lua runtime on this host")
 def test_a_kernel_alarm_keeps_its_wall_time_through_a_clock_step_and_a_cancel_frees_it(
-        tmp_path, fresh):
+        tmp_path, fresh, running_clock):
     """The wall clock steps (the board's NTP answer, moy_wifi.c's
     sntp_sync_time, tells the kernel): an alarm keeps its wall time, rung
     soon after a step forward past most of its wait, held through a step

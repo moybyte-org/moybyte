@@ -69,7 +69,7 @@ _ROWS = ("damage.all", "damage.again",
          # the console's name and the app's keys, read in C, counted by
          # nothing here
          "moybyte.name", "moybyte.key_public", "moybyte.key_shared",
-         # the wall clock (moy_net_time), counted by nothing here
+         # the wall clock (moy_unix_time), counted by nothing here
          "moybyte.clock",
          # the UI engine's rows: a compiled app's, served by native/moy_uitree
          # and counted by nothing here

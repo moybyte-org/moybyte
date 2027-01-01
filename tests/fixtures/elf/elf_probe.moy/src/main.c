@@ -145,7 +145,8 @@ int main(int argc, char **argv) {
     } else if (strcmp(mode, "time") == 0) {
         struct timespec ts;
         line("mono", clock_gettime(CLOCK_MONOTONIC, &ts) == 0 && (ts.tv_sec > 0 || ts.tv_nsec > 0));
-        line("wall", time(NULL) > 0);
+        long off = (long)time(NULL) - (long)moy_clock(0);
+        line("wall", off >= -1 && off <= 1);
     } else if (strcmp(mode, "files") == 0) {
         return files(arg);
     } else if (strcmp(mode, "deny") == 0) {

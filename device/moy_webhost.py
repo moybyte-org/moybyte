@@ -650,7 +650,7 @@ class WebHost:
 
     def browsers(self):
         """The paired browsers, [(kid, created, seen, name)] (Unix seconds,
-        moy_net.h's moy_net_time), whether the switch is on or not: the
+        moy_platform.h's moy_unix_time), whether the switch is on or not: the
         sign-in reads its folder's keys first. [] with no folder."""
         self._read_auth()
         if not self.auth:

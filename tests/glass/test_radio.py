@@ -21,6 +21,7 @@ import glass
 from glass import needs, check
 from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, pkg_update,
                       radio_rest_end, rest_holders, snd_plays, station_up, wasm_run)
+from glass.test_services import alarm_service, rang
 from glass.test_sram import DMA_FREE, grown
 
 
@@ -84,6 +85,48 @@ def the_clock_syncs_when_the_network_comes_up(board, tz="JST-9", east=9 * 3600):
         board.pyval("ws.toggles.set_time_zone(%r) or 1" % (was,), strict=True)
         if was is None:
             board.pyval("ws.system.delete('tz') or 1", strict=True)
+
+
+def an_alarm_set_before_the_network_s_time_keeps_its_wall_time(board, off=3600, wait=15):
+    """A console that starts with no clock takes an alarm by the clock it has,
+    and the network's answer moves the clock under it: the alarm goes off at
+    its own wall time. The clock is put an hour back here with no word to the
+    alarms, as a board that kept a wrong time starts, while the station is
+    down; the network is asked as it comes up (`pkg update`)."""
+    step = ("import machine, time\nr = machine.RTC()\n"
+            "t = time.gmtime(time.time() + %d)\n"
+            "r.datetime((t[0], t[1], t[2], t[6], t[3], t[4], t[5], 0))")
+    if rest_holders(board):
+        pytest.skip("this console serves SSH: its radio stays")
+    state = "__import__('moy_net').clock_state()"
+    pkg_update(board)
+    assert board.pyval(state, strict=True) == 1
+    if glass.has("radio_rests"):
+        radio_rest_end(board)
+    radio_memory_back(board)
+    board.pyexec(step % -off, strict=True)
+    t0 = time.monotonic()
+    try:
+        assert board.pyval("__import__('moybyte').clock_synced()", strict=True) is False
+        since = alarm_service(board, "early", off + wait)
+        pkg_update(board)
+        assert board.pyval(state, strict=True) == 1, "the network gave no time"
+        answered = time.monotonic() - t0
+        late = rang(board, "early", since, wait + 5)
+        took = time.monotonic() - t0
+        print("\nEARLY rang %r s past its time, %.0f s after it was set, the network's time within %.0f s"
+              % (late, took, answered))
+        # (The setting cut the clock to its second. An answer after the alarm's second finds it due.)
+        assert late is not None and took > wait - 2 and (late <= 1 or answered > wait - 2), (late, took, answered)
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._ap)")
+        if board.pyval(state) != 1:
+            board.pyexec(step % off)
+
+
+@needs("console", "http", "lua")
+def test_an_alarm_set_before_the_network_s_time_keeps_its_wall_time(board):
+    an_alarm_set_before_the_network_s_time_keeps_its_wall_time(board)
 
 
 RADIO_ENDS_S = 25.0         # the fetch worker's MOY_FETCH_IDLE_MS (moy_fetch.h) and the frame after it

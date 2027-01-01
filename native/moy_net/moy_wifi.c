@@ -265,12 +265,11 @@ static void connect_now(void) {
 // power-on finds the time behind the mark (or the mark gone) and reads
 // unsynced.
 //
-// The board's system clock counts from 2000, MicroPython's epoch on the esp32
-// port: its `time` module reads it so, and the TLS clock the VM installs
-// (mbedtls_time) adds CLOCK_EPOCH back. NTP answers in Unix time, so the
-// answer is set CLOCK_EPOCH seconds back (sntp_sync_time below).
+// The board's system clock counts from 2000 (moy_platform.h, THE WALL CLOCK):
+// MicroPython's `time` module reads it so, and the TLS clock the VM installs
+// (mbedtls_time) adds the epoch back. NTP answers in Unix time, so the
+// answer is set MOY_CLOCK_EPOCH seconds back (sntp_sync_time below).
 #define CLOCK_MARK 0x4d4f5943u              // "MOYC"
-#define CLOCK_EPOCH MOY_NET_CLOCK_EPOCH     // 1970-01-01 to 2000-01-01 (moy_net.h)
 #define CLOCK_ASK_MS 15000u                 // a first answer is still awaited
 
 typedef struct {
@@ -284,7 +283,7 @@ static uint32_t s_ntp_ms;                   // since when, esp_timer's ms
 static char *s_server;                      // a set server's name, or NULL
 
 static int clock_synced(void) {
-    return s_clk.mark == CLOCK_MARK && (int64_t)time(NULL) + CLOCK_EPOCH >= s_clk.at;
+    return s_clk.mark == CLOCK_MARK && moy_unix_time() >= s_clk.at;
 }
 
 int moy_clock_state(int64_t *at) {
@@ -331,7 +330,7 @@ int moy_clock_server(const char *name) {
 // answer, Unix time, on the board's epoch, and the mark; the step told to the
 // kernel's alarms.
 void sntp_sync_time(struct timeval *tv) {
-    struct timeval t = {tv->tv_sec - CLOCK_EPOCH, tv->tv_usec};
+    struct timeval t = {tv->tv_sec - MOY_CLOCK_EPOCH, tv->tv_usec};
     struct timeval was;
     gettimeofday(&was, NULL);
     settimeofday(&t, NULL);
@@ -348,7 +347,7 @@ void sntp_sync_time(struct timeval *tv) {
 }
 
 void moy_clock_restore(int64_t unix_s) {
-    struct timeval t = {(time_t)(unix_s - CLOCK_EPOCH), 0};
+    struct timeval t = {(time_t)(unix_s - MOY_CLOCK_EPOCH), 0};
     settimeofday(&t, NULL);
     s_clk.at = unix_s;
     s_clk.mark = CLOCK_MARK;
