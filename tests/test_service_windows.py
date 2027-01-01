@@ -110,6 +110,26 @@ def test_turned_off_it_runs_for_its_window_and_ends_with_it(con):
     assert row["need"] == ""
 
 
+def test_with_every_timer_of_the_shell_held_a_window_still_closes_whole(con):
+    """`at`'s jobs hold a timer each: with all of them taken the window's end is whole all the same,
+    and its switched-off service has ended by the next end at the latest."""
+    ws = con
+    S.SCHED.set_choice(APP, False)
+    assert _start(ws) is not None
+    pl = ws.run.player
+    with pytest.raises(OSError):
+        while True:
+            S.SCHED.plain_alarm(4e9, lambda: None)
+    ws.spine.exit_to_caller()
+    _run(ws)
+    assert pl.pid is None and ws.run.player.pid is None
+    ws.open(next(c for c in ws.carts.all if c.get("id") == "local.other"))
+    _run(ws)
+    ws.spine.exit_to_caller()
+    _run(ws)
+    assert S.SCHED.find(APP) is None and not S.SCHED.lent
+
+
 def test_turned_off_with_the_window_open_it_goes_on_until_that_closes(con):
     ws = con
     assert _start(ws) is not None

@@ -1157,7 +1157,10 @@ class Scheduler:
         if p is not None and p.kind != SERVICE:
             del self.procs[pid]
         if self.lent:
-            self._plain_wake(self.wakes.after, 0, self._unlend)
+            try:
+                self._plain_wake(self.wakes.after, 0, self._unlend)
+            except OSError:         # `at`'s jobs hold every timer: looked at now, and at the next end
+                self._unlend()
 
     def windows(self, name):
         """Whether a run of the app whose service is `name` is open."""
