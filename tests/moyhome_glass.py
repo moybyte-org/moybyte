@@ -19,8 +19,8 @@ LAMP, LOCK, PLAYER = "light.kitchen_ceiling", "lock.front_door", "media_player.l
 
 
 class Glass(Room):
-    def __init__(self, tmp_path, monkeypatch, home=None, **kw):
-        """`home(the pretend home)` runs before the app opens."""
+    def __init__(self, tmp_path, monkeypatch, home=None, service=lambda text: text, **kw):
+        """`home(the pretend home)` runs before the app opens; `service`, what its source is made."""
         import simulate_desktop as sim
         import try_moyhome
         stage, made = sim._stage_named_cart, try_moyhome.Home
@@ -31,6 +31,7 @@ class Glass(Room):
             m["sources"].insert(m["sources"].index("window.lua") + 1, "spy.lua")
             (dst / "manifest.json").write_text(json.dumps(m))
             (dst / "spy.lua").write_text(SPY)
+            (dst / "service.lua").write_text(service((dst / "service.lua").read_text()))
             return str(dst)
 
         def ready():

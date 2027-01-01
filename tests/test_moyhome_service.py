@@ -33,7 +33,7 @@ class Room:
             home.put(BELL, _iso(500), device_class="doorbell", event_types=["ring"], event_type="ring", friendly_name="Front door")
             for id_ in leaks:
                 home.put(id_, "off", device_class=leaks[id_] if isinstance(leaks, dict) else "moisture", friendly_name="Leak")
-            return [t for t in things(home, *a) if t["id"] not in leaks] + [{"id": id_, "name": "Sink", "kind": "warns", "off": False} for id_ in leaks] + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
+            return [t for t in things(home, *a) if not leaks or t["id"] not in leaks] + [{"id": id_, "name": "Sink", "kind": "warns", "off": False} for id_ in leaks] + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
         try_moyhome.things = more
         try:
             self.ws, self.home = try_moyhome.console("1280x800", save_dir=str(tmp_path))
