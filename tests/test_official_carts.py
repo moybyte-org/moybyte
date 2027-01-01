@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from cart_store_fixtures import MemNet
-from runtime import cart_index as ci, moy_carts, moy_catalogue, moy_seed, moy_store_base, pkg, web_addon
+from runtime import cart_index as ci, moy_carts, moy_catalogue, moy_journal, moy_seed, moy_store_base, pkg, web_addon
 
 ROOT = Path(__file__).resolve().parent.parent
 SEEDS = ROOT / "system_carts"
@@ -706,6 +706,40 @@ def test_after_an_update_a_zero_brings_the_official_carts_it_holds_to_the_releas
         "a cart it holds, never a new one"
     assert web_addon.official_stamp(root) == digest
     assert not step.wanted(), "a store at its release asks nothing"
+
+
+def test_an_official_cart_somebody_changed_stays_and_the_others_still_come(
+        tmp_path, keys, monkeypatch):
+    root = str(tmp_path / "moy" / "carts")
+    os.makedirs(root)
+    seeds = tmp_path / "seeds"
+    for cid in ("moybyte.coin_quest", "moybyte.tap_only_red"):
+        shutil.copytree(str(SEEDS / (cid + ".moy")), str(seeds / (cid + ".moy")))
+    digest, routes = _release(tmp_path, seeds=seeds)
+    monkeypatch.setattr(ci, "page_want", lambda: digest)
+    monkeypatch.setattr(web_addon, "page_state", lambda: None)
+    had = {}
+    for cid in ("moybyte.coin_quest", "moybyte.tap_only_red"):
+        d = root + "/" + cid + ".moy"
+        shutil.copytree(str(seeds / (cid + ".moy")), d)
+        man = json.loads(open(d + "/manifest.json").read())
+        had[cid] = man["version"] = man["version"] - 1
+        open(d + "/manifest.json", "w").write(json.dumps(man))
+    mine = root + "/moybyte.coin_quest.moy"
+    moy_journal.journal_base(mine, ["main.py"])
+    open(mine + "/main.py", "w").write("# mine\n")
+    moy_journal.journal_append(mine, "main.py", "# mine\n")
+    step = web_addon.AddonStep(ZeroInst(root, MemNet(routes)), OWN, carts=True)
+    assert step.start()
+    while step.tick(1000):
+        pass
+    assert step.error is None and web_addon.official_stamp(root) == digest
+
+    def version(cid):
+        return json.loads(open(root + "/" + cid + ".moy/manifest.json").read())["version"]
+    assert open(mine + "/main.py").read() == "# mine\n"
+    assert version("moybyte.coin_quest") == had["moybyte.coin_quest"]
+    assert version("moybyte.tap_only_red") == had["moybyte.tap_only_red"] + 1
 
 
 def test_a_console_board_s_step_is_the_add_on_s_alone(tmp_path, monkeypatch):

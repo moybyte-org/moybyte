@@ -31,6 +31,7 @@ import pytest
 from cart_store_fixtures import (FIXTURES, INDEX_URL, MemNet, Repo, Server, Truncated,
                                  _Resp, sha, snapshot, stored_zip)
 from runtime import cart_index as ci
+from runtime import moy_carts, moy_journal
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://carts.example/repo"
@@ -1224,19 +1225,35 @@ def test_an_update_cut_anywhere_with_the_old_copy_off_loses_nothing_of_the_perso
     assert ends == {"update", "get", "installed"} and n > 40
 
 
-@pytest.mark.parametrize("how", ["edited", "added", "journal", "gone"])
-def test_a_copy_with_a_person_s_changes_is_not_taken_off(tmp_path, how):
-    root, repo, cart, p = _tight(tmp_path)
-    folder = Path(root) / "many.moy"
-    if how == "edited":
+def _mine(folder, how):
+    """A person's change to the cart at `folder`, as the console writes it."""
+    f = str(folder).replace("\\", "/")
+
+    def save(name, data):
+        moy_journal.journal_base(f, [name])
+        if data is None:
+            (folder / name).unlink()
+        else:
+            (folder / name).write_text(data)
+        moy_journal.journal_append(f, name, data)
+    if how == "edited":                     # on a computer: no history knows
         (folder / "zz.txt").write_bytes(b"mine")
     elif how == "added":
         (folder / "more.txt").write_bytes(b"mine")
-    elif how == "journal":
-        (folder / "journal").mkdir()
-        (folder / "journal" / "1").write_bytes(b"mine")
-    else:
-        (folder / "zz.txt").unlink()
+    elif how == "titled":
+        save("manifest.json", json.dumps(dict(
+            json.loads((folder / "manifest.json").read_text()), title="Mine")))
+    elif how == "taken out":
+        save("zz.txt", None)
+
+
+@pytest.mark.parametrize("room", ["tight", "room"])
+@pytest.mark.parametrize("how", ["edited", "added", "titled", "taken out"])
+def test_a_copy_with_a_person_s_changes_stays_and_says_so(tmp_path, how, room):
+    root, repo, cart, p = _tight(tmp_path)
+    folder = Path(root) / "many.moy"
+    _mine(folder, how)
+    p["over"] = room == "tight"
     net = PartNet(repo.routes())
     job = ci.Install(cart, p, net, root, _session, ())
     while job.step():
@@ -1244,6 +1261,81 @@ def test_a_copy_with_a_person_s_changes_is_not_taken_off(tmp_path, how):
     assert job.error == ci.CHANGED and not job.took
     assert net.opened == []
     _stays(root)
+
+
+@pytest.mark.parametrize("room", ["tight", "room"])
+@pytest.mark.parametrize("how", ["settings", "junior", "cover", "damaged", "an old history"])
+def test_a_copy_nobody_changed_still_updates(tmp_path, how, room):
+    """Played, given settings in Config, opened in Junior, given its cover by
+    the console, cut short by a bad card, or changed and put back."""
+    root, repo, cart, p = _tight(tmp_path)
+    folder = Path(root) / "many.moy"
+    f = str(folder).replace("\\", "/")
+    if how == "settings":
+        moy_journal.journal_base(f, ["config.json"])
+        (folder / "config.json").write_text('{"speed": 9}')
+        moy_journal.journal_append(f, "config.json", '{"speed": 9}')
+    elif how == "junior":
+        assert moy_carts.set_editor(f, "junior")
+        moy_carts.set_junior({"path": f}, moy_carts.junior_field())
+    elif how == "cover":
+        (folder / "cover.png").write_bytes(b"Level 1")
+    elif how == "damaged":
+        (folder / "zz.txt").unlink()
+    else:
+        moy_journal.journal_base(f, ["zz.txt"])
+        moy_journal.journal_append(f, "zz.txt", "mine")
+        moy_journal.journal_append(f, "zz.txt", "last")
+    p["over"] = room == "tight"
+    job = ci.Install(cart, p, PartNet(repo.routes()), root, _session, ())
+    while job.step():
+        pass
+    assert job.error is None, job.detail
+    _updated(root)
+
+
+def test_a_change_made_while_its_update_downloads_stays(tmp_path):
+    root, repo, cart, p = _tight(tmp_path)
+    folder = Path(root) / "many.moy"
+    p["over"] = False
+    job = ci.Install(cart, p, MemNet(repo.routes()), root, _session, (), step_ms=0)
+    while job.done < job.total // 2:
+        assert job.step()
+    _mine(folder, "titled")
+    while job.step():
+        pass
+    assert job.error == ci.CHANGED, job.detail
+    _stays(root)
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["played", "changed"])
+@pytest.mark.parametrize("known", ["no record", "an older record"])
+def test_a_seed_updates_unless_a_person_changed_it(tmp_path, known, changed):
+    """A cart the image put there: the record knows nothing of it, or the
+    copy before it, so the undo history says whose it is."""
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+    repo.add("jet", version=1)
+    _install(_cart(repo, "jet"), root, MemNet(repo.routes()))
+    if known == "no record":
+        record = str(Path(root).parent / ci.RECORD_NAME)
+        Path(record).unlink()
+        Path(_bak_path(record)).unlink(missing_ok=True)
+    folder = Path(root) / "jet.moy"
+    f = str(folder).replace("\\", "/")
+    man = json.loads((folder / "manifest.json").read_text())
+    (folder / "manifest.json").write_text(json.dumps(dict(man, version=2)))
+    (folder / "main.wasm").write_bytes(b"the image's")
+    moy_journal.journal_base(f, ["config.json"])
+    moy_journal.journal_append(f, "config.json", '{"speed": 9}')
+    if changed:
+        (folder / "notes.txt").write_text("mine")
+        moy_journal.journal_append(f, "notes.txt", "mine")
+    repo.add("jet", version=3)
+    cart = dict(_cart(repo, "jet"), official=True)
+    job = _install(cart, root, MemNet(repo.routes()))
+    assert job.error == (ci.CHANGED if changed else None), job.detail
+    assert ((folder / "main.wasm").read_bytes() == b"the image's") is changed
 
 
 @pytest.mark.parametrize("why", ["no net", "gone", "other bytes", "no range", "refused", "no"])
