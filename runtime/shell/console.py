@@ -4354,7 +4354,7 @@ class Workstation:
         # frame. The router is called DIRECTLY here (#209 landing E, doc 3b: the
         # frame loop never goes through a forward), once an Editor has built it.
         router = self._history
-        spent = router is not None and router.idle_tick()
+        spent = router is not None and router.idle_tick(self._editor_app)
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
@@ -4377,6 +4377,14 @@ class Workstation:
             lyr = self._content_layers.get(was)
             if lyr is not None:
                 lyr.blur()
+            ed = self._editor_app if h == "menu" else None
+            if ed is not None:
+                hand = self.procs.handheld()
+                if not ed.come_back(end=hand):      # the keys stay with the game
+                    if hand:
+                        self.screen = "desktop"
+                    else:
+                        self.wm.move_focus("desktop")
         # Boot logo: expire the splash before the redraw gate so THIS frame reveals the
         # launcher. While it's live it's an animating source, so the loop keeps flushing
         # it; marking dirty on expiry guarantees the launcher paints on the next frame.

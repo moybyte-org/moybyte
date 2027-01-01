@@ -855,7 +855,7 @@ class HistoryRouter:
             return
         app.save_current(finish=False)
 
-    def idle_tick(self):
+    def idle_tick(self, app=None):
         """Fire the idle autosave-commit once the ACTIVE EDITOR TAB has sat quiet for
         that tab's window. Called every frame by `Workstation.frame` BEFORE the
         redraw gate so it runs even while a static editor screen is skipping its
@@ -873,13 +873,30 @@ class HistoryRouter:
         on the glass is not a pause at all -- under one the tick stays ARMED, so
         the commit lands after the release instead of inside the stroke.
 
+        `app` is the Editor where one has been built, handed over and not
+        asked for: every frame comes by.
+
         True where the pass is spent, by a collection or main.py's last piece."""
-        p = self.ws.run.project
-        if self._owed_step(p):
-            return True
-        app = self.ws.built("editor_app")
-        if app is not None and app.strayed():
-            return self._stray_step(app)
+        ws = self.ws
+        p = ws.run.project
+        away = app is not None and app.owes and app.strayed()
+        while True:                     # the front cart's, then the Editor's behind it
+            p.saver_look()
+            if p.code_owed() and not self.pointer_down and not p.saver_busy():
+                if not self.rests(p):
+                    # collected before a long text is made, and before the last piece starts
+                    # the saver's writes
+                    if ws.heap_spent(HEAP_LAST) if p.fresh_next else ws.heap_spent():
+                        return True
+                    if p.make_code(CODE_FRAME_MS):
+                        return True
+            if p.world_owed and not p.saver_busy():
+                p.follow_world()
+            if not away:
+                break
+            if p is app.project:
+                return self._save_behind(app)
+            p = app.project
         if self.edit_ms is None:
             return
         ro = self.ws.run.project.read_only
@@ -911,40 +928,29 @@ class HistoryRouter:
         elif not p.saver_busy():
             self.landed()
 
-    def _owed_step(self, p):
-        """What Project `p`'s saves have still to come: the saver's answers, a
-        piece of main.py, the manifest's world. True where the pass is spent."""
-        p.saver_look()
-        if p.code_owed() and not self.pointer_down and not p.saver_busy():
-            if not self.rests(p):
-                # collected before a long text is made, and before the last piece starts the saver's writes
-                if self.ws.heap_spent(HEAP_LAST) if p.fresh_next else self.ws.heap_spent():
-                    return True
-                if p.make_code(CODE_FRAME_MS):
-                    return True
-        if p.world_owed and not p.saver_busy():
-            p.follow_world()
-
-    def _stray_step(self, app):
+    def _save_behind(self, app):
         """Another cart's run is in front of the Editor's: its cart was saved
-        as that came, and only what the store refused then is tried again."""
+        as that came, and only what the store refused then is tried again.
+        With nothing owed, no frame looks again."""
         p = app.project
-        if self._owed_step(p):
-            return True
-        if self.edit_ms is None and p.unsaved and not p.saver_busy():
+        busy = p.saver_busy()
+        if not p.unsaved:
+            self.edit_ms = None
+            app.owes = bool(busy or p.world_owed or p.code_owed())
+            return
+        if self.edit_ms is None and not busy:
             self.retry()
         if (self.edit_ms is None or self.pointer_down
                 or _ticks_diff(_ticks_ms(), self.edit_ms) < self._window(self.edit_debounce_ms)):
             return
         self.edit_ms = None
-        if p.unsaved:
-            p.save_failed = False
-            app.save_current(finish=False)
-            if p.save_failed:
-                if self.edit_ms is None:
-                    self.retry()
-            elif not p.saver_busy():
-                self.landed()
+        p.save_failed = False
+        app.save_current(finish=False)
+        if p.save_failed:
+            if self.edit_ms is None:
+                self.retry()
+        elif not p.saver_busy():
+            self.landed()
 
     def rests(self, p=None):
         """Whether the making of `p`'s main.py (None: the front run's) waits

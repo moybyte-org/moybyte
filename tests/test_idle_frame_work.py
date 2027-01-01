@@ -99,6 +99,24 @@ def _desk_calc(tmp_path):
     return ws
 
 
+def _edited(ws):
+    """The Editor was open on a game, and is left."""
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Coin Quest"))
+    drv = make_drv(ws)
+    for _ in range(20):
+        drv.frame(_DT)
+    ws.home.go_home()
+    return ws
+
+
+def _handheld_edited(tmp_path):
+    return _edited(_handheld(tmp_path))
+
+
+def _desk_edited(tmp_path):
+    return _edited(_desk(tmp_path))
+
+
 @pytest.mark.parametrize("make", [_handheld, _handheld_calc, _desk, _desk_calc],
                          ids=["handheld", "handheld-calc", "desk", "desk-calc"])
 def test_an_idle_frame_asks_nothing_only_a_drawn_frame_reads(tmp_path, make):
@@ -158,11 +176,13 @@ def _calls(drv, n):
 # twelve the heap's look (`_heap_idle`) besides. Each costs a CoreS3 some 20 us
 # of every turn of its loop. What would raise one belongs on an input or a
 # change, or in place of another look.
-CALLS = {"handheld": 173, "handheld-calc": 141, "desk": 163, "desk-calc": 194}
+CALLS = {"handheld": 173, "handheld-calc": 141, "desk": 163, "desk-calc": 194,
+         "handheld-edited": 176, "desk-edited": 165}
 
 
 @pytest.mark.parametrize("name,make", [("handheld", _handheld), ("handheld-calc", _handheld_calc),
-                                       ("desk", _desk), ("desk-calc", _desk_calc)])
+                                       ("desk", _desk), ("desk-calc", _desk_calc),
+                                       ("handheld-edited", _handheld_edited), ("desk-edited", _desk_edited)])
 def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, monkeypatch, name, make):
     _kernel(1)
     noon = _at(2026, 12, 30, 12, 0)
@@ -183,6 +203,24 @@ def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, mo
     assert max(each) - min(each) <= 2, each
     assert min(each) <= CALLS[name], (
         min(each), sorted((v, c.co_name) for c, v in frames[each.index(min(each))].items())[::-1])
+
+
+@pytest.mark.parametrize("make", [_handheld, _desk], ids=["handheld", "desk"])
+def test_a_game_in_front_of_the_editor_asks_it_nothing(tmp_path, make):
+    """Its cart was saved as the game came, and a frame that finds nothing
+    owed is the last to look: the keys moving to the Editor ask it again."""
+    ws = make(tmp_path)
+    no_unlock_banner(ws)
+    drv = make_drv(ws)
+    game = next(c for c in ws.carts.all if c.get("title") == "Star Catcher")
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Coin Quest"))
+    drv.frame(_DT)
+    ws.open(game)
+    for _ in range(60):
+        drv.frame(_DT)
+    assert ws.editor_app.strayed() and ws.cart["title"] == "Star Catcher"
+    asked = {c.co_name for f in _calls(drv, 30) for c in f}
+    assert not asked & {"strayed", "come_back", "_save_behind", "served", "sheet_edits"}, asked
 
 
 @pytest.mark.parametrize("make", [_handheld, _desk], ids=["handheld", "desk"])

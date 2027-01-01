@@ -454,7 +454,7 @@ class ProjectStore:
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
         self._play_sheet = None       # the run's own sheet: `play_sheet`
-        self._sheet_seen = None       # the Editor's pixels as the run last took them
+        self.sheet_seen = None       # the Editor's pixels as the run last took them
         self._sheet_at = None         # ...and its sheet's `gen` then
         self._run_own = False         # the run's world is its own, not the Editor's copy
         self._run_reads = False       # ...which it reads from the folder in C
@@ -504,9 +504,9 @@ class ProjectStore:
         sh = self._sheet
         if self._play_sheet is None or sh is None:
             return
-        if self._sheet_seen is None or len(self._sheet_seen) != len(sh.pix):
-            self._sheet_seen = _mem.buf(len(sh.pix))
-        self._sheet_seen[:] = sh.pix
+        if self.sheet_seen is None or len(self.sheet_seen) != len(sh.pix):
+            self.sheet_seen = _mem.buf(len(sh.pix))
+        self.sheet_seen[:] = sh.pix
         self._sheet_at = sh.gen
 
     def sheet_edits(self):
@@ -514,7 +514,7 @@ class ProjectStore:
         run's own sheet (EDITOR_LAYOUT.md E-02): the pixels that changed and no
         other, so what the cart `sset` elsewhere stays. A frame with no edit
         compares two numbers."""
-        sh, play, seen = self._sheet, self._play_sheet, self._sheet_seen
+        sh, play, seen = self._sheet, self._play_sheet, self.sheet_seen
         if sh is None or play is None or seen is None or sh.gen == self._sheet_at:
             return
         w = sh.w
@@ -984,6 +984,9 @@ class ProjectStore:
             self.ws.cart_error = what + ": " + self.why(rc)
         else:                       # another game is in front: no error of its
             self.ws.notices.notice("Your last change isn't saved", self.why(rc), "warn")
+            ed = self.ws.built("editor_app")
+            if ed is not None:
+                ed.owes = True
         print("Moybyte save failed:", what, rc)
         self.ws.history.retry()
         self.ws.mark_dirty()
