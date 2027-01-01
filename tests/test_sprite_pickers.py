@@ -120,6 +120,7 @@ class Pair:
         st = self._state.setdefault(id(ws), [None, [-1, False, None] + [-1] * (
             len(ui_draw._PAINT) - 3), False, ui_draw._PF[:], [-1, 0, 0, 0, 0]])
         ui_draw._KEYS_HOST[0] = st[0]
+        ui_draw.POINTER[0] = ws.pointer
         ui_draw._PAINT[:] = st[1]
         ui_draw._PF[:] = st[3]
         ui_draw._EDGE[0] = st[2]

@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+import time
 import canvas_probe as probe  # noqa: E402  (pixel-width-agnostic "it drew" probes)
 
 # host_app registers the bare `audio`/`editors_*` module aliases that console.py
@@ -206,7 +207,7 @@ def test_the_achievements_page_opens_from_about(tmp_path):
     again leaves the page."""
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
-    ws.ach.seed({"first_open": 20261012})
+    ws.ach.seed({"first_open": time.localtime()[0] * 10000 + 1012})     # this year: no year in its words
     ws.open_settings()
     sl = ws.settings_layer
     sl._want = "achievements"
