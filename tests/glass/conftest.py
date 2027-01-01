@@ -202,6 +202,28 @@ def _found(st):
     return {k: st.get(k) for k in FOUND}
 
 
+# What a check can leave that the next one meets and no state line says: the
+# names held down, whether sound still goes out, two settings every check shares.
+NOTED = ("keys held", "sound on", "volume", "brightness")
+_NOTED = ("(sorted(ws.input.held_names()), bool(__import__('moy_audio').out()[0]), "
+          "ws.system.get('volume'), ws.system.get('brightness'))")
+
+
+def _noted(b, name):
+    """A warning that names what this check left of NOTED, by what the one
+    before it did; a sound may end for half a second."""
+    was, now = getattr(b, "noted", None), b.pyval(_NOTED, timeout=10)
+    if now and now[1] and was and not was[1]:
+        b.drain(0.5)
+        now = b.pyval(_NOTED, timeout=10)
+    if was and now and now != was:
+        left = ["%s %r (found %r)" % (k, n, w) for k, n, w in zip(NOTED, now, was)
+                if n != w and (n or k not in NOTED[:2])]
+        if left:
+            warnings.warn("%s left behind: %s" % (name, "; ".join(left)))
+    b.noted = now
+
+
 @pytest.fixture(autouse=True)
 def left_as_found(request):
     """A check on the console leaves no holder of the radio and no window or
@@ -220,6 +242,8 @@ def left_as_found(request):
         return
     b = request.getfixturevalue("board")
     before = _found(on_glass.ready(b, lambda: glass.reboot(b), ("wifi_held",) + on_glass.AT_DESK))
+    if glass.has("console") and getattr(b, "noted", None) is None:
+        b.noted = b.pyval(_NOTED, timeout=10)
     crash = (b.pyval("(%s, %s)" % (on_glass.CRASH, glass.vm_since(request.node.name)),
                      timeout=20) or (None,))[0]
     yield
@@ -227,6 +251,8 @@ def left_as_found(request):
         return
     perf.refused_by_design(b)
     perf.covers_back(b)
+    if glass.has("console"):
+        _noted(b, request.node.name)
     after = _found(b.state(keys=FOUND, timeout=20))
     if glass.has("radio_rests") and on_glass.left_over(before["wifi_held"], after["wifi_held"]):
         on_glass.radio_rest_end(b)
