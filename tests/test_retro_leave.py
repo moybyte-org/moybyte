@@ -19,7 +19,7 @@ import time
 import pytest
 
 from runtime import intents as I
-from ws_helpers import make_drv, no_unlock_banner, open_cart, quiesce
+from ws_helpers import frames_until, make_drv, no_unlock_banner, open_cart, quiesce
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = os.path.join(ROOT, "experiments", "retro_go", "port")
@@ -101,29 +101,42 @@ class _Console:
         self.drv.press(name)
         self.frames(2)
 
+    def until(self, seen):
+        return frames_until(lambda: self.frames(1), seen)
+
+    def shown(self):
+        """The count the game shows."""
+        return self.ws.run.canvas.pix(0, 0)
+
+    def play(self):
+        """A pressed, and the game shows it counted: its memory has changed."""
+        count = self.shown() + 1
+        self.key("a")
+        assert self.until(lambda: self.shown() == count), (self.shown(), count)
+
     def library(self):
-        open_cart(self.ws, TITLE)
-        self.frames()
-        assert self.on_library()
+        """The library on the glass, opened where it is not what runs."""
+        if not self.runs_library():
+            open_cart(self.ws, TITLE)
+        assert self.until(self.on_library)
 
     def pick(self, rom=0):
         """The library opens a ROM; the count its game shows."""
         assert I.INTENTS.open_with(self.ws.run.player.pid, "Roms/rom%d.gb" % rom)
-        for _ in range(120):            # its first update puts its row up
-            self.frames(1)
-            if self.ws.run.player.menu:
-                break
-        self.frames()
+        pl = self.ws.run.player         # its first update puts its row up, before its first picture
+        assert self.until(lambda: pl.menu and pl.lua and getattr(pl.lua, "presented", 1))
         c = self.ws.cart
         assert str(c.get("opened") or "").endswith("/Roms/rom%d.gb" % rom)
         assert type(self.ws.run.player.lua).__name__ == self.tier
-        return self.ws.run.canvas.pix(0, 0)
+        return self.shown()
 
-    def on_library(self):
+    def runs_library(self):
         c = self.ws.cart
         return (c is not None and c.get("title") == TITLE and not c.get("opened")
-                and self.ws.wm.top_is_player() and self.ws.run.player.lua is not None
-                and self.ws.run.canvas.pix(0, 0) == 15)
+                and self.ws.wm.top_is_player() and self.ws.run.player.lua is not None)
+
+    def on_library(self):
+        return self.runs_library() and self.shown() == 15
 
     def saved(self):
         """The one save on the medium as its count, None with no file."""
@@ -146,6 +159,16 @@ class _Console:
         for _ in range(ws.pause.rows.index(row)):
             self.key("down")
         self.key("a")
+
+    def leave(self, way):
+        """By another cart opened, or by a row of the card, whose library
+        follows: the game's own row ends it when the game hears it."""
+        if way == "another cart":
+            open_cart(self.ws, OTHER)
+            self.frames()
+        else:
+            self.card(way)
+            assert self.until(self.on_library)
 
     def opens(self):
         """What the medium holds at each `Workstation.open` from here on."""
@@ -179,8 +202,7 @@ def desk(tmp_path, module):
 
 def _again(c, count):
     """The game opened from the library again, its progress there."""
-    if not c.on_library():
-        c.library()
+    c.library()
     assert c.pick() == count
 
 
@@ -189,14 +211,11 @@ def test_a_row_that_leaves_for_the_library_keeps_the_save(hand, row):
     hand.library()
     assert hand.pick() == 0
     for count in (1, 2):
-        hand.key("a")
+        hand.play()
         assert hand.saved() == (count - 1 or None), "written before it was left"
         seen = hand.opens()
         hand.card(row)
-        for _ in range(60):
-            if hand.on_library():
-                break
-            hand.frames(1)
+        hand.until(hand.on_library)
         assert seen and seen[0] == (TITLE, count), "the library opened on %r" % seen
         _again(hand, count)
 
@@ -204,20 +223,19 @@ def test_a_row_that_leaves_for_the_library_keeps_the_save(hand, row):
 def _refused(c):
     """The save's file cannot be written: a folder stands where it is staged
     (moy_files.h's "~part"), and the rest of the cart's own folder can be."""
-    c.key("a")
-    for _ in range(300):                # the writer's thread goes by the wall's clock
+    c.play()
+
+    def frame():                        # the writer's thread goes by the wall's clock
         c.frames(1)
-        if c.saved() == 1:
-            break
         time.sleep(0.01)
+    assert frames_until(frame, lambda: c.saved() == 1)
     name, = os.listdir(str(c.kept))
     (c.kept / (name + "~part") / "x").mkdir(parents=True)
 
 
 def _said(c):
     """Whether the library says it, the game gone."""
-    if not c.on_library():
-        c.library()
+    c.library()
     return c.ws.run.canvas.pix(1, 0) == 1
 
 
@@ -226,12 +244,8 @@ def test_a_save_that_fails_as_the_game_is_left_is_said_by_the_library(hand, way)
     hand.library()
     hand.pick()
     _refused(hand)
-    hand.key("a")
-    if way == "another cart":
-        open_cart(hand.ws, OTHER)
-    else:
-        hand.card(way)
-    hand.frames()
+    hand.play()
+    hand.leave(way)
     assert _said(hand)
 
 
@@ -243,7 +257,7 @@ def test_a_save_that_fails_as_the_desk_closes_the_game_is_said_by_the_library(de
     desk.frames()
     desk.pick()
     _refused(desk)
-    desk.key("a")
+    desk.play()
     if way == "its window's X":
         ws.wm.close_window_kind("desktop")
     else:
@@ -256,9 +270,8 @@ def test_a_save_that_fails_as_the_desk_closes_the_game_is_said_by_the_library(de
 def test_a_save_that_was_kept_says_nothing(hand):
     hand.library()
     hand.pick()
-    hand.key("a")
-    hand.card("Quit")
-    hand.frames()
+    hand.play()
+    hand.leave("Quit")
     assert hand.saved() == 1 and not _said(hand)
 
 
@@ -276,12 +289,8 @@ def test_a_storage_that_takes_no_file_is_said_by_the_console(hand, way, dead):
         os.chmod(str(hand.kept), 0o555)
         if os.access(str(hand.kept), os.W_OK):
             pytest.skip("a user no folder refuses")
-    hand.key("a")
-    if way == "another cart":
-        open_cart(hand.ws, OTHER)
-    else:
-        hand.card(way)
-    hand.frames()
+    hand.play()
+    hand.leave(way)
     os.chmod(str(hand.kept), 0o755)
     assert [n.summary for n in NOTES.list] == ["Last save not kept"] * dead
     assert _said(hand) is not dead
@@ -294,7 +303,7 @@ def test_the_windows_x_keeps_the_save(desk):
     ws.wm.play_in_window()
     desk.frames()
     desk.pick()
-    desk.key("a")
+    desk.play()
     assert desk.saved() is None
     ws.wm.close_window_kind("desktop")
     assert desk.saved() == 1
@@ -306,7 +315,7 @@ def test_another_cart_opened_over_the_game_keeps_the_save(hand):
     """A handheld's launch over a game that plays ends it."""
     hand.library()
     hand.pick()
-    hand.key("a")
+    hand.play()
     assert hand.saved() is None
     open_cart(hand.ws, OTHER)
     assert hand.saved() == 1
@@ -322,7 +331,7 @@ def test_another_rom_opened_over_a_minimised_game_keeps_the_save(hand):
     ws = hand.ws
     hand.library()
     hand.pick()
-    hand.key("a")
+    hand.play()
     hand.card("Minimise")
     hand.frames()
     assert len(ws.procs.list) == 1
@@ -346,7 +355,7 @@ def test_another_cart_opened_beside_a_game_on_the_desk_keeps_the_save(desk):
     ws.wm.play_in_window()
     desk.frames()
     desk.pick()
-    desk.key("a")
+    desk.play()
     open_cart(ws, OTHER)
     desk.frames()
     assert [p.title() for p in ws.procs.list] == [TITLE]

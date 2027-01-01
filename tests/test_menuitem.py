@@ -10,7 +10,7 @@ import json
 import pytest
 
 from chrome import finger_px
-from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart
+from ws_helpers import build_desktop_ws, build_ws, frames_until, make_drv, open_cart
 
 _DT = 1 / 30
 
@@ -476,6 +476,16 @@ def test_in_a_match_both_consoles_hear_a_row_in_the_same_tick(tmp_path, monkeypa
         assert ws.run.player.netplay.desync < 0 and ws.run.player.netplay.checks >= 4
 
 
+def _up(drv, pl):
+    """The native game's first picture: its rows are on the card by then."""
+    assert frames_until(lambda: _frames(drv, 1), lambda: pl.lua is None or pl.lua.presented)
+
+
+def _turns(ws, drv, colour):
+    """Whether the native game's screen turns `colour`: it heard its row."""
+    return frames_until(lambda: _frames(drv, 1), lambda: ws.run.canvas.pix(5, 5) == colour)
+
+
 def _compiled(tmp_path, native):
     """tests/fixtures/wasm/menu.moy built to main.wasm, and with `native`
     to this machine's module too, opened."""
@@ -506,6 +516,8 @@ def _compiled(tmp_path, native):
     open_cart(ws, "Menu C")
     _frames(drv, 3)
     pl = ws.run.player
+    if native:
+        _up(drv, pl)
     assert pl.cart_error is None and pl.lua is not None, pl.cart_error
     return ws, drv, pl
 
@@ -518,21 +530,18 @@ def test_a_native_game_holds_rows_and_its_hook_hears_the_choice(tmp_path):
     ws, drv, pl = _compiled(tmp_path, True)
     assert isinstance(pl.lua, ElfGame)
     assert pl.menu_rows() == [(1, "Choose another game"), (2, "Swap sides")]
-    cv = ws.run.canvas
-    assert cv.pix(5, 5) == 1
+    assert ws.run.canvas.pix(5, 5) == 1
     card = _pause(ws, drv)
     assert _own(card) == ("Choose another game", "Swap sides")
     _onto(drv, card, "Swap sides")
     _key(drv, "a")
-    _frames(drv, 4)
+    assert _turns(ws, drv, 11), "row 2 was not heard"
     assert not card.open and pl.cart_error is None, pl.cart_error
-    assert cv.pix(5, 5) == 11, "row 2 was not heard"
     assert pl.menu_rows() == [(1, "Choose another game")], "the row it took away"
     card = _pause(ws, drv)
     _onto(drv, card, "Choose another game")
     _key(drv, "a")
-    _frames(drv, 4)
-    assert cv.pix(5, 5) == 8, "row 1 was not heard"
+    assert _turns(ws, drv, 8), "row 1 was not heard"
 
 
 def test_a_wasm_game_holds_rows_through_the_app_imports(tmp_path):
@@ -564,10 +573,11 @@ def test_a_native_game_that_only_reads_its_pmem_keeps_it(tmp_path):
     _frames(drv, 3)
     assert ws.run.project.pmem.cell(5) == 77, "the first run's end wiped the cells"
     # a run that writes hands its whole image: the cell it read stays, with its own
+    _up(drv, ws.run.player)
     card = _pause(ws, drv)
     _onto(drv, card, "Choose another game")
     _key(drv, "a")
-    _frames(drv, 4)
+    assert _turns(ws, drv, 8)
     ws.spine.exit_to_caller()
     _frames(drv)
     open_cart(ws, "Menu C")

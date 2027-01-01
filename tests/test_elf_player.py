@@ -10,13 +10,12 @@ import json
 import os
 import shutil
 import subprocess
-import time
 
 import pytest
 
 from tests.test_os_table import MACHINE, _table, check  # noqa: F401 -- the fixture
 from tests.test_sdk_libm import _applied, _readelf
-from ws_helpers import open_cart
+from ws_helpers import frames_until, open_cart
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "elf", "elf_game.moy")
@@ -58,14 +57,7 @@ def _frames(ws, n=1, press=None):
 
 
 def _until(ws, seen):
-    """Frames until `seen()` answers true, and its answer: the game runs on a
-    thread of its own, so how many frames it takes to read one and show what
-    it made of it is the machine's. One that never does is the red, after
-    half a minute."""
-    till = time.monotonic() + 30
-    while not seen() and time.monotonic() < till:
-        _frames(ws)
-    return seen()
+    return frames_until(lambda: _frames(ws), seen)
 
 
 def _ended(ws):

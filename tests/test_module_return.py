@@ -12,7 +12,7 @@ import pytest
 
 from runtime import intents as I
 from tests.test_elf_player import DT, built  # noqa: F401 -- the fixture
-from ws_helpers import make_drv, open_cart
+from ws_helpers import frames_until, make_drv, open_cart
 
 ROM = "application/x-gameboy-rom"
 ITEM = "Roms/tiny.gb"
@@ -50,6 +50,14 @@ class _Console:
     def key(self, name):
         self.drv.press(name)
         self.frames(2)
+
+    def until(self, seen):
+        return frames_until(self.frames, seen)
+
+    def stopped(self):
+        """The fixture's trap pressed: whether its game stops on the card."""
+        self.key("a")
+        return self.until(lambda: self.ws.pause.open and self.ws.pause.stopped)
 
     def end(self):
         I.INTENTS.reset()
@@ -161,11 +169,9 @@ def test_the_games_own_quit_lands_on_the_library(hand):
     _library(hand)
     _pick(hand)
     hand.key("b")                   # the fixture's quit()
-    hand.frames()
-    assert _on_main(ws), (ws.screen, ws.cart and ws.cart.get("opened"))
+    assert hand.until(lambda: _on_main(ws)), (ws.screen, ws.cart and ws.cart.get("opened"))
     hand.key("b")
-    hand.frames()
-    assert ws.screen == "launcher", ws.screen
+    assert hand.until(lambda: ws.screen == "launcher"), ws.screen
 
 
 def test_restart_plays_the_game_again_and_keeps_the_way_back(hand):
@@ -183,16 +189,12 @@ def test_a_stopped_games_home_lands_on_the_library(hand):
     ws = hand.ws
     _library(hand)
     _pick(hand)
-    hand.key("a")                   # the fixture's trap
-    hand.frames()
     card = ws.pause
-    assert card.open and card.stopped and ws.run.player.cart_error
+    assert hand.stopped() and ws.run.player.cart_error
     card.choose_row(card.RESTART)
     hand.frames()
     assert _in_game(ws) and ws.run.player.cart_error is None
-    hand.key("a")
-    hand.frames()
-    assert card.open and card.stopped
+    assert hand.stopped()
     hand.key("b")                   # B on a stop card: Home
     hand.frames()
     assert _on_main(ws), (ws.screen, ws.cart and ws.cart.get("opened"))
@@ -339,10 +341,8 @@ def test_a_press_beside_a_stopped_game_closes_it_and_opens_no_library(desk):
     ws.wm.play_in_window()
     desk.frames()
     _pick(desk)
-    desk.key("a")                   # the fixture's trap
-    desk.frames()
     card = ws.pause
-    assert card.open and card.stopped
+    assert desk.stopped()
     win = ws.wm.windows["desktop"]
     px = win.x + win.w + 8 if win.x + win.w + 8 < ws.sys_canvas.w else win.x - 8
     py = win.y + 8

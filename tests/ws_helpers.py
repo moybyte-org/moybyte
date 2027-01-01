@@ -317,6 +317,17 @@ def make_drv(ws):
     return host_app.ConsoleDriver(ws)
 
 
+def frames_until(frame, seen, secs=30):
+    """`frame()` until `seen()` answers true, and its answer. A native game
+    runs on a thread of its own: how many frames it takes to read one and
+    show what it made of it is the machine's, so a test waits for what the
+    game shows. A game that never shows it is the red, after `secs`."""
+    till = time.monotonic() + secs
+    while not seen() and time.monotonic() < till:
+        frame()
+    return seen()
+
+
 def settle_badges(ws=None):
     """Serve the achievements process's queued events now (the console's
     next frames would, before they draw, a queue's MOY_EVQ_BATCH a frame),
