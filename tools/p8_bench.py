@@ -294,7 +294,7 @@ def picture(folder, tick):
 def _picture(folder, tick, out):
     """`picture`'s process: the cart on the host's Player, a tick a frame."""
     sys.path.insert(0, os.path.dirname(HERE))
-    from runtime import host_app, lua_binding, moy_carts
+    from runtime import host_app, lua_binding, moy_catalogue
     if not lua_binding.HostLuaRun.available():
         return 0
     with tempfile.TemporaryDirectory(prefix="moy_p8_console_") as work:
@@ -302,7 +302,7 @@ def _picture(folder, tick, out):
         there = os.path.join(ws.carts_root, os.path.basename(os.path.normpath(folder)))
         shutil.copytree(folder, there)
         drv = host_app.ConsoleDriver(ws)
-        ws.open(moy_carts.load(there))
+        ws.open(moy_catalogue.load(moy_catalogue.handle(there)))
         player = ws.run.player
         for _ in range(4 * tick + 60):
             if player.cart_error or player.lua is None:
