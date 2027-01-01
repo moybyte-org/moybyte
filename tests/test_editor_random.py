@@ -541,7 +541,8 @@ class Run:
             self.room.full = False          # room again, and nothing more is done to the game
             want = self.seen()
             held = in_ram(ws)
-            for f in ws.editor_app.project._refused:    # saved now, and no page that shows it is left to ask
+            p = ws.editor_app.project
+            for f in set(p._refused).union(p.unsaved):  # saved now, and no page that shows it is left to ask
                 k = {"sounds.json": "music", "map.moymap": "map", "sprites.moygfx": "paint"}.get(f)
                 if k not in held:
                     want.pop(k, None)
