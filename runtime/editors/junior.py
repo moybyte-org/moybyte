@@ -495,10 +495,10 @@ class Junior:
         open workspace's, as each tab's history is: another opening starts
         with none."""
         project = self.ws.run.project
-        if project.junior is not self:
+        path = self.ws.editor_app._path()
+        if project.junior is not self or self._field[0] != path:
             project.junior = self
             self._let_go()
-        path = self.ws.editor_app._path()
         if self._field[0] != path:
             import moy_carts
             got = self.ws.with_sd(lambda: moy_carts.junior_of(path)) if path else {}
@@ -531,16 +531,15 @@ class Junior:
         self.list, self._read = None, 0
 
     def reset(self):
-        """The Editor was left with its workspace (`Workstation.release_editor`):
-        what reads the game's sheet and levels goes with it, made again at its
-        first use."""
+        """The Editor was left with its workspace (`Workstation.release_editor`)."""
         self._let_go()
-        self._map = self._paint = self._kinds = None
 
     def _let_go(self):
         """Nothing kept of the workspace open before: no picker, no finger's
-        hold, no slide, no sound."""
+        hold, no slide, no sound, and no page that reads its sheet and levels
+        or remembers its kinds, made again at its first use."""
         self.hush()
+        self._map = self._paint = self._kinds = None
         self._note = None
         self.pick = self.touched = self.flash = self.held = self.carry = None
         self._press = self._akey = self._swipe = self._see = self._home = None

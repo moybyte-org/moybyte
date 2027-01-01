@@ -291,3 +291,29 @@ def test_a_new_ground_picture_drawn_again_behind_an_undo_is_ground(child, body):
     _home(c)
     c.fresh()
     assert t in c.j.kinds().drawer(K.GROUND)
+
+
+# -- another game -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("way", ["straight", "window"])
+def test_one_games_things_stay_out_of_another(child, way):
+    c = child()
+    c.do_draw(0, 1, 1)
+    c.do_new(2, 1, 3)
+    c.do_new(1, 1, 4)
+    c.ws.still_now()
+    if way == "window":
+        c.ws.wm.close_window_kind("menu")
+        c.frames(3)
+    c.ws.open_in_editor(next(x for x in c.ws.carts.all if x.get("title") == "Moy's Jump"))
+    c.frames(5)
+    alone = child(start="Moy's Jump", name="b")
+    for d in K.DRAWERS:
+        assert c.j.kinds().drawer(d) == alone.j.kinds().drawer(d)
+    c.take(("tab", "paint"))
+    c.take(("new", K.THINGS))
+    tag = c.j.paintview().pic
+    c.ws.open_in_editor(next(x for x in c.ws.carts.all if x["path"] == c.path))
+    c.frames(5)
+    assert c.ws.cart["path"] == c.path
+    assert "hero" in c.j.kinds().tags() and tag not in c.j.kinds().tags()
