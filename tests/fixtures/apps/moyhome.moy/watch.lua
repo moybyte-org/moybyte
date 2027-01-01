@@ -42,10 +42,14 @@ function chosen_things()
     return out
 end
 
+-- A chosen thing the home no longer names.
+function gone(id, kind, name) return { id = id, kind = kind, name = name, there = false, picks = {}, group = { id } } end
+
 --   Rows(o)          the service's end: o.row(it), an item before it goes; o.gone(), no window is left
 --   r.put(it)        what stands now, or what happened
 --   r.window         "open", "rest", or nil
 --   r.opens(new), r.rests(), r.got(n)    what a window said
+--   r.forget(stays)  of what stands only the rows `stays` is true of are left
 --   r.idle()         whether everything put was read: time for the next part of something long
 --   r.beat()         once a second
 function Rows(o)
@@ -108,7 +112,16 @@ function Rows(o)
         soon()
     end
     function R.idle() return not batch and #queue == 0 end
-    function R.forget() last, order = {}, {} end
+    function R.forget(stays)
+        local had, asked = order, queue
+        order, queue = {}, {}
+        for _, id in ipairs(had) do
+            if stays(last[id]) then order[#order + 1] = id else last[id], moved[id] = nil, nil end
+        end
+        for _, q in ipairs(asked) do
+            if type(q) ~= "string" or last[q] then queue[#queue + 1] = q end
+        end
+    end
     -- A batch nobody read is sent again (a window reads one once), and an empty one now and then: that is
     -- how a window that ended is noticed.
     function R.beat()

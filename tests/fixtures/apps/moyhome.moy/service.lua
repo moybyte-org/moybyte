@@ -14,6 +14,7 @@
 --   line:rooms(ids, done)  the room each is in, by its id: done(rooms), or done()
 --   line.up                signed in, and every one of `ids` told
 --   o.heard(e)             a thing's state object, as a request answers one
+--   o.gone(id)             one of `ids` is not in the home
 --   o.moved(is)            "up", "down" (it opens again by itself) or "refused"
 --                          (the token is wrong, and it never asks again: the
 --                          home counts wrong ones and shuts the address out)
@@ -33,7 +34,7 @@ local Line = {}
 Line.__index = Line
 
 function HomeLine(o)
-    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, moved = o.moved, step = o.step, news = o.news, up = false,
+    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, gone = o.gone, moved = o.moved, step = o.step, news = o.news, up = false,
                           now = 0, tries = 0, at = 0, n = 0, waits = {}, raw = {}, ids = {} }, Line)
 end
 
@@ -122,6 +123,12 @@ function Line:signed_in()
             if why and self.s then self:down() end
         end, function(ev)
             self:entities(ev)
+            for _, id in ipairs(first > 0 and ids or {}) do
+                if self.raw[id] == nil then
+                    self.raw[id] = false
+                    self.gone(id)
+                end
+            end
             wait, first = wait - first, 0
             if not self.up and wait <= 0 then up() end
         end)
@@ -255,7 +262,7 @@ end
 --                          piece() says that the last was taken; the one asked for before is dropped
 --   src.link               "start", "ok", "lost" or, the console itself on no network, "wifi" (it tries again by itself)
 --                          or "refused" (it does not: the home won't let it in)
---   src.heard(item)        called with each item that came, whole
+--   src.heard(item)        called with each item that came, whole; o.gone(id) with one the home hasn't
 --
 -- The home tells by its line where it has one, and is asked by
 -- requests where it has none; `o.all` names what the line is to tell of.
@@ -314,6 +321,7 @@ local MOVE = {
 }
 local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000, bell = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
+local DOUBT = 4000
 
 -- What the home says, as the kind of value it is shown as: a number no measure of a home is past (a sensor
 -- nobody ever set says 3.4e38), and words, nil for none.
@@ -409,25 +417,28 @@ local Src = {}
 Src.__index = Src
 
 -- `o`: address ("http://192.168.1.5:8123"), secret (the name its sign-in or
--- token is kept under, moybyte.sign_in and moybyte.secret_set), heard.
+-- token is kept under, moybyte.sign_in and moybyte.secret_set), heard, gone.
 function HomeAssistant(o)
     local self
     self = setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
-                          step = o.step, lamps = 0,
+                          gone = o.gone or function() end, step = o.step, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
-                          wait = 0 }, Src)
+                          wait = 0, no = 0 }, Src)
     self.all = o.all or {}
     if moybyte.socket then
-        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, news = o.news, heard = function(e)
+        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, news = o.news, gone = self.gone, heard = function(e)
             local it = item_of(e)
-            if it and it.kind ~= "sky" then return self.heard(it) end
-            if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with
-                self.told = it.id .. tostring(it.look) .. tostring(it.value)                -- its days, by request
+            if not it then return self.gone(e.entity_id) end        -- (no such thing any more: its kind was taken away)
+            if it.kind ~= "sky" then return self.heard(it) end
+            local says = it.id .. tostring(it.look) .. tostring(it.value)
+            if self.sky_said ~= says then               -- the weather comes with its days, by request
+                self.sky_said = says
                 if self.due[it.id] then self.due[it.id] = 0 end
             end
         end, moved = function(is)
             if is == "refused" then self:refused() end
-            if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
+            if is == "up" or self.link == "ok" then self.wait = 0 end      -- (is it still there? asked at once)
+            if is == "up" then self.link, self.tries, self.no = "ok", 0, 0 else self:again() end
         end })
         self.line:open(self.all)
     end
@@ -584,12 +595,14 @@ function Src:say(text, done, lang)
 end
 
 function Src:look(done)
-    local items = {}
+    local items, any = {}, false
     self:job({ path = "/api/states", list = JSON.each(function(e)
         local it = item_of(e)
+        any = true
         if it then items[#items + 1] = it end
     end), done = function(ok, why)
         table.sort(items, function(a, b) return a.id < b.id end)
+        ok = ok and any                         -- (a page of something else's holds no thing at all)
         if not ok or not self.line then return done(ok and items, why) end
         self.asks_rooms = { items = items, done = done, till = self.now + 4000 }
     end })
@@ -634,14 +647,21 @@ function Src:picture(id, piece, done)
     self:job({ path = "/api/media_player_proxy/" .. id, raw = piece, left = 256 * 1024, once = true, done = done })
 end
 
+-- The home itself answered: no other machine at its address, and no proxy in its place.
+function Src:good()
+    if self.tries > 0 then self:again() end
+    self.tries, self.no, self.link = 0, 0, "ok"
+end
+
 function Src:poll(id)
     local kind = KINDS[id:match("^[^.]+")]
     -- a request a lamp, and never more of them than leave the rest its turn
     self.due[id] = self.now + math.max(EVERY[kind], kind == "lamp" and self.lamps * 750 or 0)
-    return { path = "/api/states/" .. id, done = function(e)
+    return { path = "/api/states/" .. id, poll = id, done = function(e, why)
+        if why == "none" then self.gone(id) end
         local it = e and item_of(e)
         if kind == "sky" and not (it and it.look) and self.due[id] then self.due[id] = self.now + 20000 end    -- a home that starts
-        if not it then return end
+        if not it then return e and self.gone(id) end
         -- asked before the line opened, it is older than what the line has said since: a smoke
         -- alarm's "off" would end its warning
         if kind ~= "sky" and self.line and self.line.s and self.line.raw[id] then return end
@@ -700,6 +720,8 @@ end
 function Src:tick(ms)
     self.now = self.now + ms
     if self.line then self.line:tick(ms) end
+    -- with no line, what stands is as good as the last answer
+    if self.link == "ok" and self.r and self.now - self.job_t > DOUBT and not (self.line and self.line.up) then self.link = "lost" end
     if self.asks_rooms then self:ask_rooms() end
     if self.asks_who then self:ask_who() end
     if self.r and not (self.reads or self.bit) then self:answer() end
@@ -719,7 +741,7 @@ function Src:answer()
     if self.reads then
         local through, got, why = self.reads()
         if through then self.reads = nil end
-        if through and not j.list then return self:over(j, got, why) end
+        if through and not j.list then return self:told(j, got, why) end
         return self.step()
     end
     local status, bad = r:state()          -- nil and an error's name, or nil while it runs
@@ -730,12 +752,14 @@ function Src:answer()
         return
     end
     if status == 401 or status == 403 then
+        -- one may be about this request alone: the line says whether the home lets it in, and with none a second in a row
+        if status == 401 and not j.once and not (self.line and self.line.up) then
+            self.no, self.wait = self.no + 1, self.now + AGAIN[1]
+        end
         self:over(j, nil, "refused")
-        if status == 401 and not j.guard then self:refused() end
+        if self.no > 1 then self:refused() end
         return
     end
-    if self.tries > 0 then self:again() end
-    self.tries, self.link = 0, "ok"
     if j.list and status == 200 then
         for _ = 1, 8 do
             local piece, cut = r:read()
@@ -754,7 +778,14 @@ function Src:answer()
         end
         return
     end
-    if status ~= 200 then return self:over(j, nil, "answered " .. status) end
+    if status ~= 200 then
+        local said = j.poll and status == 404 and JSON.read(r:body())
+        if type(said) == "table" and said.message then      -- the home's own word for a thing it hasn't
+            self:good()
+            return self:over(j, nil, "none")
+        end
+        return self:over(j, nil, "answered " .. status, j.poll ~= nil or status > 500)
+    end
     if j.raw then
         if not j.raw() then return end
         local piece, cut = r:read()
@@ -773,8 +804,15 @@ function Src:answer()
         self.reads = JSON.slowly(JSON.read, body)
         return self.step()
     end
-    local got, why = JSON.read(body)
-    return self:over(j, got, why)
+    self:told(j, JSON.read(body))
+end
+
+function Src:told(j, got, why)
+    if j.poll then
+        if type(got) ~= "table" or got.entity_id ~= j.poll then return self:over(j, nil, why or "not the home", true) end
+        self:good()
+    end
+    self:over(j, got, why)
 end
 
 function Src:next()
@@ -806,10 +844,10 @@ local BEAT, SOON, LATE = 1000, 40, 1500 -- ms: its step; a look at a request's a
 -- What calls somebody.
 local bells
 local known, fresh, rings, ring_n = {}, {}, {}, 0       -- of a warning "told" or "seen"; those not told yet; rings not told yet
-local names, src = {}, nil
+local chosen, src = {}, nil             -- what the person chose, by its id
 local rows, warns
 
-local function name(it) return names[it.id] or it.name or it.id end
+local function name(it) return chosen[it.id] and chosen[it.id].name or it.name or it.id end
 
 local telling = false
 local function tell()
@@ -861,6 +899,8 @@ local function warning(it)
     end
 end
 local function heard(it)
+    local c = chosen[it.id]
+    if c and c.kind ~= it.kind then it = gone(c.id, c.kind, c.name) end        -- (a leak sensor that is a plain switch now)
     if it.kind == "bell" then return bells.heard(it) end
     local w = warning(it)
     if w then
@@ -883,6 +923,9 @@ local function link(is)
     local up = src ~= nil and src.line ~= nil and src.line.up
     if said == is .. tostring(up) then return end
     said = is .. tostring(up)
+    if is ~= "ok" and is ~= "start" then        -- what stood is not known to stand
+        rows.forget(function(it) return it.kind == "house" or warns.known[it.id] ~= nil end)
+    end
     rows.put({ kind = "link", id = "link", is = is, up = up })
 end
 local function wanted() return rows.window and all or call end
@@ -896,10 +939,10 @@ local function take()
     local this = {}
     moybyte.after(1, function()
         if opening ~= this then return end
-        all, call, names = {}, {}, {}
+        all, call, chosen = {}, {}, {}
         for _, it in ipairs(chosen_things() or {}) do
             if not it.off then
-                all[#all + 1], names[it.id] = it.id, it.name
+                all[#all + 1], chosen[it.id] = it.id, it
                 if calls(it.id, it.kind) then call[#call + 1] = it.id end
             end
         end
@@ -910,7 +953,10 @@ local function take()
             local let = type(address) == "string" and (signed or moybyte.secret_has("home"))
             if let and #wanted() > 0 then
                 renewed = signed and (renewed or Renewals()) or nil
-                src = HomeAssistant({ address = address, secret = "home", all = wanted(), heard = heard, step = more, news = more,
+                src = HomeAssistant({ address = address, secret = "home", all = wanted(), heard = heard, gone = function(id)
+                    local c = chosen[id]
+                    if c then heard(gone(id, c.kind, c.name)) end
+                end, step = more, news = more,
                                       talker = type(talker) == "string" and talker or nil })
                 src:watch(wanted())
                 link()
@@ -945,7 +991,7 @@ local window_n = 0                      -- which window asks: one that went is a
 local ASKS = {
     act = function(done, id, verb, v) if not src:act(id, verb, v, done) then done(nil, "none") end end,
     guard = function(done, id, verb, code)
-        if not names[id] or not src:guard(id, verb, code, done) then done(nil, "none") end      -- (chosen, or not touched)
+        if not chosen[id] or not src:guard(id, verb, code, done) then done(nil, "none") end      -- (chosen, or not touched)
     end,
     say = function(done, text, lang) src:say(text, done, lang) end,
     who = function(done, address) home_at(address):who(function(user)

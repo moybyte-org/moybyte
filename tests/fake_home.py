@@ -411,10 +411,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             """What moved since it was last told, as Home Assistant writes it."""
             while home.up and not gone_:
                 time.sleep(0.02)
-                for id_, follows in list(sent.items()):
-                    diff = {}
+                for id_, (follows, asked) in list(sent.items()):
+                    diff, gone_now = {}, [k for k in follows if k not in home.states]
+                    came = {k: small(home.states[k]) for k in asked if k not in follows and k in home.states}
+                    for k in gone_now:
+                        del follows[k]
+                    follows.update(came)
+                    if gone_now or came:
+                        say(id=id_, type="event", event={**({"a": came} if came else {}), **({"r": gone_now} if gone_now else {})})
                     for k, was in follows.items():
-                        now = small(home.states[k])
+                        e = home.states.get(k)
+                        now = small(e) if e else was
                         if now == was:
                             continue
                         more = {x: v for x, v in now["a"].items() if was["a"].get(x, ...) != v}
@@ -424,8 +431,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                         follows[k] = now
                     if diff:
                         say(id=id_, type="event", event={"c": diff})
-            if not gone_:
+            try:
                 self.connection.shutdown(socket.SHUT_RDWR)      # no goodbye
+            except OSError:                     # (gone already)
+                pass
         threading.Thread(target=changes, daemon=True).start()
         try:
             say(type="auth_required", ha_version="2026.12.3")
@@ -461,8 +470,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if kind == "subscribe_entities" and home.line == "whole":
             has = {k: small(home.states[k]) for k in msg["entity_ids"] if k in home.states}
             result(True)
-            say(id=id_, type="event", event={"a": has})
-            sent[id_] = has
+            say(id=id_, type="event", event={"a": has} if has else {})
+            sent[id_] = has, msg["entity_ids"]
         elif kind == "call_service":
             data = msg.get("service_data") or {}
             home.asked.append(("LINE", "/api/services/%s/%s" % (msg["domain"], msg["service"]), data))

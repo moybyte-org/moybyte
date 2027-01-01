@@ -266,7 +266,7 @@ def test_what_waits_as_the_home_refuses_is_told_so_and_so_is_what_comes_after(ap
     app.lua("""TOLD = {}
         local function put(what) return function(got, why) TOLD[#TOLD + 1] = what .. (got == nil and " " .. tostring(why) or " got") end end
         A:act({ 'light.hall_light' }, 'off', nil, put('first')) A:say('pause the music', put('second')) A:look(put('third')) LATER = put('later')""")
-    app.tick(until="#TOLD == 3")
+    app.tick(until="#TOLD == 3 and A.link == 'refused'")
     assert sorted(app.value("table.concat(TOLD, ',')").split(",")) == ["first refused", "second refused", "third refused"]
     n = len(app.home.asked)
     app.lua("A:say('pause the music', LATER)")
