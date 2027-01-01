@@ -61,6 +61,9 @@ function Line:close()
     self.s, self.up = nil, false
 end
 
+-- The home has begun to say how all of it stands, and isn't through.
+function Line:begun() return self.s ~= nil and not self.up and next(self.raw) ~= nil end
+
 function Line:down(why)
     local waits = self.waits
     self:close()
@@ -958,6 +961,7 @@ local house, housed, stands, said = Housing(), false, nil, nil
 local more, soon
 
 local function link(is)
+    if src and src.link == "lost" and src.line and src.line:begun() then return end      -- (said to be lost after that, all it told now would go)
     is = is or not src and "start" or signed and (let_in() == OUT or let_in() == ENDED) and "out"
         or signed and src.link == "refused" and "lost" or src.link
     local up = src ~= nil and src.line ~= nil and src.line.up

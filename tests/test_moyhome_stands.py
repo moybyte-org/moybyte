@@ -1,6 +1,8 @@
 """What Moy Home shows of the home is how it stands now, or it is shown as not there: with the home gone, with
 something else at its address, and of a thing the home has no more."""
 
+import threading
+
 import pytest
 
 from moyhome_glass import LAMP, LOCK, PLAYER, Glass
@@ -120,3 +122,22 @@ def test_what_became_nothing_goes(glass):
     glass.until(lambda: glass.s("song") == "Paper Boats" and glass.s("volume") == "30")
     glass.say(PLAYER, media_title=None, volume_level=None)
     glass.until(lambda: glass.s("song") == "Nothing playing" and glass.s("volume") == "0")
+
+
+def test_what_a_home_tells_as_it_comes_back_is_not_taken_for_lost(glass):
+    """A request from before gives up while the new line is half through telling how all stands."""
+    told, go_on = [], threading.Event()
+
+    def instead(handler, method, msg, *a):
+        if method == "LINE" and msg["type"] == "subscribe_entities":
+            told.extend(msg["entity_ids"])
+            if LOCK in told:
+                go_on.wait(20)
+        return False
+    glass.home.instead = instead
+    glass.slowly(10 ** 9)
+    glass.cut()
+    glass.until(lambda: LAMP in told and LOCK in told)
+    glass.rest(5)
+    go_on.set()
+    glass.until(lambda: glass.link() == "ok" and glass.lua("home_now().lights.at['%s'].there" % LAMP) == "true" and _lock(glass) == "Locked", 3)
