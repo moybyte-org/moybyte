@@ -940,10 +940,10 @@ class EditorApp:
             # PLAY on Config = the old GO (fix B retired that button): re-run the cart
             # with the freshly-tuned config AND persist config.json. Config binds at
             # _start (make_api), so a re-start is what makes card edits take effect;
-            # _save_config commits them (mirrors ws.saves.apply()). Only persist on a clean
+            # save_tab commits what changed. Only persist on a clean
             # start so a crash doesn't overwrite config with a half-applied edit.
             if ws.cart is not None and ws.start():
-                ws.saves.save_config()
+                self.save_tab("cards")
         project = ws.run.project
         if ws.cart is not None and self.tab not in ("code", "blocks", "scene", "cards") \
                 and (restart or owed or ws.run.player.pid is None or project.play_world()):

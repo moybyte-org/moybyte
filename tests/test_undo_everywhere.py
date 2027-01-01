@@ -638,6 +638,74 @@ def test_undo_past_a_games_first_actor_shows_none(tmp_path):
     assert ws.history.redo() and len(ws.scene_ui.sceneedit.rows) == 1
 
 
+def _with_settings(tmp_path, config=None):
+    """A game whose settings stand in its manifest, as the shipped ones' do."""
+    ws = _fresh(tmp_path, "py")
+    path = Path(_cart(ws)["path"])
+    man = json.loads((path / "manifest.json").read_text())
+    man["moybyte"]["config"] = {"spd": 7, "lives": 4}
+    (path / "manifest.json").write_text(json.dumps(man))
+    if config is None:
+        (path / "config.json").unlink(missing_ok=True)
+    else:
+        (path / "config.json").write_text(json.dumps(config))
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "cards")
+    return ws
+
+
+@pytest.mark.parametrize("config", (None, {"spd": 5}), ids=("no file", "a file of some"))
+def test_undo_in_config_gives_back_the_settings_the_game_came_with(tmp_path, config):
+    ws = _with_settings(tmp_path, config)
+    p = ws.run.project
+    came = dict(p.config)
+    assert came["lives"] == 4
+    p.record_config("spd", p.config["spd"], 9)
+    p.config["spd"] = 9
+    _idle(ws)
+    ws = _then(ws, tmp_path, "cards", "restarted")
+    assert ws.run.project.config == dict(came, spd=9)
+    assert ws.history.undo()
+    assert ws.run.project.config == came and ws.cart["cfg"] == came
+    _idle(ws)
+    assert moy_carts.load(_cart(ws)["path"])["cfg"] == came
+
+
+def test_play_from_config_with_nothing_changed_makes_no_undo_step(tmp_path):
+    ws = _with_settings(tmp_path)
+    files = _holds(ws)
+    ws.editor_app.leave()
+    _frames(ws)
+    assert _holds(ws) == files and ws.history.can_both() == (False, False)
+
+
+def test_undo_and_redo_in_config_walk_the_setting_and_the_title(tmp_path):
+    """A setting in one visit, the title in the next: undone to the start and
+    done again to the end, on the screen and in the files."""
+    ws = _with_settings(tmp_path)
+    p = ws.run.project
+    p.record_config("spd", 7, 9)
+    p.config["spd"] = 9
+    _idle(ws)
+    ws.home.go_home()
+    _frames(ws)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "cards")
+    p = ws.run.project
+    assert p.commit_manifest(title="Table 2")
+    _idle(ws)
+    for verb in ("undo", "undo", "redo", "redo"):
+        assert getattr(ws.history, verb)(), verb
+        _frames(ws)
+    _idle(ws)
+    assert (ws.cart["title"], p.config["spd"]) == ("Table 2", 9)
+    got = _holds(ws)
+    assert (got["title"], got["cfg"]["spd"]) == ("Table 2", 9)
+
+
 def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
     ws = _open(tmp_path, "blocks", "code")
     for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):

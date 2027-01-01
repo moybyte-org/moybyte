@@ -704,7 +704,8 @@ class HistoryRouter:
                     fresh["blocks"] = json.loads(text)
                     fresh["blocks"]["owed"] = 1     # main.py is made of it again
                 elif f == "config.json":
-                    fresh["cfg"] = json.loads(text) if text is not None else {}
+                    fresh["cfg"] = self.store.call(
+                        lambda text=text: moy_carts.read_config(fresh["path"], text))
                 elif f == "sounds.json":
                     fresh["sounds"] = json.loads(text) if text is not None else None
                 elif f == fresh.get("main", "main.py"):
@@ -748,6 +749,10 @@ class HistoryRouter:
                 fresh.pop(k, None)
         if files is None or "config.json" in files or "manifest.json" in files:
             p.config = dict(fresh.get("cfg", {}))
+            if files is None or "config.json" in files:
+                p.config_owed = False
+            if files is None or "manifest.json" in files:
+                p.meta_owed = False
             p.reset_config_history()    # #111 phase 4: fresh baseline post-walk
         if "sprites" in art:
             p.take_sheet(ws.build_sheet())

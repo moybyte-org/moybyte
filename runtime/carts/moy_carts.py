@@ -412,6 +412,19 @@ def scan(root=CARTS_DIR):
     return out
 
 
+def read_config(cart_dir, text):
+    """The settings of the cart at `cart_dir` where its config.json holds
+    `text`, or is not there (None): over those its manifest comes with, as
+    `load` reads them."""
+    try:
+        cfg = dict(vendor(json.loads(_read_recover(cart_dir + "/manifest.json"))).get("config") or {})
+    except (OSError, ValueError, TypeError):
+        cfg = {}
+    if text is not None:
+        cfg.update(json.loads(text))
+    return cfg
+
+
 def save_config(cart):
     """Persist a cart's edited config back to its config.json (needs cart['path'])."""
     _write_atomic(cart["path"] + "/config.json", json.dumps(cart["cfg"]))
