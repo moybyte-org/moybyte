@@ -885,11 +885,14 @@ def perf_blocks(rows):
 
 def suite_notes(rows):
     """The lines that say where a suite found its console away from its desk
-    and brought it back, and which folders it took off the store or left
-    there: no failure, and never silent."""
+    and brought it back, which folders it took off the store or left
+    there, and what of its record one reading does not settle
+    (perf_pass.notes): no failure, and never silent."""
     return [line for r in rows for line in
             ["%s: brought back to its desk, %s" % (r.name, text) for text in r.brought]
-            + ["%s: the store %s" % (r.name, text) for text in r.store]]
+            + ["%s: the store %s" % (r.name, text) for text in r.store]
+            + ["%s: %s" % (r.name, text) for text in
+               (perf_pass.notes(r.perf, r.verdicts) if r.perf and r.verdicts else ())]]
 
 
 # -- the table ----------------------------------------------------------------

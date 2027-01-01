@@ -241,6 +241,15 @@ def left_as_found(request):
                     % (request.node.name, "; ".join(left)), pytrace=False)
 
 
+@pytest.fixture(autouse=True)
+def spent(request):
+    """Each check's own cost to the ledger, and the timers it leaves, by its name
+    in the record (`perf.spent_by`)."""
+    yield
+    if "board" in request.fixturenames:
+        perf.spent_by(request.getfixturevalue("board"), request.node.name)
+
+
 CARD_OFF = "the card is turned off in Settings"
 # Use SD card as the board keeps it (moy_kernel.card): read once a session,
 # where a check that needs the card first asks.

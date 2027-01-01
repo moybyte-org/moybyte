@@ -71,10 +71,11 @@ class Run:
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
-        self.covers_owed = False  # a cover was refused, and the cards not looked at since
+        self.covers_owed = False  # a cover was refused or dropped, and the cards not looked at since
         self.forced_at = []       # [(boot, {key: n})]: each `forcing` block's, by its boot
         self.sites = {}           # "start", "end": each probe's PSRAM census by function
         self.late = {}            # "start", "end": THE MARK's (lost, rows) at each probe
+        self.spent = [0, 0, 0.0]  # the ledger's drops, its refusals and the boot at the last look (`spent_by`)
 
 
 RUN = Run()
@@ -272,7 +273,7 @@ def gate_keys(keys):
             continue
         v = perf_pass.verdict(records, rec, key, m, accepts)
         if v["flag"] in perf_pass.FAILS:
-            worse.append((key, m["value"], v["baseline"], v["band"]))
+            worse.append((key, v["value"], v["baseline"], v["band"]))
     RUN.worse.extend(n for n, _v, _b, _bd in worse)
     return worse
 
@@ -304,6 +305,39 @@ def worse_text(worse):
                      for n, v, b, bd in worse)
 
 
+# What each check cost the ledger and which timers stood at its end: the session's
+# figures name no check, and one of either that a run shows and the next does not
+# is found by name alone.
+_SPENT = ("(lambda s, W: (s[10], s[9], [(w[1], w[3], str(w[5]).split(' at ')[0]) for w in W]))"
+          "(__import__('moy_mem').stats(), __import__('moybyte').WAKES.list)")
+
+
+def spent_by(board, name):
+    """The drops and cache refusals the ledger counted since the last look, and
+    the wakes that stand, under check `name` in the record's conditions
+    (`ledger by check`, `wakes by check`: a check that changed neither has
+    no row)."""
+    if RUN.start is None or not (glass.has("caches") and glass.has("console")):
+        return
+    got = board.pyval(_SPENT, timeout=20)
+    if got is None:
+        return
+    drops, refused, wakes = got
+    d0, r0, b0 = RUN.spent
+    now = boot(board)
+    fresh = not same_boot(b0, now)
+    if fresh:
+        d0 = r0 = 0
+    if fresh or drops != d0 or refused != r0:
+        RUN.conditions.setdefault("ledger by check", []).append(
+            [name, drops - d0, refused - r0] + (["boot"] if fresh else []))
+    rows = RUN.conditions.setdefault("wakes by check", [])
+    wakes = sorted([list(w) for w in wakes], key=str)
+    if (rows[-1][1] if rows else []) != wakes:
+        rows.append([name, wakes])
+    RUN.spent = [drops, refused, now]
+
+
 # The ledger's counts a check can make on purpose, by their place in
 # moy_mem.stats() (runtime/boot/dev_channel.py's LEDGER_FIELDS).
 FORCED = {"refused": 7, "cache_refused": 9, "drops": 10}
@@ -333,6 +367,27 @@ def forcing(board):
         RUN.forced_at.append((boot(board), made))
         for key, n in made.items():
             RUN.forced[key] = RUN.forced.get(key, 0) + n
+
+
+@contextlib.contextmanager
+def launching(board, title):
+    """`title`'s launch beside what else runs, to its end. A run's need is a
+    reservation the unheld caches give way to before Python would be stopped
+    for it (memory_budget.md, decision 6; native/moy_play/moy_play_stop.c), a
+    dropped one costing the repaint a launch makes anyway: how many go is how
+    far the free PSRAM fell short that day, not what the session lost. So its
+    drops come out of the session's count, by name in the record's
+    conditions, and every card has its picture again (`covers_back`). Its
+    refusals stay the session's."""
+    read = "__import__('moy_mem').stats()[%d]" % FORCED["drops"]
+    before = board.pyval(read, strict=True)
+    yield
+    n = board.pyval(read, strict=True) - before
+    if n:
+        RUN.forced_at.append((boot(board), {"drops": n}))
+        told = RUN.conditions.setdefault("dropped_by_launch", {})
+        told[title] = told.get(title, 0) + n
+        RUN.covers_owed = True
 
 
 # THE REFUSALS BY DESIGN: caches asked for as things to take or do without. The home's kept frame and its
@@ -416,8 +471,8 @@ _CARDS_END = "ws.launcher.cover_for = ws._g.pop('_cover_for')"
 
 
 def covers_back(board):
-    """Where a cover was refused since the last call and the home is in front
-    with nothing running: every card in view has its picture, and had it on
+    """Where a cover was refused or a launch dropped caches since the last call
+    and the home is in front with nothing running: every card in view has its picture, and had it on
     the glass before this asked the home to paint. Another screen in front
     leaves it owed to the next check's end."""
     if not RUN.covers_owed:
@@ -436,7 +491,7 @@ def covers_back(board):
         board.pyexec(_CARDS_END, strict=True)
     now = board_tool.grab(board, rect=band)
     RUN.covers_owed = False
-    print("%s: covers were refused; the cards in view now: %s" % (glass.BOARD, cards))
+    print("%s: covers were refused or dropped; the cards in view now: %s" % (glass.BOARD, cards))
     assert cards and all(cards.values()), "cards without their picture: %s" % sorted(
         t for t, has in cards.items() if not has)
     assert was == now, "a card stood without its picture until the home painted again"
