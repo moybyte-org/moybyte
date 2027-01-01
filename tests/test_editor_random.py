@@ -461,7 +461,7 @@ class Run:
         elif op == "sync":              # the shelf read again: nothing of its own is taken for another's
             ws.carts.synced()
             frames(ws, 1)
-            if ws.confirm.open or app.asked() or "changed" in str(ws.notice_up):
+            if ws.confirm.open or app.asked or "changed" in str(ws.notice_up):
                 raise Bad("the Editor takes its own save for somebody else's: %s" % (ws.notice_up,))
         elif op == "beside" and self.desk:
             # another game opened in front of the Editor, looked at, and the Editor's window pressed

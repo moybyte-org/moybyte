@@ -895,7 +895,7 @@ class HistoryRouter:
         True where the pass is spent, by a collection or main.py's last piece."""
         ws = self.ws
         p = ws.run.project
-        if app is not None and app.asked():
+        if app is not None and app.asked is not None:
             return                        # whose change stays: no save before the answer
         away = app is not None and app.owes and app.strayed()
         while True:                     # the front cart's, then the Editor's behind it

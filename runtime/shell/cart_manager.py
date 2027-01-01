@@ -358,7 +358,7 @@ class CartManager:
         read again, as an opening reads only what an entry lacks."""
         for c in self.all:
             if c is not cart and c.get("path") == cart["path"]:
-                new = self.store.call(lambda: moy_carts.entry(cart["path"]))
+                new = self.store.call(lambda: moy_catalogue.entry(c["h"]))
                 if new:
                     new.pop("icon_rows", None)
                     c.update(new)

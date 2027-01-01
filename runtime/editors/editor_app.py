@@ -196,7 +196,7 @@ class EditorApp:
         self.restart_owed = False
         self.start_owed = ()
         self._tab_was = None    # the tab another cart's opening closed (`put_by`)
-        self._asked = None      # the files the person is asked about (`files_moved`)
+        self.asked = None       # the files the person is asked about, whose change stays (`files_moved`)
         # The theme mode (runtime/editors/theme_editor.py): the theme package open in
         # place of a cart (a ThemeDoc, else None), where Done returns to, and
         # the tab the Editor held before it.
@@ -257,7 +257,7 @@ class EditorApp:
         if project is not self.project:
             self.restart_owed, self.start_owed = False, ()      # the game's before it
         self.project = project
-        self._tab_was = self._asked = None
+        self._tab_was = self.asked = None
         project.look()
         ws = self.ws
         h = project.cart.get("h") if project.cart else None
@@ -1344,7 +1344,8 @@ class EditorApp:
             if not p.cart:
                 return True
             return (not p.config_owed and not p.meta_owed
-                    and dict(p.config) == dict(p.cart.get("cfg") or {})
+                    and ("cfg" not in p.cart        # let go behind another cart (`CartManager.reslim`)
+                         or dict(p.config) == dict(p.cart["cfg"] or {}))
                     and _quiet(p._config_hist))
         return False                 # unknown tab: commit as before
 
@@ -1378,7 +1379,7 @@ class EditorApp:
         is made till they answer: one that can't wait (the Editor left, a
         restart) keeps theirs."""
         p = self.project
-        if p is None or not p.cart or p.cart.get("gone") or self.theme is not None or self._asked:
+        if p is None or not p.cart or p.cart.get("gone") or self.theme is not None or self.asked:
             return
         moved = p.moved()
         if not moved:
@@ -1387,16 +1388,12 @@ class EditorApp:
         held = ws.history.owed_files()
         if not p.read_only and (moved.intersection(p.unsaved) or moved.intersection(held)
                                 or any(self._under(t, moved) for t in self.unsaved())):
-            self._asked = moved
+            self.asked = moved
             ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "file"),
                               lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
         elif self._tab_was is None:     # (else `come_back` asks again)
             self._take_files(moved, False)
             ws.notices.notice(MOVED, "The Editor shows it as it is now.")
-
-    def asked(self):
-        """Whether the person is asked whose change stays (`files_moved`)."""
-        return self._asked is not None
 
     def _under(self, tab, moved):
         """Whether one of the `moved` files is tab `tab`'s."""
@@ -1405,7 +1402,7 @@ class EditorApp:
     @_owned
     def _whose(self, mine):
         """`files_moved`'s question answered."""
-        moved, self._asked = self._asked, None
+        moved, self.asked = self.asked, None
         if moved:
             self._take_files(moved, mine)
 
@@ -1588,7 +1585,7 @@ class EditorApp:
         it lets go of the project, and of Junior with it."""
         self.leave_project()
         self.project = None
-        self._tab_was = self._code_seen = self._asked = None
+        self._tab_was = self._code_seen = self.asked = None
 
     def forget_head(self):
         """Its head row's page is let go (`Workstation.forget_editor_pages`):
@@ -1662,7 +1659,7 @@ class EditorApp:
             self.ws.history.settle()
             p.unsaved.clear()
             return
-        if self._asked is not None:
+        if self.asked is not None:
             if finish:
                 self._whose(True)
             return
