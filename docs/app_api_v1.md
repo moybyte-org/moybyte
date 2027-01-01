@@ -290,7 +290,8 @@ since 25, samples before. Level 34 is what the review of 25 to 33 changed (owner
 `secret=` for any server; `moybyte.picture.hour` and `.depth` (were `moybyte.hour` and `.depth`); `moybyte.sun` with
 both times at once, `moybyte.installed` in rows, `moybyte.idle` whatever plays, `announce_err` (was `say_err`); True or
 False from `lit`, `secret_has`, `sign_in`, `front`, `open_app`, `open_with`, `share` and `pick`; `theme.home` and
-`cards cols=` beside a `look=` gone, and the UI words §3 lists. A console
+`cards cols=` beside a `look=` gone, and the UI words §3 lists. Level 35 is a
+drawing's colour runs. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -896,6 +897,9 @@ says a store file was written. A put or a drop runs in a handler (S06).
 A drawing (level 29) is a file of shapes, `"MSHP"` then the records
 `native/moy_gfx/moy_backdrop.h` lays out, smooth at any size and dithered
 where the glass has fewer colours.
+A shape's paint can be a colour run (level 35), across it at any angle or round its middle, each of its stops
+with an alpha of its own: a glow or a lit ball is one shape. A console below that level draws nothing of a
+drawing that holds one.
 Its `move` records (level 32) carry the shapes after them along, drift, fall or sway, and
 in a Lua app they go on by themselves while the drawing shows, 30 times a
 second at most, drawn in their places alone: not under a finger or while pages

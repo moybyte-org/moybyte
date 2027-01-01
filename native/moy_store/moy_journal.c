@@ -1905,6 +1905,9 @@ int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
         }
         return -rc;
     }
+    if (n == 0 && (how & MOY_JSAVE_DONE)) {
+        return moy_journal_done(cart);  // of a step its group's saves made
+    }
     if (how & (MOY_JSAVE_BASE | MOY_JSAVE_MARK)) {
         const char *names[MOY_JSAVE_FILES];
         size_t k = 0;
