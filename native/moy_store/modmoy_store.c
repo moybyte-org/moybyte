@@ -839,11 +839,45 @@ static void cat_note(void *ctx, const char *what, const char *path,
     }
 }
 
+static mp_obj_t held(mp_obj_t d, qstr k) {
+    mp_map_elem_t *el = mp_map_lookup(mp_obj_dict_get_map(d), MP_OBJ_NEW_QSTR(k), MP_MAP_LOOKUP);
+    return el != NULL ? el->value : MP_OBJ_NULL;
+}
+
+static int is_text(mp_obj_t v, const char *p, size_t n) {
+    size_t vn = 0;
+    const char *t = v != MP_OBJ_NULL && mp_obj_is_str(v) ? mp_obj_str_get_data(v, &vn) : NULL;
+    return t != NULL && vn == n && memcmp(t, p, n) == 0;
+}
+
+// The manifest's text `f` as field `k`, the object `d` has where it says the same.
+static void put_text(mp_obj_t d, qstr k, moy_cat_json_t f, qstr dflt) {
+    char t[64];
+    if (f.v != NULL && *f.v == '"' && moy_json_strlen(f.v, f.e) <= sizeof t
+        && is_text(held(d, k), t, moy_json_str(f.v, f.e, t))) {
+        return;
+    }
+    put(d, k, json_or(f, MP_OBJ_NEW_QSTR(dflt)));
+}
+
 // What the Editor writes of a cart's manifest: its name, its author and its
-// levels.
+// levels. A launch reads an entry again that nobody wrote since, and keeps what
+// it holds.
 static void put_made(mp_obj_t d, const moy_cat_entry_t *e) {
-    put(d, MP_QSTR_title, json_or(e->title, MP_OBJ_NEW_QSTR(MP_QSTR_cart)));
-    put(d, MP_QSTR_author, json_or(e->author, MP_OBJ_NEW_QSTR(MP_QSTR_)));
+    put_text(d, MP_QSTR_title, e->title, MP_QSTR_cart);
+    put_text(d, MP_QSTR_author, e->author, MP_QSTR_);
+    mp_obj_t was = held(d, MP_QSTR_scene_names);
+    if (was != MP_OBJ_NULL && mp_obj_is_type(was, &mp_type_list)) {
+        size_t n, i = 0;
+        mp_obj_t *v;
+        mp_obj_list_get(was, &n, &v);
+        while (n == e->scenes_n && i < n && is_text(v[i], e->scenes[i], e->scene_n[i])) {
+            i++;
+        }
+        if (n == e->scenes_n && i == n) {
+            return;
+        }
+    }
     mp_obj_t sn = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < e->scenes_n; i++) {
         mp_obj_list_append(sn, new_str(e->scenes[i], e->scene_n[i]));
