@@ -356,3 +356,19 @@ def test_play_and_home_in_one_frame_go_home(child, body):
     assert not c.ws.editor_app.junior
     c.fresh()
     assert _rules(c) == ["press:b"]
+
+
+# -- a press that changes nothing ------------------------------------------------------------
+
+@BODIES
+def test_the_lit_instrument_tapped_again_is_no_step(child, body):
+    from runtime import junior_music, moy_journal
+    c = child(body, "Moy's Jump")
+    c.take(("tab", "music"))
+    wave = c.j.musicview()._wave()
+    lit = next(i for i, row in enumerate(junior_music.INSTRUMENTS) if row[1] == wave)
+    n = len(moy_journal.journal_list(c.path))
+    c.take(("inst", lit))
+    c.frames(3)
+    c.ws.still_now()
+    assert len(moy_journal.journal_list(c.path)) == n and not c.j.can_undo()

@@ -479,7 +479,9 @@ class JuniorMusic(_ClipHost):
                 s["drums"][t[1]] = (s["drums"][t[1]] + 1) % 3
             self.edit(cyc)
         elif kind == "inst":
-            self.edit(lambda s: s.__setitem__("wave", INSTRUMENTS[t[1]][1]))
+            wave = INSTRUMENTS[t[1]][1]
+            if wave != self._wave():        # the lit one again is no step of Undo
+                self.edit(lambda s: s.__setitem__("wave", wave))
         elif kind == "drums":
             self.edit(lambda s: s.__setitem__("on", not s["on"]))
         elif kind == "hear":
