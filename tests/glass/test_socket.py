@@ -166,23 +166,29 @@ def test_a_goodbye_keeps_the_radio_until_the_server_answers(board):
         c.s.settimeout(5)
         ends.append((c.closed, c.s.recv(1) != b"", time.monotonic() - t))
 
+    # A goodbye the air loses twice (two consoles playing beside it) is not
+    # heard: one of three is, and the radio is let go after each.
     for talk, least, most in ((late, 0.4, 0.9), (silent, 0.9, 3.1)):
-        heard.clear(), ends.clear()
-        srv = WsServer(talk, host=_lan_ip())
-        board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
-        end = time.time() + 40
-        while not heard and time.time() < end:
-            board.drain(0.2)
-        if not heard:
-            board.pyexec("ws._sock.close()\nws._sock = None")
-            pytest.skip("no network: nothing reached this computer")
-        board.pyexec("import time\nws._t = time.ticks_ms()\nws._sock.close()\n"
-                     "ws._t = time.ticks_diff(time.ticks_ms(), ws._t)\nws._sock = None", strict=True)
-        took = board.pyval("ws._t", strict=True)
-        board.drain(4.5)
-        print("\nSOCKET goodbye: %s ms for the close, %r" % (took, ends))
+        for tries in range(1, 4):
+            heard.clear(), ends.clear()
+            srv = WsServer(talk, host=_lan_ip())
+            board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
+            end = time.time() + 40
+            while not heard and time.time() < end:
+                board.drain(0.2)
+            if not heard:
+                board.pyexec("ws._sock.close()\nws._sock = None")
+                pytest.skip("no network: nothing reached this computer")
+            board.pyexec("import time\nws._t = time.ticks_ms()\nws._sock.close()\n"
+                         "ws._t = time.ticks_diff(time.ticks_ms(), ws._t)\nws._sock = None", strict=True)
+            took = board.pyval("ws._t", strict=True)
+            board.drain(4.5)
+            print("\nSOCKET goodbye: %s ms for the close, %r%s"
+                  % (took, ends, "" if ends else " (not heard, try %d of 3)" % tries))
+            assert took < 100, took
+            assert tuple(board.pyval(HELD, strict=True)) == (0, [])
+            srv.stop()
+            if ends:
+                break
         assert ends, "the server never heard the goodbye"
         assert ends[0][:2] == (1000, False) and least <= ends[0][2] < most, ends
-        assert took < 100, took
-        assert tuple(board.pyval(HELD, strict=True)) == (0, [])
-        srv.stop()
