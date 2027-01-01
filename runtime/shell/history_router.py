@@ -133,7 +133,7 @@ def _art_of(files, main):
 CODE_UNDO_MAX = 64              # the code tab's undo steps in RAM
 CODE_REST_MS = 700              # no edit for this long: the blocks' main.py is made...
 CODE_FRAME_MS = 12              # ...this much of it a frame (ProjectStore.make_code)
-HEAP_LAST = 32 * 1024           # ...and a heap that gave out this is collected before its last piece
+HEAP_LAST = 32 * 1024           # ...and one that gave out this is collected before a step that asks (blocks.FRESH)
 RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
 
@@ -884,8 +884,9 @@ class HistoryRouter:
             p.saver_look()
             if p.code_owed() and not self.pointer_down and not p.saver_busy():
                 if not self.rests(p):
-                    # collected before its last piece starts the saver's writes
-                    if ws.heap_spent(HEAP_LAST) if p.writes_next else ws.heap_spent():
+                    # collected before a long text is made, and before the last piece starts
+                    # the saver's writes
+                    if ws.heap_spent(HEAP_LAST) if p.fresh_next else ws.heap_spent():
                         return True
                     if p.make_code(CODE_FRAME_MS):
                         return True

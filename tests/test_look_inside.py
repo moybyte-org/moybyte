@@ -53,7 +53,7 @@ def _input_frame(ws):
     """The frame after an input reached the Editor's tab: it arms the idle
     debounce (`console_input`), and the frame's tick asks it."""
     ws.history.edit_ms = _ticks_ms()
-    ws.history.idle_tick()
+    ws.history.idle_tick(ws.editor_app)
 
 
 def _paint_a_pixel(ws):

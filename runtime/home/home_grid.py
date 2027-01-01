@@ -577,7 +577,9 @@ class Launcher:
 
     def band_cancel(self):
         """The gesture on the band ends untapped (a long press took it)."""
-        self._band_host().clear()
+        h = self._band_host()
+        h.press_end()       # (the engine's half: a resting mouse would tap the card under the menu)
+        h.clear()
 
     # -- cells ----------------------------------------------------------------
 

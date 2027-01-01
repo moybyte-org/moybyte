@@ -67,7 +67,6 @@ COMMIT_LOG_MS = 500
 GONE = "It was deleted"          # why nothing is saved into a cart no longer there
 # The wait before main.py is tried again where the heap or the store had no room.
 CODE_AGAIN_MS = 5000
-WRITES = 1                      # `_make_steps`: its next piece hands main.py to the saver
 # What the store's saver has not answered, of every project, oldest first. It is
 # one for all, and so is the numbering.
 _OUT = []
@@ -438,7 +437,7 @@ class ProjectStore:
         self.unsaved = {}             # {file: errno} the store refused, not written since
         self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
         self._making = None           # main.py on its way: (the program, compile's steps)
-        self.writes_next = False      # ...its next piece the last, which writes it
+        self.fresh_next = False       # ...its next piece wants a heap just collected
         self.owed_ms = 0              # when the blocks it is owed to were saved, or edited in Junior
         self.world_owed = None        # a scene was saved since `follow_world`; None: none ran yet
         self._made_bad = None         # the program none could be made of...
@@ -1042,18 +1041,18 @@ class ProjectStore:
             return True
         prog = self.cart["blocks"]
         if self._making is None or self._making[0] is not prog:
-            self.writes_next = False
+            self.fresh_next = False
             self._making = (prog, self._make_steps(prog))
         t0 = _ticks_ms()
         steps = self._making[1]
         try:
             while True:
-                self.writes_next = next(steps) == WRITES
-                if ms is not None and (self.writes_next or _ticks_diff(_ticks_ms(), t0) >= ms):
+                self.fresh_next = bool(next(steps))
+                if ms is not None and (self.fresh_next or _ticks_diff(_ticks_ms(), t0) >= ms):
                     return False
         except StopIteration:
             self._making = None
-            self.writes_next = False
+            self.fresh_next = False
         except Exception as exc:  # noqa: BLE001 -- BlockError, the store, a short heap
             self._making = None
             self.code_bad = _err_text(exc)
@@ -1118,7 +1117,7 @@ class ProjectStore:
         self.saver_wait(manifest=True)
         self.must_write()
         ws.with_sd(lambda: store.follow_blocks(cart, src))
-        yield WRITES
+        yield _blocks_mod.FRESH         # the last hands them to the saver
         if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
         cart["src"], cart["mpy"] = src, None

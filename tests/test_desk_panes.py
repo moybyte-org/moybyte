@@ -13,7 +13,7 @@ import random
 
 import pytest
 
-from runtime import host_app
+from runtime import host_app, ui_draw
 from runtime import moy_input as mi
 from ws_helpers import hold_ticks, no_unlock_banner, quiesce, settle_badges, shelf_cart
 
@@ -117,8 +117,10 @@ class Pair:
         n = a.frame_state.frames_drawn
         self.n += 1
         random.seed(self.n)             # a playtest's frame: the same on both
+        ui_draw.POINTER[0] = a.pointer  # each desk its own, as a board's one console
         self.da.frame(DT)
         random.seed(self.n)
+        ui_draw.POINTER[0] = b.pointer
         self.db.frame(DT)
         if a.frame_state.frames_drawn == n:
             return

@@ -371,7 +371,8 @@ def end_probe(board):
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
     perf.RUN.metrics.update(perf_pass.end_metrics(
-        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END + UI_END))
+        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END + UI_END,
+        (perf.RUN.metrics.get(perf_pass.GROWN) or {}).get("value")))
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
@@ -447,7 +448,7 @@ def test_perf_drift_rates(end_probe):
     """The idle desk's loop and Star Catcher's fps and frame at the end are
     those of the start."""
     out = drifted(end_probe, RATES)
-    assert not out, out
+    assert not out, "%r, the timers standing by check: %r" % (out, perf.RUN.conditions.get("wakes by check"))
 
 
 def drift_holds(end_probe, names):
@@ -493,10 +494,13 @@ def test_perf_drift_ledger(end_probe):
     refused, the caches refused and dropped and the gives of blocks it never
     booked, each within its band of the board's history, which gates them
     LOWER (native/moy_kernel/memory_budget.md section 7), less those
-    refused by design (perf.refused_by_design), which the record keeps by
-    name."""
-    print("%s refused by design: %s" % (
-        glass.BOARD, perf.RUN.conditions.get("refused_by_design") or "none"))
+    refused by design (perf.refused_by_design) and those a launch's need
+    dropped (perf.launching), which the record keeps by name."""
+    print("%s refused by design: %s, dropped by a launch: %s" % (
+        glass.BOARD, perf.RUN.conditions.get("refused_by_design") or "none",
+        perf.RUN.conditions.get("dropped_by_launch") or "none"))
+    print("the check, its drops, its cache refusals:\n" + "\n".join(
+        "  %r" % (row,) for row in perf.RUN.conditions.get("ledger by check") or ()))
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
     assert not worse, perf.worse_text(worse)
 

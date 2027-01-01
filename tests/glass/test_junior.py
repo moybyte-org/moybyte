@@ -482,12 +482,16 @@ _PASSES = """
 import time
 def _jr_pass():
     # from here on, ms: every trip round the loop, its input and its frame,
-    # into ws._jr_ms; from an edit's press until the picture that shows it is
-    # on the glass, into ws._jr_seen
+    # into ws._jr_ms with the collections' part of it, the frames it drew, whether
+    # a save was on its way and the areas the heap grew by; from an edit's press
+    # until the picture that shows it is on the glass, into ws._jr_seen
     out, seen, real, keys, fs = [], [], ws.frame, ws.router.handle_input, ws.frame_state
     at = [0, None, 0]               # this trip's start, the press's, the frames drawn before it
+    was = [0, 0, 0]                 # ... and its collections', frames' and growths' counts
+    import gc
     def handle_input():
         # the last picture's flush was waited out before this call
+        was[:] = gc.pauses()[1], fs.frames_drawn, gc.grows()[1]
         t = time.ticks_us()
         if at[1] is not None and fs.frames_drawn > at[2]:
             seen.append(time.ticks_diff(t, at[1]) / 1000)
@@ -496,7 +500,9 @@ def _jr_pass():
         keys()
     def frame(dt):
         real(dt)
-        out.append(time.ticks_diff(time.ticks_us(), at[0]) / 1000)
+        ms = time.ticks_diff(time.ticks_us(), at[0]) / 1000
+        out.append((ms, (gc.pauses()[1] - was[0]) / 1000, fs.frames_drawn - was[1],
+                    ws.run.project.saver_busy(), gc.grows()[1] - was[2]))
     ws.frame, ws.router.handle_input = frame, handle_input
     ws._jr_ms, ws._jr_seen, ws._jr_at = out, seen, at
 ws._jr_pass = _jr_pass
@@ -550,9 +556,10 @@ def test_an_edit_holds_no_frame(board):
             _until(board, done, "made the code", 60)
             ms = sorted(board.pyval("ws._jr_ms", strict=True))[::-1]
             (pic,) = board.pyval("ws._jr_seen", strict=True)
-            print("JUNIOR an edit: longest trips %r ms of %d, seen after %.0f ms, the code after %.1f s"
+            print("JUNIOR an edit: longest trips (ms, collecting, frames, a save on its way, areas grown) "
+                  "%r of %d, seen after %.0f ms, the code after %.1f s"
                   % (ms[:6], len(ms), pic, time.monotonic() - t))
-            worst.append(ms[0])
+            worst.append(ms[0][0])
             seen.append(pic)
         assert max(worst) <= EDIT_MS, worst
         assert max(seen) <= EDIT_SEEN_MS, seen
@@ -588,7 +595,7 @@ def test_a_quick_edit_holds_no_frame_beside_the_save_before_it(board):
             board.pyexec("del ws._jr_ms[:]\ndel ws._jr_seen[:]", strict=True)
             board.pyexec("ws._jr_edit('press:%s')" % "bxy"[k % 3], timeout=20, strict=True)
             board.drain(wait)
-            worst.append(max(board.pyval("ws._jr_ms", strict=True)))
+            worst.append(max(board.pyval("ws._jr_ms", strict=True))[0])
             seen += board.pyval("ws._jr_seen", strict=True)
         print("JUNIOR quick edits: longest trips %r ms, seen after %r ms"
               % ([round(ms) for ms in worst], [round(ms) for ms in seen]))

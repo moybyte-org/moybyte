@@ -1435,26 +1435,63 @@ class _RoomBoard:
             self.kib * 1024)
 
 
-def test_the_room_a_load_finds_is_read_once_the_caches_are_gone():
-    """guition_s3's two long sessions of 2026-12-23: 2,240 and 2,112 KiB as
-    the caches lay, 3,712 and 3,584 with them dropped. More caches at the end
-    fail nothing; blocks that stay between the free ones do."""
-    name = pp.END + pp.ROOM_DROPPED
+def _room_end(room, held, commit="new", board="cores3", grown=0.0):
+    """A record with the end's room, read off a board whose caches hold `held`."""
+    b = _RoomBoard(room, held)
+    st = pp.Stage(b, board, "firmware/x", log=lambda *a: None)
+    st.room_dropped()
+    assert b.said == [pp.DROP_CACHES, "room", "chaos off"], "dropped first, then read"
+    r = rec(commit)
+    r["metrics"] = pp.end_metrics(st.metrics, (pp.ROOM_DROPPED,), grown)
+    assert list(r["metrics"]) == [ROOM] and pp.gated(r["metrics"][ROOM])
+    return r
 
-    def end(room, held, commit="new"):
-        b = _RoomBoard(room, held)
-        st = pp.Stage(b, "guition_s3", "firmware/x", log=lambda *a: None)
-        st.room_dropped()
-        assert b.said == [pp.DROP_CACHES, "room", "chaos off"], "dropped first, then read"
-        got = pp.end_metrics(st.metrics, (pp.ROOM_DROPPED,))
-        assert list(got) == [name] and pp.gated(got[name])
-        r = rec(commit)
-        r["metrics"] = got
-        return r
-    olds = [end(2240 - 64 * (i % 3), 1472, "c%07d" % i) for i in range(6)]
-    for room, held, flag in ((2112, 1472, ""), (544, 3168, ""), (2240, 600, pp.WORSE)):
-        v = pp.verdict(olds, end(room, held), name)
-        assert v["flag"] == flag, (room, held, v)
+
+ROOM = pp.END + pp.ROOM_DROPPED
+
+
+def test_the_room_a_load_finds_is_read_once_the_caches_are_gone():
+    """Two long sessions of 2026-12-23: 2,240 and 2,112 KiB as the caches
+    lay, 3,712 and 3,584 with them dropped. More caches at the end fail
+    nothing, nor does an area the gc heap took; blocks that stay between the
+    free ones do: at once by one reading, on cores3 by the median of three."""
+    olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i) for i in range(6)]
+    for room, held, grown in ((2112, 1472, 0.0), (544, 3168, 0.0), (2240, 960, 512.0)):
+        v = pp.verdict(olds, _room_end(room, held, grown=grown), ROOM)
+        assert v["flag"] == "", (room, held, v)
+    first = _room_end(2240, 600, "lost1")
+    second = _room_end(2240, 600, "lost2")
+    got = pp.verdict(olds, first, ROOM)
+    assert got["flag"] == pp.ONE and got["flag"] not in pp.FAILS
+    assert pp.verdict(olds + [first], second, ROOM)["flag"] == pp.WORSE
+    for board in ("tdeck", "guition_s3", "p4"):
+        olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i, board) for i in range(6)]
+        assert pp.verdict(olds, _room_end(2240, 600, board=board), ROOM)["flag"] == pp.WORSE
+
+
+def test_a_reading_judged_over_three_runs_is_never_silent():
+    """One past the band is said beside what it is judged by, and one with
+    too few runs, or none since an accept, says it is not judged yet."""
+    olds = [_room_end(2240, 1472, "c%07d" % i) for i in range(6)]
+    for i, r in enumerate(olds):
+        r["date"] = "2026-12-2%dT00:00:00" % i
+    low = _room_end(2240, 600)
+    low["date"] = "2026-12-30T00:00:00"
+    assert pp.notes(low, pp.gate(low, olds, [])) == [
+        "heap psram room dropped 2840 against 3712, one reading; judged over 3: 3712"]
+    fine = _room_end(2240, 1472)
+    assert pp.notes(fine, pp.gate(fine, olds, [])) == []
+    for had, accepts, readings, base in (
+            (olds[:1], [], 2, 1), (olds[:4], [], 3, 4),
+            (olds, [{"metric": ROOM, "date": "2026-12-26T00:00:00"}], 1, 0)):
+        v = pp.gate(low, had, accepts)
+        assert v[ROOM]["flag"] == pp.WARMING
+        assert pp.notes(low, v) == [
+            "heap psram room dropped 2840, not judged yet: %d of the 3 readings it is judged by, "
+            "%d of the 5 runs its baseline needs" % (readings, base)]
+    one = _room_end(2240, 600, board="tdeck")
+    assert pp.notes(one, pp.gate(one, olds[:2], [])) == [
+        "heap psram room dropped 2840, not judged yet: 2 of the 5 runs its baseline needs"]
 
 
 def test_a_drop_that_left_caches_is_no_reading_and_the_lever_goes_back():
@@ -1482,6 +1519,28 @@ def test_the_gate_reads_an_older_records_end_with_its_caches():
                               **{"session ledger spare": pp.metric(spare, "KiB", pp.LOWER, n=1)})
         v = pp.verdict(olds, now, "end heap psram free")
         assert v["baseline"] == 4844.0 and v["flag"] == flag, v
+
+
+def test_an_area_the_gc_heap_took_is_not_judged_again_in_the_ends_free():
+    """cores3 on 2026-12-31 and 2027-01-01: one 512 KiB area more than the
+    sessions before it took is the drift's finding (`drift heap gc held`) and
+    no second one here; as much PSRAM lost beside the heap is WORSE."""
+    name = pp.END + pp.SPARED
+
+    def end(commit, free, grown, told=True):
+        r = rec(commit)
+        m = pp.end_metrics(_probe(free, 0.0, 0.0, 0.0, 0.0), (pp.SPARED,), grown)
+        if not told:                    # a record from before the areas were counted
+            m = {name: pp.metric(free, "KiB", pp.HIGHER, n=1)}
+        r["metrics"] = dict(m, **{pp.GROWN: pp.metric(grown, "KiB", pp.LOWER, n=1),
+                                  "session ledger spare": pp.metric(0.0, "KiB", pp.LOWER, n=1)})
+        return r
+    for told in (False, True):
+        olds = [end("c%07d" % i, 5268.85, 511.54, told) for i in range(6)]
+        for free, grown, flag in ((4758.24, 1024.0, ""), (4660.79, 1024.0, ""),
+                                  (4758.24, 511.54, pp.WORSE), (4246.24, 1024.0, pp.WORSE)):
+            v = pp.verdict(olds, end("new", free, grown), name)
+            assert v["baseline"] == 5780.39 and v["flag"] == flag, (told, free, grown, v)
 
 
 def test_residue_verdict_fails_both_ways():
@@ -1635,6 +1694,70 @@ def test_the_refusals_by_design_are_counted_by_name(monkeypatch):
     assert mem.n == 8 and metrics["session ledger cache refusals"]["value"] == 4
     assert perf.RUN.conditions["refused_by_design"] == {
         perf.HOME_KEPT: 2, perf.BAR_STRIP: 1, perf.COVERS: 1}
+
+
+def test_a_launch_s_drops_are_the_launch_s(monkeypatch):
+    """What the caches gave a launch comes out of the session's drops, by its
+    title, and the cards are looked at after it (perf.launching); a drop
+    before it or after stays the session's."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+
+    class Board(_LedgerBoard):
+        def pyval(self, expr, strict=False, timeout=None):
+            return self.drops if expr.endswith("stats()[10]") else super().pyval(expr, strict, timeout)
+    board = Board()
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    board.drops = 2
+    with perf.launching(board, "Jet"):
+        board.wait(5)
+    assert not perf.RUN.covers_owed and "dropped_by_launch" not in perf.RUN.conditions
+    with perf.launching(board, "Doom"):
+        board.drops += 24
+        board.wait(60)
+    board.drops += 1
+    metrics = {"session ledger drops": pp.metric(board.drops, "count", pp.LOWER, n=1),
+               "session ledger refused": pp.metric(1, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert [m["value"] for m in metrics.values()] == [3, 1]
+    assert perf.RUN.conditions["dropped_by_launch"] == {"Doom": 24} and perf.RUN.covers_owed
+
+
+def test_the_session_s_drops_and_timers_are_told_by_check(monkeypatch):
+    """The record says which check the ledger's drops and cache refusals fell
+    in, less nothing across a reset, and which wakes each check left standing
+    (perf.spent_by); one that changed neither has no row."""
+    import types
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.glass, "has", lambda what: True)
+    mem = types.SimpleNamespace(drops=2, refused=0, stats=lambda: (0,) * 9 + (mem.refused, mem.drops))
+    wakes = types.SimpleNamespace(list=[])
+    monkeypatch.setitem(sys.modules, "moy_mem", mem)
+    monkeypatch.setitem(sys.modules, "moybyte", types.SimpleNamespace(WAKES=wakes))
+
+    class Board(_LedgerBoard):
+        def pyval(self, expr, strict=False, timeout=None):
+            return eval(repr(eval(expr))) if "moy_mem" in expr else super().pyval(expr, strict, timeout)
+    board = Board()
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    perf.spent_by(board, "before the start probe")
+    assert "ledger by check" not in perf.RUN.conditions
+    perf.RUN.start = {}
+    perf.spent_by(board, "first")
+    perf.spent_by(board, "quiet")
+    mem.drops, mem.refused, wakes.list = 18, 1, [[7, 0, 2, 60000, True, len, -1]]
+    board.wait(60)
+    perf.spent_by(board, "doom")
+    board.reboot()
+    mem.drops, mem.refused, wakes.list = 1, 0, []
+    perf.spent_by(board, "boots")
+    assert perf.RUN.conditions["ledger by check"] == [
+        ["first", 2, 0, "boot"], ["doom", 16, 1], ["boots", 1, 0, "boot"]]
+    assert [(n, [w[:2] for w in rows]) for n, rows in perf.RUN.conditions["wakes by check"]] == [
+        ("doom", [[0, 60000]]), ("boots", [])]
 
 
 def test_an_image_s_addresses_are_named_by_its_own_elf_alone(tmp_path, monkeypatch):
