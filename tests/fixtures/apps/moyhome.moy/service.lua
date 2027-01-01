@@ -690,7 +690,7 @@ function Src:poll(id)
     local kind = KINDS[id:match("^[^.]+")]
     -- a request a lamp, and never more of them than leave the rest its turn
     self.due[id] = self.now + math.max(EVERY[kind], kind == "lamp" and self.lamps * 750 or 0)
-    return { path = "/api/states/" .. id, poll = id, done = function(e, why)
+    return { path = "/api/states/" .. id, poll = id, of = id, done = function(e, why)
         if why == "none" then self.gone(id) end
         local it = e and item_of(e)
         if kind == "sky" and not (it and it.look) and self.due[id] then self.due[id] = self.now + 20000 end    -- a home that starts
@@ -710,6 +710,7 @@ end
 
 function Src:forecast(id, type_, it)
     local j = post("/api/services/weather/get_forecasts?return_response", { entity_id = id, type = type_ })
+    j.of = id
     j.done = function(got)
         local r = type(got) == "table" and type(got.service_response) == "table" and got.service_response[id]
         if type(r) ~= "table" then return end
@@ -744,6 +745,7 @@ function Src:over(j, got, why, lost)
         if not (self.line and self.line.up) then
             self.link = why == "ABSENT" and "wifi" or why == "DENIED" and "out" or "lost"      -- ("out": let in at another address)
         end
+        if j.of and self.due[j.of] then self.due[j.of] = self.wait end      -- (the weather's turn is ten minutes)
         if not j.once and not j.list then return end        -- a poll comes round again
         -- what a person asked for is told lost, and never sent again
     end

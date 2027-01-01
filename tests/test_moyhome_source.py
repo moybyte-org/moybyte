@@ -177,13 +177,17 @@ def test_it_asks_for_the_watched_things_alone(app):
     assert int(app.value("#H['weather.home'].days")) >= 5
 
 
-def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+def _the_weather(app):
+    """A source of the weather alone, in Lua."""
     from runtime.scheduler import SCHED
     app.lua("moybyte.service_start = function() end")   # (Home's own service asks for the weather too)
     SCHED.stop(SCHED.find("moyhome").pid)
-    sky = app.home.states.pop("weather.home")
-    new = ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
-           " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
+    return ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
+            " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
+
+
+def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+    sky, new = app.home.states.pop("weather.home"), _the_weather(app)
     app.lua(new)
     asked = lambda: len([a for a in app.home.asked if a[1] == "/api/states/weather.home"])  # noqa: E731
     app.tick(until="A.line.up and A.due['weather.home'] > 0 and not A.r")
@@ -302,6 +306,27 @@ def test_what_waits_as_the_home_refuses_is_told_so_and_so_is_what_comes_after(ap
     assert app.value("TOLD[4]") == "later refused"
     app.tick(ms=1000, most=10)
     assert not [a for a in app.home.asked[n:] if a[1].startswith("/api/conversation/")]
+
+
+@pytest.mark.parametrize("what", ["/api/states/weather.home", "get_forecasts"])
+def test_the_weather_is_asked_for_again_soon_where_its_answer_was_lost(app, what):
+    """Its turn comes every ten minutes, and the line says all else."""
+    app.lua(_the_weather(app))
+    app.tick(until="A.line.up and H['weather.home'] and H['weather.home'].days and not A:busy()")
+    lost = []
+
+    def instead(handler, method, path, *a):
+        if method == "LINE" or what not in path or len(lost) == 2:
+            return False
+        lost.append(path)
+        handler._hang_up()
+        return True
+    app.home.instead = instead
+    sky = app.home.states["weather.home"]
+    sky["attributes"]["temperature"] = -5.0
+    app.home.forecast = lambda kind: [{"datetime": "2027-01-02T00:00:00+00:00", "condition": "snowy", "temperature": -4.0, "templow": -9.0}]
+    app.tick(until="H['weather.home'].value == -5 and H['weather.home'].days[1].lo == -9")
+    assert len(lost) == 2
 
 
 def test_a_lost_link_says_so_and_comes_back_by_itself(app):
