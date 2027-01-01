@@ -2078,8 +2078,7 @@ def ui_context():
 def ui_context_reset(ctx):
     """`ctx` made fresh where it lies: its first word is moy_ui_ctx_t's
     magic, and a context without it is reset at its next use
-    (moy_ui_api_ctx_in), which gives back what its last frames kept. A host
-    keeps one context for its life."""
+    (moy_ui_api_ctx_in), which gives back what its last frames kept."""
     ctx[0] = ctx[1] = ctx[2] = ctx[3] = 0
 
 

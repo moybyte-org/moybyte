@@ -1540,12 +1540,17 @@ class Workstation:
         keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
         was written as it was left (`leave_surface`), so the next visit
         builds it again over the store, as a reset part rebuilds its editor.
-        The Editor lets go of the workspace (`EditorApp.release`)."""
+        The Editor lets go of the workspace (`EditorApp.release`), and every
+        page it made gives its drawing context back."""
         if self._editor_app is not None:
             self._editor_app.release()
         if self._history is not None:
             self._history.drop_code_history()       # of an editor no visit opens again
+        hosts = [page._ui for page in self._editor_pages()]
+        hosts.extend(self.kept_hosts[k] for k in self.kept_hosts if k[:7] in ("editor_", "junior_"))
         self.forget_editor_pages()
+        # once the frame that leaves them is painted: they may have drawn the one before
+        self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
                 ui = self.built(attr)

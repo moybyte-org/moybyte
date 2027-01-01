@@ -88,7 +88,8 @@ class AppHost:
 
     ITS CONTEXT (`ctx`, UI_SIZE bytes outside the gc heap) is made at the first
     thing asked of it, the page's first frame, so a page nobody opened holds
-    none; it then stays for the host's life. A request drops the caches before
+    none; it then stays till the host gives it back (`give_back`, what the
+    Editor's pages do as it is left). A request drops the caches before
     it is refused. A page refused (a program holds the memory, and the pause
     menu opens over it) draws on one of two spares made at boot, a menu and a
     question over it at once; a third takes the one whose page began least
@@ -202,6 +203,20 @@ class AppHost:
         elif self._made:
             ui_context_reset(self.ctx)
         self.clear()
+
+    def give_back(self):
+        """Its page is left: its context given back, the focus and the scrolls
+        it kept with it, and made again at the page's next frame. Kept where
+        the frame painted last began on it: the page is on the glass."""
+        if self._began == _PAINT[0]:
+            return
+        if self._spare is not None:
+            self._leave()
+        elif self._made:
+            c = self.ctx
+            del self.ctx
+            self._made = False
+            _mem.free(c)
 
     def let_go(self):
         """Its page is left: the canvas and theme of the frame begun last let
@@ -687,8 +702,8 @@ def kept_host(kept, key, app=None, surface=None):
     `Workstation.kept_hosts`, for the console's life), made at its first
     ask and renewed in place after (`AppHost.renew`) for `app` and
     `surface`: what a surface made again per visit (an Editor part, a
-    popover's page section) takes, so a visit makes neither a host nor a
-    context. Two surfaces alive at once never share a key."""
+    popover's page section) takes, so a visit makes no host, nor a context
+    where the last one kept it. Two surfaces alive at once never share a key."""
     h = kept.get(key)
     if h is None:
         h = kept[key] = AppHost(app, surface)
