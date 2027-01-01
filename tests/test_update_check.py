@@ -346,6 +346,13 @@ def test_a_lost_cart_a_moved_setting_and_a_new_radio_are_named(far, monkeypatch)
     assert far.settings == {"volume": 0, "theme": "night", U.CHANNEL: "stable"}
 
 
+def test_a_built_in_the_new_firmware_retires_is_not_lost(far):
+    far.carts = far.carts + ["moybyte.appearance.moy"]
+    far.arrives = lambda: far.carts.remove("moybyte.appearance.moy")
+    assert "moybyte.appearance.moy" in U.retired()
+    assert far.run()[0] == 0
+
+
 def test_a_channel_never_chosen_is_unset_again(far):
     del far.settings[U.CHANNEL]
     assert far.run()[0] == 0
