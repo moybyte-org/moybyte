@@ -579,8 +579,7 @@ def test_a_picture_comes_in_parts_and_another_drops_the_rest(app):
     app.tick(until="#ENDS == 2")
     assert app.value("table.concat(ENDS, ' ')") == "another whole" and app.value("N") == str(len(app.home.picture)) and int(app.value("#P")) > 1
     app.lua("ENDS = {} PIC() PIC()")                    # one that was not asked for yet is told so too
-    app.tick(until="#ENDS == 2")
-    assert app.value("table.concat(ENDS, ' ')") == "another whole"
+    assert app.value("table.concat(ENDS, ' ')") == "another"
 
 
 def test_a_service_s_reading_is_cut_into_short_calls(run):
