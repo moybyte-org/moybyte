@@ -118,7 +118,7 @@ JOURNAL_SNAP_DIR = "s"
 
 # Seconds from 1970 to `time.time()`'s epoch (2000 on a board's MicroPython),
 # so an entry's "ts" is Unix seconds on every tier, as a synced file's entry
-# is (native/moy_net/moy_net.h, moy_net_time).
+# is (native/moy_kernel/moy_platform.h, moy_unix_time).
 _EPOCH = 946684800 if _time is not None and _time.gmtime(0)[0] == 2000 else 0
 
 

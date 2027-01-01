@@ -4,7 +4,7 @@
 //
 // THE KEYS FILE, `<system>/webkeys`, the shell's /etc/webkeys: the board's id
 // on its first line ("moy-webkeys 1 ID") and a paired browser a line, "KID
-// KEY CREATED SEEN NAME" (hex, hex, Unix seconds, moy_net_time; the browser's
+// KEY CREATED SEEN NAME" (hex, hex, Unix seconds, moy_unix_time; the browser's
 // own name for itself). Read at config, written whole (through a .tmp and a
 // replace) when a browser pairs, is dropped, or was last seen an hour or more
 // before a sign-in. MOY_WA_KEYS are kept: a new browser's takes a free
@@ -187,7 +187,7 @@ static wa_t *A;
 static moy_mutex_t s_mu = MOY_RMUTEX_INIT;
 
 static int64_t now_s(void) {
-    return moy_net_time();
+    return moy_unix_time();
 }
 
 // A board's printf and scanf (newlib nano) have no %lld: a time's decimal is

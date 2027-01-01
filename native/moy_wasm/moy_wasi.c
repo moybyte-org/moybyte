@@ -162,17 +162,16 @@ static char *w_strdup(const char *p) {
 }
 
 
-// Nanoseconds since 1970. A board's clock counts from 2000 (moy_wifi.c), as
-// `date` reads it.
+// Nanoseconds since 1970 (moy_platform.h, THE WALL CLOCK).
 static uint64_t real_ns(void) {
 #ifdef MOY_ON_BOARD
     struct timeval tv;
     gettimeofday(&tv, NULL);
-    return ((uint64_t)tv.tv_sec + 946684800u) * 1000000000ull + (uint64_t)tv.tv_usec * 1000u;
+    return ((uint64_t)tv.tv_sec + MOY_CLOCK_EPOCH) * 1000000000ull + (uint64_t)tv.tv_usec * 1000u;
 #else
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
-    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    return ((uint64_t)t.tv_sec + MOY_CLOCK_EPOCH) * 1000000000ull + (uint64_t)t.tv_nsec;
 #endif
 }
 
