@@ -138,8 +138,9 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
 @needs("console", "http")
 def test_a_goodbye_keeps_the_radio_until_the_server_answers(board):
     """The network held by the socket alone: its close returns at once, and
-    the connection stands until the server's answer 400 ms later, or a second
-    where none comes; then the radio's hold is let go."""
+    the connection stands until the server's answer 400 ms later, or 2.5 s
+    where none comes (moy_sock.c's BYE_WAIT_MS: a goodbye the air lost goes
+    again after 1.5 s); then the radio's hold is let go."""
     heard, ends = [], []
 
     def late(c):
@@ -165,7 +166,7 @@ def test_a_goodbye_keeps_the_radio_until_the_server_answers(board):
         c.s.settimeout(5)
         ends.append((c.closed, c.s.recv(1) != b"", time.monotonic() - t))
 
-    for talk, least, most in ((late, 0.4, 0.9), (silent, 0.8, 1.6)):
+    for talk, least, most in ((late, 0.4, 0.9), (silent, 0.9, 3.1)):
         heard.clear(), ends.clear()
         srv = WsServer(talk, host=_lan_ip())
         board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
@@ -178,9 +179,10 @@ def test_a_goodbye_keeps_the_radio_until_the_server_answers(board):
         board.pyexec("import time\nws._t = time.ticks_ms()\nws._sock.close()\n"
                      "ws._t = time.ticks_diff(time.ticks_ms(), ws._t)\nws._sock = None", strict=True)
         took = board.pyval("ws._t", strict=True)
-        board.drain(3.0)
+        board.drain(4.5)
         print("\nSOCKET goodbye: %s ms for the close, %r" % (took, ends))
-        assert ends and ends[0][:2] == (1000, False) and least <= ends[0][2] < most, ends
+        assert ends, "the server never heard the goodbye"
+        assert ends[0][:2] == (1000, False) and least <= ends[0][2] < most, ends
         assert took < 100, took
         assert tuple(board.pyval(HELD, strict=True)) == (0, [])
         srv.stop()

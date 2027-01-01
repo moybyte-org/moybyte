@@ -35,7 +35,7 @@
 // left. Each arrival and change posts a NET record on the ring source "socket"
 // (`a` the handle, `id` the state) and the message "socket" to a listening
 // owner. A close of the app's, or its end's, returns at once: the slot and the
-// radio stay until the server has answered the goodbye, a second at most.
+// radio stay until the server has answered the goodbye, 2.5 s at most.
 // Every call takes the lease table's lock, and so does the task for
 // each change it makes: a slot has one lock.
 //
