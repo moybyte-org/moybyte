@@ -202,6 +202,7 @@ _LIT_ONLY = {"seg": ("values", "words", "model", "labels"), "text_view": ("name"
 _TYPED = "typed in "
 _DOC = "#doc"               # a document's model: its state's name and this
 LOWERED = "lowered"         # an engine's root once its page is in the store: the Python tree is gone
+_BARE = {}                  # every table of a page that is let go (`CEngine.forget`): never written
 E_CHECK = -6                # UIT_E_CHECK: a mistake the contract names, its code `error_code()`
 E_GAP = -3                  # UIT_E_KIND: what this engine does not draw yet
 
@@ -360,7 +361,17 @@ class CEngine(Engine):
         self.pics = None            # the store's picture body goes with it
         if x is not None:
             x.free()
-        self._lowered, self._shut, self._draws, self._ahead = None, False, {}, None
+        self._lowered, self._shut, self._ahead = None, False, None
+        # What binds the module to the store goes with it: kept, it would stand until the next
+        # open replaced it, and split the heap at each visit.
+        self._names = self._types = self._acts = self._pointers = self._unit_names = ()
+        self._slot = self._pushed = self._rows_pushed = self._aidx = self._docs = _BARE
+        self._draws = self._grounds = self._canvas_keys = self._pop_lists = self._pn = self._lend_at = _BARE
+        self._offer = self._pn_roots = self._dues = self._page_at = None
+        self._units = b""
+        self.cv = self.th = None    # the last frame's, a closed window's
+        if self._ui is not None:
+            self._ui.let_go()
 
     def _resume(self):
         """A frame or a call on a closed page with no open first: the visit

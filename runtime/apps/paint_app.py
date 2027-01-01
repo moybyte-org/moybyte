@@ -987,10 +987,14 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
 
     def put_away(self):
         """Nothing shows it now (`Spine.release_closed`; it stays built):
-        its page goes, and the undo its strokes held, and a saved drawing's
-        pixels (600 KB on a desk): the next open lets go of both as it reads
-        the drawing (`PaintDocument.load`)."""
+        its page goes, with the canvas it was painted to (a closed window's),
+        and the undo its strokes held, and a saved drawing's pixels (600 KB
+        on a desk): the next open lets go of both as it reads the drawing
+        (`PaintDocument.load`)."""
         self.engine.forget()
+        self._ring_cv = None
+        for i in range(len(self._sig)):
+            self._sig[i] = None
         if self._doc is not None:
             self._doc.forget_undo()
             if not self._unsaved:

@@ -203,6 +203,11 @@ class AppHost:
             ui_context_reset(self.ctx)
         self.clear()
 
+    def let_go(self):
+        """Its page is left: the canvas and theme of the frame begun last let
+        go, a closed window's, held otherwise until its next open."""
+        self._cv = self._th = None
+
     def clear(self):
         """Forget the input gathered for the next frame."""
         a = self.inp

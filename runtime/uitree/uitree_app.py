@@ -116,9 +116,11 @@ class Engine(S.Builder):
         if was is own:
             return
         if was is not None:
-            was[0], was[1] = dict(st._v), dict(st._ver)
-            st._v.clear()
-            st._ver.clear()
+            if was[0] is None:
+                was[0], was[1] = dict(st._v), dict(st._ver)
+            else:                       # every one names the same states: written where it lies
+                was[0].update(st._v)
+                was[1].update(st._ver)
             if own[0] is None:          # never put by: the declaration's first values
                 for k in st._t:
                     st._v[k] = st._init.get(k)
