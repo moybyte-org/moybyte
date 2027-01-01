@@ -31,7 +31,7 @@ if __name__ == "__main__":
 
 import pytest  # noqa: E402
 
-from runtime import blocks as B, host_app, moy_carts, ticks  # noqa: E402
+from runtime import blocks as B, host_app, moy_carts, moy_journal, ticks  # noqa: E402
 from runtime.editors_scene import SceneEditor  # noqa: E402
 from runtime.editors_sheet import SpriteSheet, TileMap, tile_flags  # noqa: E402
 from store_room import Room  # noqa: E402
@@ -57,6 +57,7 @@ class Clock:
 
 
 CLOCK = Clock()
+SAVER = [False]                     # whether the saver is a board's, its writes behind the frame that asks
 
 
 class Bad(Exception):
@@ -117,6 +118,9 @@ def frames(ws, n=2, ms=33):
     for _ in range(n):
         CLOCK.t += ms
         ws.drv.frame(DT)
+        if SAVER[0]:                # a board's saver writes beside the frames
+            moy_journal._native._save_hold(False)
+            moy_journal._native._save_hold(True)
 
 
 def files(root, folder="local.other.moy"):
@@ -634,6 +638,8 @@ class Run:
 # with a store that fills. A step added to `steps_of` makes other runs of them: choose again then.
 SEEDS = {"handheld": (12, 16, 20, 47, 66, 113, 115, 116, 138, 139, 3020, 3093),
          "desk": (3, 7, 8, 9, 20, 116, 122, 123, 3165)}
+# ...and runs that lost what was made after an undo, where the saver writes beside the frames.
+LATE = {"handheld": (1, 10, 12, 13, 47), "desk": (9, 25, 31)}
 WAYS = ("home", "x", "restart", "update", "other", "run", "play", "playout", "cut")
 
 
@@ -661,15 +667,17 @@ def steps_of(seed, n, desk, full=False):
     return out
 
 
-def play(steps, desk, kind):
+def play(steps, desk, kind, late=False):
     """None, or what went wrong."""
     root = Path(tempfile.mkdtemp(prefix="redit_"))
+    SAVER[0] = late
     at = "the start"
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ticks, "time", CLOCK)
         mp.setattr(host_app, "_seed_system_carts", moy_carts.ensure_dirs)   # the run's own carts alone
         try:
             r = Run(root, desk, kind, Room(mp))
+            moy_journal._native._save_hold(late)
             for at in steps:
                 if at[0] != "tab" or at[1] in r.tabs:
                     r.step(at)
@@ -684,10 +692,11 @@ def play(steps, desk, kind):
             return "%s: %s [at %s] %s" % (type(exc).__name__, exc, at, " < ".join(
                 "%s:%d" % (os.path.basename(f.filename), f.lineno) for f in reversed(tb[-5:])))
         finally:
+            moy_journal._native._save_hold(False)
             shutil.rmtree(root, ignore_errors=True)
 
 
-def shrink(steps, why, desk, kind, budget=120):
+def shrink(steps, why, desk, kind, late=False, budget=120):
     """The shortest steps that fail the same way, and what they say."""
     def shape(w):
         return re.sub(r"\d+", "#", w.split(" is ")[0].split("[at")[0][:60])
@@ -698,7 +707,7 @@ def shrink(steps, why, desk, kind, budget=120):
         while i < len(steps) and budget:
             budget -= 1
             less = steps[:i] + steps[i + size:]
-            got = play(less, desk, kind)
+            got = play(less, desk, kind, late)
             if got is not None and shape(got) == want:
                 steps, why = less, got
             else:
@@ -707,14 +716,14 @@ def shrink(steps, why, desk, kind, budget=120):
     return steps, why
 
 
-def one(seed, n, desk, full):
+def one(seed, n, desk, full, late=False):
     """None, or what the run of `seed` found, shrunk."""
     kind = KINDS[seed % len(KINDS)]
     steps = steps_of(seed, n, desk, full)
-    why = play(steps, desk, kind)
+    why = play(steps, desk, kind, late)
     if why is None:
         return None
-    steps, why = shrink(steps, why, desk, kind)
+    steps, why = shrink(steps, why, desk, kind, late)
     return "seed %d, %s, %s: %s\n  %s" % (seed, "desk" if desk else "handheld", kind, why, steps)
 
 
@@ -724,10 +733,17 @@ def test_what_a_person_made_is_there_when_the_game_opens_again(body, seed):
     assert got is None, got
 
 
+@pytest.mark.parametrize("body, seed", [(b, n) for b in LATE for n in LATE[b]])
+def test_it_is_there_with_a_boards_saver_too(body, seed):
+    got = one(seed, 30, body == "desk", full=False, late=True)
+    assert got is None, got
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     a.add_argument("--desk", action="store_true")
     a.add_argument("--full", action="store_true", help="the store runs out of room now and then")
+    a.add_argument("--late", action="store_true", help="the saver writes beside the frames, as on a board")
     a.add_argument("--seed", type=int, default=1, help="the first")
     a.add_argument("--runs", type=int, default=20)
     a.add_argument("--steps", type=int, default=30)
@@ -737,7 +753,7 @@ def main():
     bad, t = 0, _time.time()
     for seed in seeds:
         with contextlib.redirect_stdout(io.StringIO()):
-            got = one(seed, o.steps, o.desk, o.full)
+            got = one(seed, o.steps, o.desk, o.full, o.late)
         if got is not None:
             bad += 1
             print(got, flush=True)
