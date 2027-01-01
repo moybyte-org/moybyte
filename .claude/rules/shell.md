@@ -149,7 +149,10 @@ to whoever called it.
     catalogue/load/create/duplicate/delete from outside the store is the line
     the native kernel's sprint 1b crosses on, and a test fails it.
   - **No SAVE button, no dirty star, ever** (#111). Commits fire on a typing-idle
-    debounce and on EVERY exit path.
+    debounce and on EVERY exit path, and take every tab that holds a change
+    (`EditorApp.unsaved`), not the one in front alone. Whatever writes an open
+    project's files from outside ends in `CartManager.apply`, which asks
+    `EditorApp.files_moved`: no save may go over them unasked.
   - **Undo is scoped to the active tab's file(s), never another tab's.** The one
     bar UNDO/REDO pair walks fine-grained in-RAM ops first, then whole commits.
   - **Blocks↔code graduation is one-way and reversible only by undo**: a diverging
