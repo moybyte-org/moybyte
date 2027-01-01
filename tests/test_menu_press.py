@@ -6,6 +6,7 @@ Wi-Fi card, the system menu, the pause card and a question
 import pytest
 
 from runtime import net_item as N
+from runtime import ui_draw
 from runtime.status_items import ITEMS
 from test_net_item import _Host
 from test_music_app import GROOVE, _app, _settle, face  # noqa: F401
@@ -186,3 +187,35 @@ def test_the_shell_s_other_cards_act_at_the_lift(tmp_path, what):
     _lift(drv)
     _frames(drv, 4)
     assert not up(), (what, stops)
+
+
+@pytest.mark.parametrize("hovers", (False, True), ids=("finger", "finger beside a mouse"))
+@pytest.mark.parametrize("desk", (False, True), ids=("handheld", "desk"))
+def test_a_card_s_menu_stays_through_the_lift_of_the_press_that_opened_it(tmp_path, desk, hovers):
+    """The finger that held a home's card lifts over its menu: the press was
+    the menu's, so the home drawn under it opens no cart, a pointer resting
+    on the card (a console with a mouse) no more than none."""
+    ws = build_desktop_ws(tmp_path) if desk else build_ws(tmp_path)
+    drv = make_drv(ws)
+    _frames(drv, 3)
+    ws.home.go_home()
+    if desk:
+        ws.home.open_library()
+    _frames(drv, 6)
+    ui_draw.input_kind("touch")
+    ws.pointer.hovers = hovers
+    lau = ws.launcher
+    x, y, w, h = lau.tile_rect(lau.sel)
+    opened = []
+    ws.launcher_layer._on_open = lambda: opened.append(1)
+    drv.touch(x + w // 2, y + h // 2)
+    for _ in range(40):
+        _frames(drv)
+        if ws.sysmenu.open:
+            break
+    assert ws.sysmenu.open and ws.sysmenu.widget == "card"
+    _frames(drv, 3)
+    drv.touch_up()
+    _frames(drv, 4)
+    assert ws.sysmenu.open and ws.sysmenu.widget == "card"
+    assert opened == []
