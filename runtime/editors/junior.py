@@ -1067,12 +1067,16 @@ class Junior:
             self._home = ("cnew",)
             return
         i, j = p["strip"], p["tile"]
+        n = len(self.strips())
         if j >= 0 and p["kind"] in ("tile", "num", "snd"):
             self.edit(R.remove_action, pg, i, j)
-            self._home = ("tile", i, j) if j < len(self.strips()[i].acts) else ("add", i, -1)
         else:
             self.edit(R.remove_rule, pg, i)
+        ss = self.strips()
+        if len(ss) < n:                     # the rule too: a level's start goes with its last tile
             self._home = ("tile", i - 1, -1) if i else ("rule", -1, -1)
+        else:
+            self._home = ("tile", i, j) if j < len(ss[i].acts) else ("add", i, -1)
         self._see = self._home
 
     def _show(self, i):

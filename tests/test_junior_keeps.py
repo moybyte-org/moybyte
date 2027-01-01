@@ -317,3 +317,27 @@ def test_one_games_things_stay_out_of_another(child, way):
     c.frames(5)
     assert c.ws.cart["path"] == c.path
     assert "hero" in c.j.kinds().tags() and tag not in c.j.kinds().tags()
+
+
+# -- a press that breaks ----------------------------------------------------------------------
+
+@BODIES
+@pytest.mark.parametrize("rules", [1, 2])
+def test_the_bin_takes_a_level_rules_last_tile(child, body, rules):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.take(("tab", "music"))
+    c.take(("mrule",))
+    c.take(("tab", "rules"))
+    c.take(("page", R.LEVEL))
+    if rules == 2:
+        c.take(("rule", -1, -1))
+        c.take(("pick", "press:b"))
+    at = _rules(c, R.LEVEL).index("start")
+    c.take(("tile", at, 0))
+    c.take(("bin",))
+    c.frames(3)
+    assert "start" not in _rules(c, R.LEVEL) and len(_rules(c, R.LEVEL)) == rules - 1
+    c.take(("undo", False))
+    c.frames(3)
+    assert "start" in _rules(c, R.LEVEL)
