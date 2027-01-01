@@ -491,6 +491,18 @@ def test_a_line_that_broke_shows_nothing_old_and_opens_again(app):
     app.tick(ms=50, until="A.line.up and A.link == 'ok' and H['sensor.kitchen_temperature']", most=1200)
 
 
+def test_the_line_is_opened_as_soon_as_the_home_answers_again(app):
+    """After a long while without the home its next try is a minute off, and by then the things come back one by one."""
+    _told(app, "{ 'sensor.kitchen_temperature' }")
+    app.tick(until="A.line.up")
+    app.home.up = False
+    app.tick(ms=1000, until="A.line.at - A.line.now > 50000", most=400)
+    app.home.up = True
+    app.lua("A.wait = 0")
+    app.tick(ms=50, until="A.link == 'ok'", most=100)
+    app.tick(ms=50, until="A.line.up", most=40)
+
+
 @pytest.mark.parametrize("line", [None, "old"])
 def test_a_home_without_the_line_is_asked_as_ever(app, line):
     _told(app, "{ 'sensor.kitchen_temperature', 'light.kitchen_ceiling' }", line=line)
