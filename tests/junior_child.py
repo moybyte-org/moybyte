@@ -778,7 +778,7 @@ class Child:
 
     # -- leaving and coming back --------------------------------------------------------
 
-    OUT = ("home", "close", "another", "off")
+    OUT = ("home", "close", "another", "off", "new")
 
     def do_away(self, a, b, c):
         """Out by any way, and the game opened again, by this console or by
@@ -794,6 +794,14 @@ class Child:
             ws.home.go_home()
         elif how == "close":
             ws.wm.close_window_kind("menu")
+        elif how == "new":              # a game made after this one, and its first stroke
+            ws.home.new_kind("junior")
+            self.frames(6)
+            self._tab("paint")
+            self._stroke(b, c)
+            key = self.j.paintview().pic
+            if key not in self._keys():
+                raise Wrong("one game", "the next new game's first stroke is on %r, in no drawer" % (key,))
         elif how == "another":
             ws.open_in_editor(next(x for x in ws.carts.all if x.get("title") in ("Moy's Jump", "Coin Quest")
                                    and x["path"] != self.path))

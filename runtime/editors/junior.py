@@ -530,6 +530,7 @@ class Junior:
         one door by which a game is given its blocks."""
         self.field()
         self._give_blocks()
+        self._first()                   # a desk's page is the one the last game was left on
 
     def hush(self):
         """Junior goes, by any way out (home, Grow, Play, another game): the

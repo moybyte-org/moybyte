@@ -779,6 +779,27 @@ def test_one_games_things_stay_out_of_another(child, way):
     assert "hero" in c.j.kinds().tags() and tag not in c.j.kinds().tags()
 
 
+@BODIES
+@pytest.mark.parametrize("way", ["home", "straight"])
+def test_the_first_stroke_of_the_next_new_game_is_its_hero(child, body, way):
+    """One game left on its Paint page, another made: it opens on someone to
+    draw, and what is drawn is in its drawer."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    if way == "home":
+        _home(c)
+    c.ws.still_now()
+    c.ws.home.new_kind("junior")
+    c.frames(6)
+    if c.j.tab != "paint":
+        c.take(("tab", "paint"))
+    assert c.j.paintview().pic == "hero"
+    c._stroke(1, 1)
+    assert _drawer(c, K.THINGS) == ["hero"] and _hero_pixels(c) > 0
+    c.take(("undo", False))
+    assert _hero_pixels(c) == 0
+
+
 # -- a press that breaks ----------------------------------------------------------------------
 
 @BODIES
