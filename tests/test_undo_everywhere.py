@@ -675,6 +675,24 @@ def test_undo_past_a_games_first_actor_shows_none(tmp_path):
     assert ws.history.redo() and len(ws.scene_ui.sceneedit.rows) == 1
 
 
+def test_an_actor_placed_after_an_undone_first_one_is_in_the_game(tmp_path):
+    """The undo's save took the scene off the game's list: the next actor's puts
+    it on again, or nothing plays it and the next opening takes its file away."""
+    ws = _open(tmp_path, "py", "scene")
+    for x in (80, 120):
+        _place(x)(ws)
+        _idle(ws)
+        assert ws.history.undo()
+        _idle(ws)
+    _place(160)(ws)
+    _idle(ws)
+    d = Path(_cart(ws)["path"])
+    assert json.loads((d / "manifest.json").read_text())["moybyte"]["assets"]["scenes"] == ["main"]
+    ws = _then(ws, tmp_path, "scene", "restarted")
+    assert [r["x"] for r in ws.scene_ui.sceneedit.rows] == [160]
+    assert (d / "scenes" / "main.moyscene").exists()
+
+
 def _with_settings(tmp_path, config=None):
     """A game whose settings stand in its manifest, as the shipped ones' do."""
     ws = _fresh(tmp_path, "py")

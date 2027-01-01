@@ -1598,18 +1598,19 @@ class ProjectStore:
         ws, store, cart = self.ws, self.ws.carts_store, self.cart
         rows = [(self._scene_file(name), text, True)]
         names = cart.get("scene_names")
+        walked = hist is not None and hist.walked
 
         def refused():
-            cart["scene_names"] = names
+            cart["scene_names"], cart["relist"] = names, True
             again()
-        if ((text is None) == (name in (cart.get("scene_names") or ()))
-                or (hist is not None and hist.walked)):
+        if (text is None) == (name in (names or ())) or walked or cart.get("relist"):
             self.saver_wait(manifest=True)
             man, cart["scene_names"] = ws.with_sd(
                 lambda: store.manifest_scene(cart, name, text is not None))
             if man is not None:
                 rows.insert(0 if text is None else 1, ("manifest.json", man, False))
             rows.append((store.SCENES_DIR, "", True))
+            cart["relist"] = walked     # an undo's save puts the list back on the card alone
         scenes = cart.get("scenes")
         if isinstance(scenes, dict):    # a lean load's cart has none: its folder's
             if text is None:
