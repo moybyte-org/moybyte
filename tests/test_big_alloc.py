@@ -258,10 +258,10 @@ def test_a_pages_context_is_given_back_with_its_page(counted):
 
 def test_an_edits_code_is_made_in_pieces_of_1_kb(counted):
     """What a long session's heap has no whole run for grows it by an area
-    (#389). The program itself is one text, and the manifest one read."""
+    (#389). The program's text stands outside the heap (moy_store.text_of), and the
+    manifest is one read."""
     was, now, owed, big = counted["edit"]
     assert now > was > 9000 and not owed
     manifest = (ROOT / "system_carts" / "moybyte.moys_jump.moy" / "manifest.json").stat().st_size
-    rest = [k for k in big if k[1] != now + 1 and abs(k[1] - manifest) > 64]
+    rest = [k for k in big if abs(k[1] - manifest) > 64]
     assert rest == [], "[type, bytes, times] over 1 KB in one piece: %s" % rest
-    assert [k[2] for k in big if k[1] == now + 1] == [1], big

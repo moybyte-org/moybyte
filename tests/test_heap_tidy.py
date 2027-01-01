@@ -55,7 +55,19 @@ def tidy(loop):
     steps(still)
     junk = [bytearray(1000) for _ in range(console.HEAP_STALE // 1000 + 1)]
     junk = None
-    out["stale"] = steps(still)                          # garbage goes on a still screen
+    warmed, tick = [], ws.covers.prefetch_tick
+
+    def warm():
+        warmed.append(gc.pauses()[0])
+        tick()
+    ws.covers.prefetch_tick = warm                       # a still pass's other work
+    alone = []
+    for _ in range(still):
+        a, n = gc.pauses()[0], len(warmed)
+        loop.step()
+        if gc.pauses()[0] != a:
+            alone.append(len(warmed) - n)
+    out["stale"], out["alone"], out["warmed"] = len(alone), alone, len(warmed)  # garbage goes on a still screen
     print("RESULT " + json.dumps(out))
 '''
 
@@ -176,6 +188,7 @@ def test_a_run_never_starts_around_the_last_ones_world(tidied):
 def test_a_stale_heap_is_collected_once_on_a_still_screen(tidied):
     info, text = tidied
     assert info["stale"] == 1, text
+    assert info["alone"] == [0] and info["warmed"] > 12, text      # ... in a pass of its own
 
 
 @pytest.fixture(scope="module")

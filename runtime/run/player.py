@@ -1430,7 +1430,7 @@ class Player(PlayerDiag):
         ns = self._build_namespace(ws, project, cart, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
         self._blank()
-        src = project.cart["src"]
+        src = _carts.src_of(project.cart)
         # The driving task's stack high-water mark before the runtime opens,
         # beside the Player's own readings after the open and the frames
         # (moy_play.info): what the cart path costs the S3s' stacks.
@@ -1917,7 +1917,7 @@ class Player(PlayerDiag):
         if rt == "python":
             if cart.get("src") is None and _carts.compiled_copy(cart):
                 return _tree.wants(cart) or bool(cart.get("mpy_layout"))   # the copy's trailer
-            return _tree.wants(cart) or wants_layout(cart.get("src"))
+            return _tree.wants(cart) or wants_layout(_carts.src_of(cart))
         probe = getattr((getattr(ws, "runtimes", None) or {}).get(rt), "wants_layout", None)
         if probe is None:
             return False

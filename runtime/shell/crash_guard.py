@@ -226,7 +226,8 @@ def cart_proof(cart, sig=None):
         import lua_code
         sig = lua_code.tag(path + "/" + copy)
         return None if sig is None else proof(b"chunk:%d" % sig)
-    src = cart.get("src")
+    import moy_carts
+    src = moy_carts.src_of(cart)
     if src is None and lua and path:
         return proof_file(path + "/" + (cart.get("main") or "main.lua"))
     return None if src is None else proof(src.encode())

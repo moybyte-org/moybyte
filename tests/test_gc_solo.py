@@ -20,7 +20,6 @@ import json
 import os
 import subprocess
 
-from tools.board_config import runtime_file
 from unix_mp import require_unix_mp
 
 KIB = 1024
@@ -324,67 +323,3 @@ def test_reading_the_growth_stall_takes_nothing_from_the_next_reader(tmp_path):
                           env={"MOY_GC_ROOM": str(4 * 1024 * KIB)})
     assert done.returncode == 0, done.stderr[-1000:]
     assert "GROWS True True True True" in done.stdout, done.stdout
-
-
-# The heap of holes again, and the text main.py is (runtime/editors/blocks.py,
-# `whole`) asked of it twice, by itself and through `in_one`: the collections
-# each makes on a heap just collected.
-LONG_TEXT = r'''
-import gc, json, sys
-
-args = json.loads(sys.argv[1])
-sys.path[:0] = args["path"]
-import blocks
-
-keep, drop = [], []
-while gc.mem_free() - args["grow"] > 24 * 1024:
-    keep.append(bytearray(4000))
-    drop.append(bytearray(4000))
-drop = None
-lines = ["x" * 60] * 660
-out = {}
-for name, left, make in (("bare", 0, lambda: "\n".join(lines)), ("whole", 0, lambda: blocks.in_one(lambda: "\n".join(lines))),
-                         ("late", 48, lambda: blocks.in_one(lambda: "\n".join(lines)))):
-    text = None
-    gc.collect()
-    for _ in range(left):       # garbage since: a KB each, in the holes
-        bytearray(1000)
-    n, g = gc.pauses()[0], gc.grows()[1]
-    text = make()
-    out[name] = [gc.pauses()[0] - n, gc.grows()[1] - g, len(text)]
-out["on"] = gc.isenabled()
-
-
-class Full:                     # PSRAM with no room for a growth
-    stats = staticmethod(lambda: (0,) * 20 + (524288,))
-    room = staticmethod(lambda total, block: asked.append((total, block)))
-
-
-asked = []
-gc.collect()
-out["room"] = blocks.in_one(gc.isenabled)
-blocks._mem = Full
-out["full"] = blocks.in_one(gc.isenabled)
-out["asked"] = asked
-print("SESSION " + json.dumps(out))
-'''
-
-
-def test_a_long_text_grows_the_heap_with_no_second_collection(tmp_path):
-    """40 KB in one piece of a heap whose holes are 4 KB and its longest run 24, collected a moment before: a
-    bare request collects again and finds nothing, 76 ms on a CoreS3 late in a session, and `in_one` grows at
-    once. One that gave out 48 KB since is collected first, its garbage being no reason to grow, and so is one
-    with no room for a growth's step. The collector is on again after."""
-    exe = require_unix_mp(board_model=True, why="tests/test_gc_solo.py runs the boards' split heap")
-    script = tmp_path / "text.py"
-    script.write_text(LONG_TEXT, encoding="utf-8")
-    args = {"grow": GROW_ROOM, "path": [str(runtime_file(n).parent) for n in ("blocks.py", "cart_verbs.py")]}
-    done = subprocess.run([exe, "-X", "heapsize=%d" % (1024 * KIB), str(script), json.dumps(args)],
-                          capture_output=True, text=True, timeout=120, env={"MOY_GC_ROOM": str(GROW_ROOM)})
-    assert done.returncode == 0, done.stderr[-2000:]
-    out = json.loads(next(x for x in done.stdout.splitlines() if x.startswith("SESSION "))[len("SESSION "):])
-    assert out["bare"] == [1, 1, 40259], out
-    assert out["whole"] == [0, 1, 40259], out
-    assert out["late"][0] == 1, out
-    assert out["on"] is True and out["room"] is False and out["full"] is True, out
-    assert out["asked"] == [[524288, 524288]], out

@@ -747,6 +747,16 @@ def compiled_copy(cart):
     return (cart or {}).get("mpy")
 
 
+def src_of(cart):
+    """`cart`'s main as it is in RAM, a str, or None where the load left it in
+    the folder. `src` is a text outside Python's heap (moy_store.text_of) from
+    when its blocks made it until the first who asks for it here."""
+    src = cart.get("src")
+    if src is not None and not isinstance(src, str):
+        src = cart["src"] = str(src, "utf-8")
+    return src
+
+
 def source_text(cart, name=None):
     """The in-RAM text of ONE of `cart`'s scripts, or None when it has no such
     file: THE reader of a script's text. `name` None -- or main's own name --
@@ -761,7 +771,7 @@ def source_text(cart, name=None):
         srcs = cart.get("src_after") or ()
         name = name if name is not None else (srcs[0][0] if srcs else None)
     elif name is None or name == cart.get("main", "main.py"):
-        if cart.get("src") is None and cart.get("path"):
+        if src_of(cart) is None and cart.get("path"):
             cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
         return cart.get("src")
     for key in ("src_before", "src_after"):
@@ -1032,17 +1042,20 @@ def _world_actors(cart, src):
 
 def follow_blocks(cart, src=None):
     """`cart`'s manifest made what its code `src`, which the blocks made, needs.
-    `src` None is its main as it stands, read from the folder where it is not
-    in memory (`source_text`); code that cannot be read, or is none, changes
-    nothing. The extension `moybyte.world` is there where it is a cart of the
-    event world (`blocks.in_world`), and not where it is none, as code made
-    before the world was. The world ticks at 30 or 60; a rate it does not know
-    becomes 30, what a game that says none runs at. A scene fuller than a world
-    is by default has the manifest's `world.actors` say so, which is never made
-    less, and a program that gives a thing a gravity its `world.view` "side".
-    Its `input` is what the code reads (`_inputs`). A game whose code is
-    hand-written now keeps its extension and its view, whatever that code says.
-    `cart` follows in RAM, and one with no folder is that alone."""
+    `src` is a str or a moy_store.Text, None its main as it stands, read from
+    the folder where it is not in memory (`source_text`); code that cannot be
+    read, or is none, changes nothing. The extension `moybyte.world` is there
+    where it is a cart of the event world (`blocks.in_world`), and not where it
+    is none, as code made before the world was. The world ticks at 30 or 60; a
+    rate it does not know becomes 30, what a game that says none runs at. A
+    scene fuller than a world is by default has the manifest's `world.actors`
+    say so, which is never made less, and a program that gives a thing a gravity
+    its `world.view` "side". Its `input` is what the code reads (`_inputs`). A
+    game whose code is hand-written now keeps its extension and its view,
+    whatever that code says. `cart` follows in RAM, and one with no folder is
+    that alone."""
+    if src is None:
+        src = cart.get("src")
     if src is None:
         try:
             src = source_text(cart)

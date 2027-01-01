@@ -10,6 +10,7 @@
 #   test_a_quick_edit_holds_no_frame_beside_the_save_before_it  two edits in a row
 #   test_junior_opens_beside_both_radios_and_music  the memory with all of it on
 #   test_a_game_started_after_juniors_is_left_as_it_is  the next game's folder, byte for byte
+#   test_an_edit_is_what_plays_from_junior_and_from_the_code_tab  the code a run has, after an edit
 #   test_the_editor_saves_into_the_cart_it_shows  three games in windows, on a desk
 """Editor Junior on a handheld (runtime/editors/junior_small.py): every page
 opened, a game played and come back from, ten times round, and what that
@@ -727,6 +728,74 @@ def test_a_game_started_after_juniors_is_left_as_it_is(board, tmp_path, runtime,
         board.pyexec("ws.home.go_home()", timeout=20)
         push_cart.remove_folders(board, [local.name])
         _home_back(board)
+
+
+_CODE = """
+def _jr_code():
+    # main.py three ways, a checksum each: the run's, the file's, what the blocks make now
+    import binascii, blocks, moy_carts
+    c = ws.run.project.cart
+    with open(c['path'] + '/main.py', 'rb') as f:
+        on_card = binascii.crc32(f.read())
+    made = blocks.compile_blocks(moy_carts.program_of(c['blocks']))
+    ws._jr_crc = (binascii.crc32((c.get('src') or '').encode()), on_card, binascii.crc32(made.encode()), len(made))
+ws._jr_code = _jr_code
+"""
+
+
+@needs("console")
+def test_an_edit_is_what_plays_from_junior_and_from_the_code_tab(board):
+    """A rule added and Play at once, before its code is made, then once it is, then from the Code tab: each
+    runs the code the blocks make, the file's too, with its hero resting where it did."""
+    board.pyexec(_CODE, strict=True)
+    had, path, seen = _carts(board), None, []
+    junior = "ws.editor_app._junior()"          # a handheld's or the desk Editor's
+    shown = "ws.editor_app.junior and 'menu' in (ws.screen, ws.wm.input_holder())"
+
+    def plays(what):
+        _until(board, "ws.run.player.world is not None and ws.run.player.cart_error is None"
+                      " and not ws.run.project.code_owed()", "played " + what)
+        board.drain(3.0)                # the hero has landed
+        board.pyexec("ws._jr_code()", timeout=20, strict=True)
+        crc = board.pyval("ws._jr_crc", strict=True)
+        at = board.pyval("(lambda h: (h.x, h.y))(next(iter(ws.run.player.world.each(%r))))" % hero, strict=True)
+        print("JUNIOR plays %s: code %08x of %d bytes, the hero at %r" % (what, crc[0], crc[3], at))
+        assert crc[0] == crc[1] == crc[2], (what, crc)
+        assert not board.state(keys=("cart_error",)).get("cart_error")
+        seen.append((crc[0], at))
+
+    try:
+        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+        _until(board, "%s and %s is not None" % (shown, junior), "opened a new game")
+        new = board.pyval("ws.cart['path']", strict=True)
+        assert new not in had, new
+        path = new
+        board.drain(2.0)
+        hero = board.pyval(junior + ".hero()", strict=True)
+        board.pyexec("(lambda j, m: (setattr(m, 'stamp', j.hero()), j.did(m.put(0, 3, 3))))"
+                     "(%s, %s.mapview())" % (junior, junior), timeout=20, strict=True)
+        for what, key, wait in (("at once", "press:b", 0), ("made", "press:x", 9)):
+            board.pyexec("%s.edit(__import__('junior_rules').add_rule, '', %r)" % (junior, key),
+                         timeout=20, strict=True)
+            board.drain(wait)
+            board.pyexec("ws.defer(ws.editor_app.junior_play)", strict=True)
+            plays(what)
+            board.pyexec("ws.editor_app.junior_full_back()", timeout=20, strict=True)
+            _until(board, shown, "came back")
+            board.drain(1.0)
+        board.pyexec("ws.text.set_menu_view('code')", timeout=20, strict=True)
+        _until(board, "ws.menu_view == 'code' and ws.editor is not None", "showed the code")
+        text = board.pyval("__import__('binascii').crc32(ws.editor.text().encode())", timeout=20, strict=True)
+        board.pyexec("ws.defer(ws.editor_app.leave)", strict=True)
+        board.drain(1.0)
+        plays("from the Code tab")
+        assert seen[0][0] != seen[1][0] and seen[1] == seen[2] and text == seen[2][0], seen
+        assert seen[0][1] == seen[1][1], seen
+    finally:
+        board.pyexec("ws._jr_code = ws._jr_crc = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _home_back(board)
+        _game_gone(board, had, path)
 
 
 OWN = "# %s\ndef _update(dt):\n    pass\ndef _draw():\n    cls(%d)\n"

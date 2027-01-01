@@ -29,6 +29,16 @@ free = gc.mem_free()
 kept = [moy_store.tree_text(["y" * 100000]) for _ in range(20)]
 gc.collect()
 assert abs(gc.mem_free() - free) < 4096, "a text stands in Python's heap"
+parts = ["# one\\n", "", "caf\\u00e9 = 1\\n", "x" * 5000, "\\nend\\n"]
+text = moy_store.text_of(parts, "")
+assert str(text, "utf-8") == "".join(parts) and len(text) == len("".join(parts).encode())
+for sep in ("\\n", ", "):
+    assert str(moy_store.text_of(parts, sep), "utf-8") == sep.join(parts)
+assert text and not moy_store.text_of([], "x") and moy_store.text_of(tuple(parts), "x")
+for word in ("# one", "caf\\u00e9", "x\\nend\\n", "", "end\\n"):
+    assert word in text, word
+for word in ("end\\n\\n", "one#", "y", "x" * 5001):
+    assert word not in text, word
 c = moy_store.tree_clone(t)
 assert c == t and c["o"][3]["p"]["q"] is not t["o"][3]["p"]["q"] and c["e"] is not t["e"]
 c["o"][3]["p"]["q"].append(1)

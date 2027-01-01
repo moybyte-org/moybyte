@@ -4250,11 +4250,13 @@ class Workstation:
         it last was. A collection stops the console for as long as the live
         heap takes to mark, so it is made while nobody waits: by the idle
         branch, each HEAP_QUIET frames the screen has stood still, and
-        by what must not start on a stale heap, a launch and a run's start."""
-        if self.heap_owed or _SINCE is None or _SINCE() > HEAP_STALE:
-            if self.heap_owed:
-                self.heap_owed = False
-            _collector.collect()
+        by what must not start on a stale heap, a launch and a run's start.
+        Whether it was collected."""
+        if not self.heap_owed and _SINCE is not None and _SINCE() <= HEAP_STALE:
+            return False
+        self.heap_owed = False
+        _collector.collect()
+        return True
 
     def heap_spent(self, most=HEAP_SPENT):
         """The heap collected where it has given out more than `most` since
@@ -4538,6 +4540,10 @@ class Workstation:
                         if router is not None and router.rests():
                             self.heap_spent(HEAP_STALE)
                         return
+                    if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
+                        player.tidy()
+                        if self.heap_tidy():
+                            return              # a collection is a pass of its own
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and
@@ -4564,9 +4570,6 @@ class Workstation:
                     if getattr(self.launcher_layer, "_debt_owed", None) is not None:
                         self.launcher_layer.debt_due()   # (a step's buffer behind)
                     self.screens.slide.quiet(player)
-                    if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
-                        self.heap_tidy()
-                        player.tidy()
                 except Exception as exc:  # noqa: BLE001 -- an idle tick never ends a session
                     if not self._idle_warned:
                         self._idle_warned = True
