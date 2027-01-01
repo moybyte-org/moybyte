@@ -1,0 +1,203 @@
+"""The open game's files written by something else -- a push over the cable, an
+update, the computer that had the card -- under the Editor that holds it
+(`EditorApp.files_moved`): it shows them as they are, no save puts the old
+ones back, and where a change of the person's is in the same file they are
+asked which stays."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from runtime import host_app
+from tests.test_editor_unsaved import _desk, _quiet
+from tests.test_undo_everywhere import (_cart, _doc, _frames, _fresh, _holds, _idle, _place, _put,
+                                        _show, _stroke, _type)
+PUSHED = "# pushed\ndef _draw():\n    cls(7)\n"
+
+
+def _opened(tmp_path, desk, tab, base="py"):
+    _fresh(tmp_path, base)
+    ws = _desk(tmp_path) if desk else host_app.build_workstation(str(tmp_path / "carts"))
+    ws.said = []
+    notice = ws.notices.notice
+    ws.notices.notice = lambda *a, **k: (ws.said.append(a[0]), notice(*a, **k))[1]
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _tab(ws, tab)
+    return ws, Path(_cart(ws)["path"])
+
+
+def _tab(ws, tab):
+    if ws.editor_desk is not None:
+        ws.editor_desk.switch({"code": "code", "paint": "art"}[tab])
+        _frames(ws)
+    else:
+        _show(ws, tab)
+
+
+def _push(ws, d, **files):
+    for name, text in files.items():
+        (d / name.replace("_", ".")).write_text(text)
+    ws.carts.synced()
+    _frames(ws, 3)
+
+
+both = pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+
+
+@both
+def test_a_pushed_script_is_shown_and_typed_on(tmp_path, desk):
+    ws, d = _opened(tmp_path, desk, "code")
+    _push(ws, d, main_py=PUSHED)
+    assert ws.said == ["The game changed"] and not ws.confirm.open
+    assert ws.editor.text() == PUSHED and ws.editor_app.unsaved() == []
+    _type(ws)
+    _quiet(ws)
+    assert (d / "main.py").read_text() == "# x\n" + PUSHED
+    while ws.history.undo():
+        pass
+    assert ws.editor.text() == PUSHED
+
+
+@both
+def test_a_change_in_another_file_is_kept_beside_the_pushed_one(tmp_path, desk):
+    ws, d = _opened(tmp_path, desk, "paint")
+    _stroke(3, 9)(ws)
+    drawn = _doc(ws, "paint")
+    _push(ws, d, main_py=PUSHED)
+    assert not ws.confirm.open and _doc(ws, "paint") == drawn
+    assert (d / "main.py").read_text() == PUSHED and _holds(ws)["sprites"] == drawn.strip()
+    ws.home.go_home()
+    assert (d / "main.py").read_text() == PUSHED and _holds(ws)["sprites"] == drawn.strip()
+
+
+def _answer_mine(ws):
+    ws.confirm.picked(0)
+
+
+def _answer_new(ws):
+    ws.confirm.picked(1)
+
+
+def _cancel(ws):
+    ws.confirm.cancel()
+
+
+def _leave(ws):
+    ws.home.go_home()
+
+
+def _restart(ws):
+    assert ws.keep_everything() == []
+
+
+@both
+@pytest.mark.parametrize("how", [_answer_mine, _answer_new, _cancel, _leave, _restart],
+                         ids=lambda f: f.__name__[1:])
+def test_a_change_in_the_pushed_file_is_asked_about(tmp_path, desk, how):
+    ws, d = _opened(tmp_path, desk, "code")
+    was = ws.editor.text()
+    _type(ws)
+    _push(ws, d, main_py=PUSHED)
+    assert ws.confirm.open and ws.confirm.verb == "choose"
+    _quiet(ws)
+    assert (d / "main.py").read_text() == PUSHED, "no save before the answer"
+    how(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    left = PUSHED if how is _answer_new else "# x\n" + was
+    assert (d / "main.py").read_text() == left
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _tab(ws, "code")
+    assert ws.editor.text() == left
+    if left != PUSHED:
+        assert ws.history.undo() and ws.editor.text() == PUSHED, "the other one is an undo away"
+
+
+def test_an_undo_not_written_yet_is_a_change_of_the_persons(tmp_path):
+    ws, d = _opened(tmp_path, False, "map")
+    _put(3, 5)(ws)
+    _idle(ws)
+    ws.history.active_history().clear()
+    assert ws.history.undo()
+    undone = _doc(ws, "map")
+    _push(ws, d, map_moymap=_holds(ws)["map"].replace("5", "7"))
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    assert _doc(ws, "map") == undone and not ws.editor_app.unsaved()
+    ws.home.go_home()
+    assert _holds(ws)["map"] == "", "as before the first tile"
+
+
+@pytest.mark.parametrize("base", ["py", "blocks"])
+def test_what_the_editor_wrote_itself_is_nobody_elses(tmp_path, base):
+    """Every tab's save, an undo of each and a new script: the shelf read
+    again finds nothing moved, and the undo steps stand."""
+    ws, d = _opened(tmp_path, False, "paint", base)
+    for tab, edit in (("paint", _stroke(3, 9)), ("map", _put(3, 5)), ("scene", _place(80)),
+                      ("music", lambda ws: ws.music_ui.musicedit.set_pitch(50)), ("code", _type)):
+        _show(ws, tab)
+        edit(ws)
+        _idle(ws)
+        ws.carts.synced()
+        assert ws.history.undo(), tab
+        _idle(ws)
+        ws.carts.synced()
+    assert ws.cards_layer.commit_newf("lib") == ""
+    _idle(ws)
+    ws.carts.synced()
+    assert ws.said == [] and not ws.confirm.open
+
+
+@pytest.mark.parametrize("front", ["settings", "another game"])
+@pytest.mark.parametrize("typed", [False, True], ids=["clean", "typed"])
+def test_a_push_with_the_editor_behind_another_window(tmp_path, front, typed):
+    ws, d = _opened(tmp_path, True, "code")
+    was = ws.editor.text()
+    if typed:
+        _type(ws)
+    if front == "settings":
+        ws.open_settings()
+    else:
+        ws.open(next(c for c in ws.carts.all if c["title"] == "Star Catcher"))
+    _frames(ws, 3)
+    assert ws.wm.input_kind() != "menu"
+    asks = typed and front == "settings"    # another game's opening saved it
+    _push(ws, d, main_py=PUSHED)
+    _frames(ws, 5)
+    assert ws.confirm.open == asks
+    if asks:
+        _answer_mine(ws)
+        _frames(ws, 3)
+    ws.wm.move_focus("menu")
+    _frames(ws, 5)
+    assert ws.editor.text() == ("# x\n" + was if asks else PUSHED)
+    ws.home.go_home()
+    assert (d / "main.py").read_text() == ("# x\n" + was if asks else PUSHED)
+
+
+def test_a_read_only_project_shows_the_pushed_files(tmp_path):
+    _fresh(tmp_path, "py")
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ws.open_in_editor(_cart(ws), read_only=True)
+    _show(ws, "code")
+    d = Path(_cart(ws)["path"])
+    _push(ws, d, main_py=PUSHED)
+    assert ws.editor.text() == PUSHED and not ws.confirm.open
+
+
+@both
+def test_a_change_in_a_game_that_is_gone_is_said_to_be_lost(tmp_path, desk):
+    ws, d = _opened(tmp_path, desk, "code")
+    shutil.rmtree(d)
+    ws.carts.synced()
+    assert ws.said == ["This game was deleted"]
+    _type(ws)
+    _quiet(ws)
+    assert ws.keep_everything() == ["Editor"]
+    ws.home.go_home()
+    assert ws.said == ["This game was deleted", "Your last change isn't saved"]
+    assert not d.exists()

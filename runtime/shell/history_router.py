@@ -449,8 +449,11 @@ class HistoryRouter:
         tab with no defined set / outside the Editor. `main` is the cart's actual
         main file (#67: main.lua for a lua cart), matching how commits name it
         (`_journal_code`)."""
+        return self.tab_files(self.ws.menu_view)
+
+    def tab_files(self, v):
+        """`active_tab_files`, of tab `v`."""
         ws = self.ws
-        v = ws.menu_view
         cart = ws.cart or {}
         mainf = cart.get("main", "main.py")
         if v == "code":
@@ -607,6 +610,7 @@ class HistoryRouter:
             print("Moybyte journal walk failed:", _err_text(exc))
             return None
         if moved is not None:
+            self.ws.run.project.look(moved["files"])
             self.reload_files(moved["files"])
         return moved
 
@@ -619,6 +623,15 @@ class HistoryRouter:
             self.settle()
             s = self._stand
         return None if s is None or s[0] != h or s[1] != files else s[2]
+
+    def owed_files(self):
+        """The files of a step taken in RAM and not written yet."""
+        return self._stand[1] or () if self._stand is not None else ()
+
+    def drop_step(self, files):
+        """A step taken in RAM, where it is one of `files`, is not written."""
+        if not files.isdisjoint(self.owed_files()):
+            self._stand = None
 
     def rehandled(self, was, h):
         """The open cart's handle `was` is `h` now (`CartManager._settle`): the
@@ -882,6 +895,8 @@ class HistoryRouter:
         True where the pass is spent, by a collection or main.py's last piece."""
         ws = self.ws
         p = ws.run.project
+        if app is not None and app.asked():
+            return                        # whose change stays: no save before the answer
         away = app is not None and app.owes and app.strayed()
         while True:                     # the front cart's, then the Editor's behind it
             p.saver_look()

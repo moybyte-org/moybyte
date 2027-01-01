@@ -121,6 +121,11 @@ _UNREAD = {"wasm": ("scene",), "elf": ("paint", "map", "scene", "music", "mine")
 SHIPPED_TITLE = "This is a Moybyte cart"
 SHIPPED_LINE = "Make your own copy to change it."
 
+# ...and where something else wrote the open game's files (`files_moved`).
+MOVED = "The game changed"
+MOVED_LINE = "The game changed while you were editing it"
+MOVED_ROWS = ("Replace it with mine", "Keep the new one, drop mine")
+
 
 def _tier(cart):
     """The tier `cart` runs on, as `_UNREAD` keys it: `elf` for a native
@@ -191,6 +196,7 @@ class EditorApp:
         self.restart_owed = False
         self.start_owed = ()
         self._tab_was = None    # the tab another cart's opening closed (`put_by`)
+        self._asked = None      # the files the person is asked about (`files_moved`)
         # The theme mode (runtime/editors/theme_editor.py): the theme package open in
         # place of a cart (a ThemeDoc, else None), where Done returns to, and
         # the tab the Editor held before it.
@@ -249,7 +255,8 @@ class EditorApp:
         whatever its (unreadable) schema says: that tab is where the break is
         reported and where the file that caused it is offered."""
         self.project = project
-        self._tab_was = None
+        self._tab_was = self._asked = None
+        project.look()
         ws = self.ws
         h = project.cart.get("h") if project.cart else None
         if h and ws.history.store.writable() and not project.read_only:
@@ -1359,6 +1366,72 @@ class EditorApp:
         self.ws.start()
         self.offer_own()
 
+    @_owned
+    def files_moved(self):
+        """The shelf was read again (`CartManager.apply`): where something else
+        wrote the open cart's files (`ProjectStore.moved`), the tabs show them
+        as they are now. Where one of those files holds a change of the
+        person's that is not saved, they are asked which stays, and no save
+        is made till they answer: one that can't wait (the Editor left, a
+        restart) keeps theirs."""
+        p = self.project
+        if p is None or not p.cart or p.cart.get("gone") or self.theme is not None or self._asked:
+            return
+        moved = p.moved()
+        if not moved:
+            return
+        ws = self.ws
+        held = ws.history.owed_files()
+        if not p.read_only and (moved.intersection(p.unsaved) or moved.intersection(held)
+                                or any(self._under(t, moved) for t in self.unsaved())):
+            self._asked = moved
+            ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "file"),
+                              lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
+        elif self._tab_was is None:     # (else `come_back` asks again)
+            self._take_files(moved, False)
+            ws.notices.notice(MOVED, "The Editor shows it as it is now.")
+
+    def asked(self):
+        """Whether the person is asked whose change stays (`files_moved`)."""
+        return self._asked is not None
+
+    def _under(self, tab, moved):
+        """Whether one of the `moved` files is tab `tab`'s."""
+        return not moved.isdisjoint(self.ws.history.tab_files(tab) or moved)
+
+    @_owned
+    def _whose(self, mine):
+        """`files_moved`'s question answered."""
+        moved, self._asked = self._asked, None
+        if moved:
+            self._take_files(moved, mine)
+
+    def _take_files(self, moved, mine):
+        """The tabs on the files as they are now: with the person's change
+        over the `moved` ones (`mine`), which the undo history keeps under
+        it, or without it. What is unsaved in another file is saved."""
+        p, history = self.project, self.ws.history
+        p.based_anew()
+        if mine:
+            self.save_current()
+        elif not p.read_only:
+            history.drop_step(moved)
+            p.forget(moved)
+            for t in self.unsaved():
+                if not self._under(t, moved):
+                    self.save_tab(t)
+        p.saver_wait()
+        if self._tab_was is not None:
+            return                      # behind another cart: `come_back` reads them
+        history.reload_files()
+        self.build_tab(self.tab)        # where another window has the keys
+        j = self._junior()
+        if j is not None:
+            j.reread()
+        p.look()
+        history._rerun()
+        self.ws.mark_dirty()
+
     def offer_own(self):
         """The card a read-only project answers an edit with: it is a Moybyte
         cart, Not now and Make my own (`Home.make_own`), which opens the
@@ -1470,6 +1543,7 @@ class EditorApp:
         if not self.strayed():
             tab, self._tab_was = self._tab_was, None
             if tab is not None and self.project is not None and self.project.cart:
+                self.files_moved()
                 self._again(tab)
             return True
         self.save_current()
@@ -1490,6 +1564,7 @@ class EditorApp:
                 if self.tab == "music":
                     self.build_tab("music")
         if tab is not None:
+            self.files_moved()
             self._again(tab)
         ws.mark_dirty()
         return True
@@ -1510,7 +1585,7 @@ class EditorApp:
         it lets go of the project, and of Junior with it."""
         self.leave_project()
         self.project = None
-        self._tab_was = self._code_seen = None
+        self._tab_was = self._code_seen = self._asked = None
 
     def forget_head(self):
         """Its head row's page is let go (`Workstation.forget_editor_pages`):
@@ -1532,10 +1607,15 @@ class EditorApp:
             self.say_unsaved()
 
     def say_unsaved(self):
-        """The person told where the store refused what the Editor holds."""
+        """The person told where the store refused what the Editor holds, or
+        where a sync or a card took the game's folder from under it."""
         p = self.project
-        if p is not None and p.unsaved:
-            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
+        if p is not None and (p.unsaved or self._lost()):
+            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values() or (5,))), "warn")
+
+    def _lost(self):
+        """Whether a change is made in a game whose folder is gone from under it."""
+        return bool(self.project.cart) and self.project.cart.get("gone") == "away" and bool(self.unsaved())
 
     @_owned
     def keep(self):
@@ -1550,7 +1630,7 @@ class EditorApp:
         failed, p.save_failed = p.save_failed, False
         try:
             self.save_current()
-            return not (p.save_failed or p.unsaved)
+            return not (p.save_failed or p.unsaved or self._lost())
         finally:
             p.save_failed = p.save_failed or failed and p.config_owed
 
@@ -1578,6 +1658,10 @@ class EditorApp:
         if self.theme is None and p is not None and (p.cart or {}).get("gone"):
             self.ws.history.settle()
             p.unsaved.clear()
+            return
+        if self._asked is not None:
+            if finish:
+                self._whose(True)
             return
         # what an undo took back in RAM goes first: by the time this goes on,
         # or not to `finish`, by the saver

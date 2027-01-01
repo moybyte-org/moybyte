@@ -39,6 +39,7 @@ test loads this module directly.
 """
 
 import json
+import os
 
 from editors_sheet import SpriteSheet, TileMap
 from audio import AudioBank
@@ -64,6 +65,8 @@ import ui_draw as _ui_draw
 # without a reflash -- which is the only way to read one that now lands under
 # the floor.
 COMMIT_LOG_MS = 500
+# Of a cart's folder, what no tab shows or the console writes itself (`ProjectStore.moved`).
+_NOT_SHOWN = ("journal", "thumbs", "pmem.bin", "manifest.json", "cover.png", "main.mpy")
 GONE = "It was deleted"          # why nothing is saved into a cart no longer there
 # The wait before main.py is tried again where the heap or the store had no room.
 CODE_AGAIN_MS = 5000
@@ -343,6 +346,12 @@ class _Step:
     def sound(self, file, pcm, at=None):
         """The recording `file` written or, with None, moved out of the cart:
         by the journal, or by the store where the cart has none."""
+        try:
+            self._sound(file, pcm, at)
+        finally:
+            self.p.look((file,))
+
+    def _sound(self, file, pcm, at):
         store = self.p.ws.carts_store
         if self.h:
             try:
@@ -434,6 +443,7 @@ class ProjectStore:
         self.meta_owed = False        # ...nor its title or author
         self._step = None             # the undo step being written (`step`)
         self._based = None            # (cart handle, the files its journal follows)
+        self._seen = None             # {file: what the store said of it} as last read or written here (`look`)
         self.unsaved = {}             # {file: errno} the store refused, not written since
         self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
         self._making = None           # main.py on its way: (the program, compile's steps)
@@ -950,6 +960,17 @@ class ProjectStore:
             self._based = (h, set())
         return self._based[1]
 
+    def based_anew(self):
+        """Something else wrote the cart's files: its journal stands nowhere
+        they are known to be."""
+        self._based = None
+
+    def forget(self, files):
+        """What the store refused of `files` is not wanted any more."""
+        for f in files:
+            self.unsaved.pop(f, None)
+            self._refused.pop(f, None)
+
     def journal_follow(self, h):
         """Once a cart opened, before an undo is asked for: what a save the
         power cut left with no entry gets one. Not while a save is on its way,
@@ -1004,7 +1025,63 @@ class ProjectStore:
             return _ui_draw.s("notice.store_full")
         return "The store refused it (error %d)" % rc
 
+    def _stats(self, files=None):
+        """{file: (its size, its time)} of `files`, or of every one the cart
+        has that the Editor shows (`_NOT_SHOWN`)."""
+        path = self.cart["path"]
+        out = {}
+
+        def stat(f):
+            try:
+                st = os.stat(path + "/" + f)
+            except OSError:
+                return
+            if st[0] & 0x4000:
+                for n in os.listdir(path + "/" + f):
+                    walk(f + "/" + n if f else n)
+            else:
+                out[f] = (st[6], getattr(st, "st_mtime_ns", None) or st[8])
+
+        def walk(f):
+            if f not in _NOT_SHOWN and "/." not in "/" + f:
+                stat(f)
+        for f in ("",) if files is None else files:
+            walk(f)
+        return out
+
+    def look(self, files=None):
+        """The cart's files are as the Editor has them: read by it just now,
+        or `files` written. What `moved` holds them against."""
+        if not (self.cart or {}).get("path") or files is not None and self._seen is None:
+            return
+        try:
+            now = self.ws.with_sd(lambda: self._stats(files))
+        except OSError:                 # the card's hiccup: nothing is told from here on
+            self._seen = None
+            return
+        if files is None:
+            self._seen = now
+            return
+        for f in files:
+            self._seen.pop(f, None)
+        self._seen.update(now)
+
+    def moved(self):
+        """The cart's files something else wrote, added or took away since
+        `look`: an update, a push over the cable, the computer that had the
+        card."""
+        if self._seen is None:
+            return set()
+        self.saver_wait()
+        try:
+            now = self.ws.with_sd(self._stats)
+        except OSError:
+            return set()
+        was = self._seen
+        return set(f for f in set(now) | set(was) if now.get(f) != was.get(f))
+
     def now_saved(self, files):
+        self.look(files)
         for f in files:
             if self.unsaved.pop(f, None) is not None:
                 self.ws.mark_dirty()
@@ -1423,6 +1500,7 @@ class ProjectStore:
                     sounds.write(st, at)
                     for f, text, _ in rows:
                         ws.with_sd(lambda: ws.carts_store.write_text(self.cart, f, text))
+                        self.look((f,))
                         st.append(f, text, at)
                     sounds.retire(st, at)
                 else:

@@ -753,6 +753,34 @@ def test_undo_lands_on_the_page_it_changed_and_flashes_the_strip(junior):
     assert _acts(ws, "coin", 0) == ["plus:score"]
 
 
+def test_a_push_under_an_open_junior_shows_and_is_edited_on(junior):
+    """The game's blocks written from outside: the strips are the pushed ones,
+    and the next change goes on from them."""
+    ws, drv = junior
+    j = _j(ws)
+    path = Path(ws.cart["path"]) / "blocks.json"
+    prog = json.loads(path.read_text())
+    R.add_action(prog, "moy", 0, "plus:score")
+    path.write_text(json.dumps(prog))
+    art = path.parent / "sprites.moygfx"
+    row = art.read_text()
+    art.write_text("9" * 8 + row[8:])
+    was = j.looks, j.edits
+    ws.carts.synced()
+    _frames(ws, drv, 4)
+    assert not ws.confirm.open and j.looks > was[0] and j.edits > was[1]
+    assert list(ws.run.project.sheet.pix[:8]) == [9] * 8
+    j = _j(ws)
+    want = R.action_of(prog, R.strips(prog, "moy")[0].acts[-1])
+    assert _acts(ws, "moy", 0)[-1] == want
+    j.edit(R.add_action, "coin", 0, "plus:score")
+    _frames(ws, drv, 2)
+    ws.home.go_home()
+    got = json.loads(path.read_text())
+    assert R.action_of(got, R.strips(got, "moy")[0].acts[-1]) == want
+    assert len(R.strips(got, "coin")[0].acts) == len(R.strips(prog, "coin")[0].acts) + 1
+
+
 def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
     ws, drv = junior
     _tap(ws, drv, lambda t: t == ("game",))

@@ -196,6 +196,9 @@ class CartManager:
             if look is not None:
                 look.store_moved()      # the theme packages are carts too
             self._settle(paths is not None and not self._far)
+            ed = ws.built("editor_app")
+            if ed is not None:
+                ed.files_moved()
 
     def rescan(self, paths=None):
         """Re-read the store and rebuild both shelves: the cart folders
@@ -270,7 +273,8 @@ class CartManager:
                 cart["h"] = entry["h"]
                 self.ws.history.rehandled(h, entry["h"])
             elif self._no_folder(path):
-                cart["gone"] = shut = True
+                cart["gone"] = "here" if here else "away"
+                shut = True
         for folder in open_guard.carts():
             path = moy_catalogue.cart_path(self.ws.carts_root, folder)
             if not any(c.get("path") == path for c in self.all) and self._no_folder(path):
@@ -292,7 +296,7 @@ class CartManager:
         self._left.extend((p, had.get(p)) for p in paths)
         shut = [c for c in self._open() if c.get("path") in paths and not c.get("gone")]
         for cart in shut:
-            cart["gone"] = True
+            cart["gone"] = "away"
         if shut:
             self._shut(False)
 
