@@ -130,7 +130,8 @@ class Child:
         return self.val("ws._jc.shown()")
 
     def steps(self):
-        """The numbers of the store's steps."""
+        """The numbers of the store's steps, the last edit's and its code's in."""
+        self.until(self.board, "not ws.run.project.saver_busy() and not ws.run.project.code_owed()", "saved", 30)
         return self.val("ws._jc.steps()")
 
     def drawers(self):
