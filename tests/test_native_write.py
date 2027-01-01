@@ -17,7 +17,7 @@ import pytest
 
 from runtime import host_app
 from tests.test_compiled_cart import _built, _opt
-from ws_helpers import no_unlock_banner, open_cart
+from ws_helpers import frames_until, no_unlock_banner, open_cart
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "wasm", "saver.moy")
@@ -64,18 +64,16 @@ def _start(ws):
     p = ws.run.player
     assert p.cart_error is None, p.cart_error
     assert type(p.lua).__name__ == "ElfGame"
-    _frames(ws, 3)
-    assert _state(ws) == NONE
+    _until(ws, NONE)
     return p
 
 
-def _until(ws, state, frames=120):
-    for _ in range(frames):
-        if _state(ws) == state:
-            return
+def _until(ws, state):
+    def frame():
         _frames(ws)
         time.sleep(0.005)
-    raise AssertionError("the write's state is %d, not %d" % (_state(ws), state))
+    assert frames_until(frame, lambda: _state(ws) == state), \
+        "the write's state is %d, not %d" % (_state(ws), state)
 
 
 def _save(ws):
@@ -108,11 +106,7 @@ def test_its_thread_s_write_is_the_file(ws):
     assert _save(ws) == b"\x01" * N
     assert os.listdir(ws.saver_kept) == ["saves%2fa.sav"]
     _frames(ws, 1, press="a")
-    for _ in range(120):
-        if _save(ws) == b"\x02" * N:
-            break
-        _frames(ws)
-    assert _save(ws) == b"\x02" * N
+    assert frames_until(lambda: _frames(ws), lambda: _save(ws) == b"\x02" * N)
     _until(ws, KEPT)
 
 
@@ -125,7 +119,7 @@ def test_a_stop_with_a_write_on_its_way_leaves_the_file_whole(ws):
     _frames(ws, 1, press="a")
     _until(ws, KEPT)
     _frames(ws, 1, press="left")            # write after write until its end
-    _frames(ws, 3)
+    assert frames_until(lambda: _frames(ws), lambda: _save(ws)[0] > 1)
     _quit(ws)
     assert elf_binding.info(pid) is None, "the game's process outlived its run"
     assert _lock_is_free(ws)
@@ -151,14 +145,18 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
     part = save + "~part"
     os.mkfifo(part)
     _frames(ws, 1, press="a")
-    seen = set()
-    t0 = time.monotonic()
-    for _ in range(12):
+    _until(ws, ON_ITS_WAY)
+    assert frames_until(lambda: _frames(ws), lambda: not _lock_is_free(ws))
+    seen, took = set(), []
+
+    def frame():
+        t0 = time.monotonic()
         _frames(ws)
+        took.append(time.monotonic() - t0)
         seen.add(ws.run.canvas.pix(1, 0))
-    assert time.monotonic() - t0 < 2.0, "the frames waited for the write"
-    assert len(seen) >= 8 and _state(ws) == ON_ITS_WAY
-    assert not _lock_is_free(ws)
+    assert frames_until(frame, lambda: len(seen) >= 8)
+    assert max(took) < 2.0, "the frames waited for the write"
+    assert _state(ws) == ON_ITS_WAY
     left = elf_binding.stats()["leaked"]
     old = []
 

@@ -18,7 +18,7 @@ import shutil
 import pytest
 
 from tests.test_espnow_link import _Air, _Clock, _FakeRadio, _FakeWlan
-from ws_helpers import open_cart
+from ws_helpers import frames_until, open_cart
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures", "elf")
@@ -75,10 +75,19 @@ def _install(ws, src, cid=None, fields=None):
     ws.carts.rescan()
 
 
-def _state(ws):
-    """The seats game's (frames read, hash), from its shown screen."""
-    px = bytes(ws.run.player.lua._px[:8])
-    return int.from_bytes(px[4:8], "little"), int.from_bytes(px[:4], "little")
+def _watch(ws):
+    """{frames read: hash} of every frame the seats game shows from here on.
+    Read as the console takes each (`ElfGame._took`): between two, the screen
+    is the game's to write."""
+    lua, seen = ws.run.player.lua, {}
+    was = lua._took
+
+    def took(got):
+        was(got)
+        px = bytes(lua._px[:8])
+        seen.setdefault(int.from_bytes(px[4:8], "little"), int.from_bytes(px[:4], "little"))
+    lua._took = took
+    return seen
 
 
 def _match(tmp_path, monkeypatch, built, ids, fields=None):
@@ -133,14 +142,16 @@ def _match(tmp_path, monkeypatch, built, ids, fields=None):
     return clock, wss
 
 
-def _play(clock, wss, frames, step=17, seen=None, real=False):
+def _play(clock, wss, frames, step=17, until=None, real=False):
     """`frames` loop frames of `step` ms on both consoles, the kids changing
     buttons; each frame also `step` ms of the wall clock where `real` (a
-    game's thread runs on it)."""
+    game's thread runs on it). With `until`, more of them until it answers
+    true: how many ticks the games have taken is the machine's."""
     import time
     kids = random.Random(7)
     held = [set(), set()]
-    for _ in range(frames):
+
+    def frame():
         clock.advance(step)
         for i, ws in enumerate(wss):
             if kids.random() < 0.15:
@@ -151,12 +162,13 @@ def _play(clock, wss, frames, step=17, seen=None, real=False):
             ws.link._m.poll(clock())
             ws.frame(step / 1000)
             assert ws.cart_error is None, ws.cart_error
-            if seen is not None and ws.run.player.lua is not None:
-                k, h = _state(ws)
-                if k:
-                    seen[i].setdefault(k, h)
         if real:
             time.sleep(step / 1000)
+
+    for _ in range(frames):
+        frame()
+    if until is not None:
+        frames_until(frame, until)
 
 
 @pytest.mark.serial  # its games run on the wall clock
@@ -168,13 +180,14 @@ def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, b
     clock, wss = _match(tmp_path, monkeypatch, built, (None, "elf.slow"))
     for ws in wss:
         assert isinstance(ws.run.player.lua, ElfGame)
-    seen = ({}, {})
-    _play(clock, wss, 240, step=33, seen=seen, real=True)
+    seen = [_watch(ws) for ws in wss]
+    slow = wss[1].run.player.netplay
+    _play(clock, wss, 240, step=33, real=True,
+          until=lambda: len(set(seen[0]) & set(seen[1])) > 100 and slow.stall_ticks > 0)
     both = sorted(set(seen[0]) & set(seen[1]))
     assert len(both) > 100, "the premise: the games read many ticks (%d)" % len(both)
     bad = [k for k in both if seen[0][k] != seen[1][k]]
     assert bad == [], "the games' frames parted at frame %r" % (bad[:1],)
-    slow = wss[1].run.player.netplay
     assert slow.stall_ticks > 0, "the premise: the slow game held the match"
     assert max(both) <= min(ws.run.player.netplay.frame for ws in wss) + 1
 
@@ -189,7 +202,7 @@ def test_two_native_games_hear_a_row_of_the_pause_card_in_the_same_tick(
     clock, wss = own_calls(lambda: _match(tmp_path, monkeypatch, built, (None, "elf.slow"),
                                           {"runtime": "wasm", "memory": 2,
                                            "extensions": ["moybyte.app"]}))
-    seen = ({}, {})
+    seen = [_watch(ws) for ws in wss]
     heard = []
     for ws in wss:
         pl = ws.run.player
@@ -197,13 +210,14 @@ def test_two_native_games_hear_a_row_of_the_pause_card_in_the_same_tick(
         monkeypatch.setattr(pl, "menu_hear", lambda i, pl=pl, was=pl.menu_hear:
                             (heard.append((pl.netplay.index, pl.netplay.frame, i)), was(i)))
     for i in (1, 0):
-        _play(clock, wss, 60, step=33, seen=seen, real=True)
+        _play(clock, wss, 60, step=33, real=True)
         card = wss[i].pause
         card.show()
         if card._more:
             card.choose(card.rows.index(card.GAME_MENU))
         card.choose(card.rows.index("Fold"))
-    _play(clock, wss, 60, step=33, seen=seen, real=True)
+    _play(clock, wss, 60, step=33, real=True,
+          until=lambda: len(heard) >= 4 and len(set(seen[0]) & set(seen[1])) > 60)
     assert len(heard) == 4 and sorted(h[1:] for h in heard if h[0]) == sorted(
         h[1:] for h in heard if not h[0])
     both = sorted(set(seen[0]) & set(seen[1]))
@@ -265,12 +279,15 @@ def test_outside_a_match_a_busy_game_s_ticks_still_merge(tmp_path, monkeypatch, 
     open_cart(ws, "Seats Native")
     assert ws.run.player._np_ready is None
     import time
-    for _ in range(60):
+    seen, ticks = _watch(ws), []
+
+    def frame():
         ws.input.begin_frame()
         ws.frame(1 / 60)
+        ticks.append(1)
         time.sleep(0.004)
-    frames, _h = _state(ws)
-    assert 0 < frames < 60, "the busy game read fewer messages than ticks (%d)" % frames
+    assert frames_until(frame, lambda: len(ticks) >= 60 and max(seen, default=0) > 10)
+    assert max(seen) < len(ticks), "the busy game read fewer messages than ticks"
 
 
 def test_two_consoles_running_one_module_run_two_games(tmp_path, built):
@@ -281,12 +298,16 @@ def test_two_consoles_running_one_module_run_two_games(tmp_path, built):
     for ws in wss:
         _install(ws, built["elf_seats"])
         open_cart(ws, "Seats Native")
-    for _ in range(20):
+    seen, sent = [_watch(ws) for ws in wss], []
+
+    def frame():
+        sent.append(1)
         for ws in wss:
             ws.input.begin_frame()
             ws.frame(1 / 30)
-    counts = [_state(ws)[0] for ws in wss]
-    assert all(0 < k <= 20 for k in counts), counts
+    assert frames_until(frame, lambda: len(sent) >= 20 and all(seen))
+    counts = [max(s) for s in seen]
+    assert all(0 < k <= len(sent) for k in counts), (counts, len(sent))
 
 
 def test_a_module_built_before_the_seats_takes_its_buttons_beside_them(tmp_path, built):
@@ -300,20 +321,17 @@ def test_a_module_built_before_the_seats_takes_its_buttons_beside_them(tmp_path,
     open_cart(ws, "Game Sixteen")
     p = ws.run.player
     assert p.cart_error is None, p.cart_error
-    for _ in range(3):
+
+    def frame():
         ws.input.begin_frame()
         ws.frame(1 / 30)
+
+    def left():
+        cv = ws.run.canvas
+        return next((x for x in range(cv.w) if cv.pix(x, 16) == 8), None)
+    assert frames_until(frame, lambda: left() is not None) and left() == 16
     src = ws.input.source("kbd")
     src.set_button("right", True)
     two.set_mask(0, NAMES)
-    for _ in range(4):
-        ws.input.begin_frame()
-        ws.frame(1 / 30)
-    src.set_button("right", False)
-    for _ in range(3):
-        ws.input.begin_frame()
-        ws.frame(1 / 30)
+    assert frames_until(frame, lambda: left() >= 16 + 4 * 2), left()
     assert p.lua._words[16] == 2, "the frames carried the seats"
-    cv = ws.run.canvas
-    xs = [x for x in range(cv.w) if cv.pix(x, 16) == 8]
-    assert xs and xs[0] >= 16 + 4 * 2, xs[:1]

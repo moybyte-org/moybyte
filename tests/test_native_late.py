@@ -8,6 +8,8 @@ import fcntl
 import os
 import shutil
 import stat
+import struct
+import termios
 import threading
 import time
 
@@ -17,24 +19,31 @@ from runtime import elf_binding, moy_evq, moy_play, notifications, scheduler as 
 from tests.test_native_write import (KEPT, _frames, _quit, _start, _until,  # noqa: F401
                                      ws)
 from tests.test_native_services import _polled, svc  # noqa: F401
+from ws_helpers import frames_until
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class Medium:
-    """The storage holds a save: its staging file is a FIFO nobody reads,
-    until `go` or `fail`."""
+    """The storage holds a save: its staging file is a FIFO that takes 4 KB
+    and that nobody reads, until `go` or `fail`."""
 
-    def __init__(self, ws, page=False):
-        """`page`: it takes 4 KB before it holds, sized before the game writes."""
+    def __init__(self, ws):
         self.part = os.path.join(ws.saver_kept, "saves%2fa.sav~part")
         os.mkfifo(self.part)
-        self.held = os.open(self.part, os.O_RDWR) if page else -1
-        if page:
-            fcntl.fcntl(self.held, 1031, 4096)      # F_SETPIPE_SZ
+        self.held = os.open(self.part, os.O_RDWR)
+        fcntl.fcntl(self.held, 1031, 4096)      # F_SETPIPE_SZ
+
+    def saving(self, ws):
+        """A pressed, and frames until the save's first bytes are here: its
+        thread is in the write."""
+        _frames(ws, 1, press="a")
+        assert frames_until(lambda: _frames(ws), lambda: struct.unpack(
+            "i", fcntl.ioctl(self.held, termios.FIONREAD, b"\0" * 4))[0])
 
     def go(self):
         with open(self.part, "rb") as f:
+            os.close(self.held)
             f.read()
 
     def fail(self):
@@ -42,17 +51,18 @@ class Medium:
         at = os.open(self.part, os.O_PATH)
         os.unlink(self.part)
         with open("/proc/self/fd/%d" % at, "rb") as f:
+            os.close(self.held)
             f.read()
         os.close(at)
 
 
-def _given_up(ws, page=False):
+def _given_up(ws):
     """A game left with its write on its way, past the stop's time."""
     pid = _start(ws).lua.pid
     _frames(ws, 1, press="a")
     _until(ws, KEPT)
-    m = Medium(ws, page)
-    _frames(ws, 1, press="a")
+    m = Medium(ws)
+    m.saving(ws)
     # Stopped here and not by the Player: its frame after a stop reads the
     # store, which the write still holds.
     left = elf_binding.stats()["leaked"]
@@ -91,7 +101,7 @@ def test_a_late_end_gives_the_game_s_file_list_back(ws):
             _frames(ws, 1, press="a")
             _until(ws, KEPT)
             m = Medium(ws)
-            _frames(ws, 1, press="a")
+            m.saving(ws)
             elf_binding.game_stop(pid)
             m.go()
             _late_end(pid)
@@ -119,7 +129,7 @@ def test_a_late_refusal_is_not_the_next_game_s(ws):
         _frames(ws, 1, press="a")
         _until(ws, KEPT)
         m = Medium(ws)
-        _frames(ws, 1, press="a")
+        m.saving(ws)
         left = elf_binding.stats()["leaked"]
 
         def medium():
@@ -165,7 +175,7 @@ def _slowly(m, done):
 def test_a_restart_waits_for_a_save_on_its_way(ws):
     """The console goes away (Restart, an update's reset) while a given-up
     game's write is still running: that save is the file first."""
-    pid, m = _given_up(ws, page=True)
+    pid, m = _given_up(ws)
     save = m.part[:-len("~part")]
     done = threading.Event()
     t = threading.Thread(target=_slowly, args=(m, done), daemon=True)
