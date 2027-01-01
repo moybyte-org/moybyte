@@ -927,7 +927,8 @@ class InputRouter:
         """The `where` of the bar over the fullscreen surface that holds the
         keys -- the home, Settings, the Editor, an app -- or "desk", the
         desk's bar over its windows (none while a full-screen window covers
-        it), or None: a running cart, a surface with no bar."""
+        it), or None: a running cart, a surface with no bar, which Editor
+        Junior is on a handheld."""
         ws = self.ws
         if ws.windowed_chrome:
             return "desk" if ws.wm.desk_open() and ws.wm.full_cover() < 0 else None
@@ -937,7 +938,7 @@ class InputRouter:
         if kind == "launcher":
             return "home"
         if kind == "menu":
-            return kind
+            return None if ws.editor_app.junior and ws.built_editor_desk is None else kind
         app = ws.app(kind)
         return app.BAR if app is not None else None
 

@@ -1650,7 +1650,7 @@ class EditorApp:
         if j is not None and not self.project.read_only:
             with j.step():
                 j.commit()              # its other pages' files
-                self.save_tab(self.tab)
+                self.save_tab("blocks")     # ...and its rules, whatever tab is open under it
         else:
             self.save_tab(self.tab)
         if finish and self.project is not None:

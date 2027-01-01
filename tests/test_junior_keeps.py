@@ -194,3 +194,33 @@ def test_the_code_tab_keeps_its_place_where_nothing_moved(child, body):
     c.frames(3)
     c.ws.editor_app.set_tab("code")
     assert c.ws.editor is ed
+
+
+# -- a handheld's keys ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("rights", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("body", ["hand", "tall"])
+def test_up_past_the_top_stays_in_junior(child, body, rights):
+    """Junior shows no bar on a handheld: no key goes to the Editor's, whose
+    tabs a press would open under Junior."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.do_rule(0, 0, 0)
+    for name in ["up"] * 12 + ["right"] * rights + ["a"]:
+        c.drv.hold(name, True, "pad")
+        c.frames(1)
+        c.drv.hold(name, False, "pad")
+        c.frames(1)
+    assert c.ws.bar_layer.focus is None
+    assert c.ws.editor_app.junior and c.ws.editor_app.tab == "blocks"
+
+
+@BODIES
+def test_a_rule_is_kept_whatever_tab_is_open_under_junior(child, body):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.ws.editor_app.tab = "code"
+    c.j.edit(R.add_rule, "hero", "press:b")
+    _home(c)
+    c.fresh()
+    assert _rules(c) == ["press:b"]
