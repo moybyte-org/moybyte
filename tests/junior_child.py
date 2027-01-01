@@ -69,8 +69,9 @@ class Child:
              "goto beat drums inst song ready undo undo undo redo redo away away cut wait mirror backdrop "
              "full full play hear beside").split()
 
-    def __init__(self, folder, body="desk", start="new"):
+    def __init__(self, folder, body="desk", start="new", late=False):
         self.folder = Path(folder)
+        self.late = late                # the store's saver writes beside the frames, as on a board
         self.body = body
         self.carts = self.folder / "carts"
         self.n = 0                      # consoles so far
@@ -98,6 +99,9 @@ class Child:
     def frames(self, n=2):
         for _ in range(n):
             self.drv.frame(DT)
+            if self.late:
+                moy_journal._native._save_hold(False)
+                moy_journal._native._save_hold(True)
 
     def take(self, t):
         """Target `t` tapped, by the body's own door, behind the work a press

@@ -3,6 +3,7 @@ the full Editor's tabs, behind an Undo and beside another game. On a desk and
 on a handheld, by the steps of junior_child.py's child."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -798,6 +799,52 @@ def test_the_first_stroke_of_the_next_new_game_is_its_hero(child, body, way):
     assert _drawer(c, K.THINGS) == ["hero"] and _hero_pixels(c) > 0
     c.take(("undo", False))
     assert _hero_pixels(c) == 0
+
+
+# -- the files moved under it ------------------------------------------------------------------
+
+def _files(c):
+    return {f: f.read_bytes() for f in Path(c.path).rglob("*") if f.is_file() and "journal" not in f.parts}
+
+
+@BODIES
+@pytest.mark.parametrize("mine", [True, False])
+def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, mine):
+    """An earlier copy of the game put back over it, Junior open: it shows that
+    one, as a console just started does. A rule not on the card yet is asked
+    about, and one that was is Undo's."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.do_new(2, 1, 3)
+    _rest(c)
+    early = _files(c)
+    c.do_new(0, 1, 2)
+    c.do_level(0, 0, 0)
+    _rest(c)
+    c.ws.still_now()
+    c.j.edit(R.add_rule, "hero", "press:b")
+    held = bool(c.ws.editor_app.unsaved())
+    for f in _files(c):
+        if f not in early:
+            f.unlink()
+    for f, data in early.items():
+        f.write_bytes(data)
+        os.utime(f, ns=(1, 2 * 10 ** 18))       # never in the tick of a save before it
+    c.ws.carts.rescan()
+    c.frames(3)
+    assert bool(c.ws.editor_app.asked) == held
+    if held:
+        c.ws.editor_app._whose(mine)
+        c.frames(3)
+    c.agree()
+    assert _rules(c) == (["press:b"] if held and mine else [])
+    if not (held and mine):
+        assert c.j.mapview().count() == 1 and not _drawer(c, K.GROUND)
+    assert c.j.can_undo()
+    was, shown = c.game(), c.shown()
+    _home(c)
+    c.fresh()
+    assert c.game() == was and c.shown() == shown
 
 
 # -- a press that breaks ----------------------------------------------------------------------

@@ -44,12 +44,13 @@ def make(seed, n, steps=Child.STEPS):
     return [(r.choice(steps), r.randrange(1000), r.randrange(1000), r.randrange(1000)) for _ in range(n)]
 
 
-def run(steps, body="desk", start="new", say=False, end=True):
+def run(steps, body="desk", start="new", say=False, end=True, late=False):
     """`steps` made: None, or what went wrong, (rule, what, the log)."""
     top = tempfile.mkdtemp(prefix="junior-random-")
     c = None
     try:
-        c = Child(top, body, start)
+        moy_journal._native._save_hold(late)
+        c = Child(top, body, start, late)
         for s in steps:
             if say:
                 print("  ", s, end=" ", flush=True)
@@ -65,6 +66,7 @@ def run(steps, body="desk", start="new", say=False, end=True):
             traceback.format_exception(type(exc), exc, exc.__traceback__)[-3:])
         return rule, what, c.log if c is not None else []
     finally:
+        moy_journal._native._save_hold(False)
         from runtime import moybyte
         for wid in list(moybyte.WAKES.by_id):
             moybyte.WAKES.cancel(wid)
@@ -90,13 +92,14 @@ def shrink(steps, bad, **kw):
     return steps, bad
 
 
-@pytest.mark.parametrize("body,seed,n", [(b, s, 25) for b in SIZES for s in range(4)]
-                         + [("hand", 4, 130)])      # past the journal's budget
-def test_a_random_child_never_loses_a_game(body, seed, n):
+@pytest.mark.parametrize("body,seed,n,late", [(b, s, 25, False) for b in SIZES for s in range(4)]
+                         + [("hand", 4, 130, False)]        # past the journal's budget
+                         + [("desk", 5, 25, True), ("hand", 5, 50, True)])
+def test_a_random_child_never_loses_a_game(body, seed, n, late):
     steps = make(seed, n)
-    bad = run(steps, body)
+    bad = run(steps, body, late=late)
     if bad is not None:
-        steps, bad = shrink(steps, bad, body=body)
+        steps, bad = shrink(steps, bad, body=body, late=late)
         raise AssertionError("%s: %s\n%s" % (bad[0], bad[1], "\n".join(map(str, steps))))
 
 
@@ -110,6 +113,7 @@ def main():
     ap.add_argument("--start", default="new", help="the game: new, or the title of a seeded one")
     ap.add_argument("--only", default=None, help="the steps to pick among, by commas")
     ap.add_argument("--without", default=None, help="steps left out, by commas")
+    ap.add_argument("--late", action="store_true", help="the saver writes beside the frames, as on a board")
     ap.add_argument("--no-shrink", action="store_true")
     ap.add_argument("--say", action="store_true")
     a = ap.parse_args()
@@ -119,7 +123,7 @@ def main():
     for seed in range(a.seed, a.seed + a.runs):
         for body in ([a.body] if a.body else SIZES):
             steps = make(seed, a.steps, names)
-            bad = run(steps, body, a.start, a.say)
+            bad = run(steps, body, a.start, a.say, late=a.late)
             made += len(steps) if bad is None else len(bad[2])
             if bad is None:
                 continue
@@ -128,7 +132,7 @@ def main():
             if len(seen[kind]) > 1:
                 continue
             if not a.no_shrink:
-                steps, bad = shrink(steps, bad, body=body, start=a.start)
+                steps, bad = shrink(steps, bad, body=body, start=a.start, late=a.late)
             print("\nseed %d %s -- %s: %s" % (seed, body, bad[0], bad[1]))
             for s in steps:
                 print("   ", s)
