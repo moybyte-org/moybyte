@@ -275,13 +275,15 @@ def test_ctrl_digits_switch_workspaces_and_f6_moves_the_keys(desk):
     assert d.key == "sound"
 
 
-def test_moving_focus_commits_nothing_and_a_switch_commits_only_dirty_panes(desk, monkeypatch):
+def test_moving_focus_commits_nothing_and_a_switch_owes_what_the_panes_hold(desk, monkeypatch):
     ws, drv = desk
     d = ws.editor_desk
     _tap(drv, ord("4"), 1)
     owed = []
-    monkeypatch.setattr(ws.editor_app, "commit_later", lambda tab: owed.append(tab))
+    monkeypatch.setattr(ws.editor_app, "commit_later", lambda: owed.extend(ws.editor_app.unsaved()))
     _tap(drv, 0x101 + 5)
+    d.switch("blocks")
+    d.switch("art")
     assert owed == []
     ws.paint.sheet.pset(0, 0, 9)                 # the Sprite pane holds an edit
     ws.paint.dirty = True
@@ -2532,6 +2534,10 @@ def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
     ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
     drv.frame(DT)
     assert ws.editor.dirty
+    ws.wm.move_focus("menu")                            # ...and is written once they come back
+    ws.history.edit_ms -= ws.history.edit_debounce_ms + 1
+    drv.frame(DT)
+    assert not ws.editor.dirty and ws.cart["src"].startswith("# hi\n")
 
 
 def test_an_undo_walk_beside_the_playtest_rebuilds_the_code_it_types_in(desk):

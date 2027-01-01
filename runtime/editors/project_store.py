@@ -1125,6 +1125,7 @@ class ProjectStore:
         if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
         cart["src"], cart["mpy"] = src, None
+        ws.editor = None                # a Code editor made before holds what this took the place of
         prog["made"] = made
         prog.pop("owed")
         self._made_base = None
@@ -1339,11 +1340,12 @@ class ProjectStore:
         # (~100ms total, measured on host) stays silent.
         _t0 = _ticks_ms()
         _t_write = 0
+        shown = name == ws.text.code_file_name()    # ...or one the store refused, left since
         try:
-            # the live burst is one op, the document's place its commit's step
-            ws.history.close_code_burst()
+            if shown:       # the live burst is one op, the document's place its commit's step
+                ws.history.close_code_burst()
             with self.step(self.code_walk(name)) as st:
-                at = st.base((name,), ws.history.code_op_history())
+                at = st.base((name,), ws.history.code_op_history() if shown else None)
                 _t_base = _ticks_diff(_ticks_ms(), _t0)
                 # moy_carts.save_code always returns a (status, message) 2-tuple.
                 status, smsg = ws.with_sd(
@@ -1356,8 +1358,11 @@ class ProjectStore:
                 st.append(name, src, at, grad=grad)
                 if grad is not None:
                     self.cart["graduated"] = bool(grad)
+                    ui = ws.built("block_ui")
+                    if ui is not None:      # a Blocks tab built before it reads only from here on
+                        ui.blk_graduated = bool(grad)
             parsed = status == ws.carts_store.SAVE_OK
-            if ws.editor is not None:
+            if ws.editor is not None and shown:
                 ws.editor.dirty = False
             # Save is invisible (spec Section 7 / #111): no "SAVED" happy path.
             # A KEPT write leaves the syntax badge the code surface just wrote
@@ -1391,10 +1396,12 @@ class ProjectStore:
             txt = GONE if self.cart.get("gone") else _err_text(exc)
             self.save_failed = True
             self.unsaved[name] = getattr(exc, "errno", None) or 12
+            moy_carts.set_source(self.cart, name, src)      # the script, when it is opened again
             self.owe(name, lambda: name in self.unsaved
                      and self.commit_code(src, name, quiet, force))()
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
+            ws.history.retry()
             return False
 
     def _commit_asset(self, what, rows, hist, again, award=None, walk=None, sounds=None):
@@ -1428,6 +1435,7 @@ class ProjectStore:
             ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
             again()
+            ws.history.retry()
             return False
         if award and not st.refused:
             ws.ach.award(award)
@@ -1526,13 +1534,19 @@ class ProjectStore:
         compact .moyscene JSON blob (an ordered actor list); the placement
         editor calls this and the surface tests drive it directly. The journal
         `file` is the real relative path, so undo restores into the file the
-        loader reads from. `again` as `_Step.save` takes it."""
+        loader reads from. `again` is called where the store refuses it, which
+        owes it to the next save whether its editor is still there or not."""
         ws = self.ws
         cart = self.cart
         if not (cart and cart.get("path") and ws.can_manage) or self.read_only:
             return False
-        if not self._commit_scene_rows(name, text, self._scene_history(), again or self.owe(
-                self._scene_file(name), lambda: self.commit_scene(name, text))):
+        owe = self.owe(self._scene_file(name), lambda: self.commit_scene(name, text))
+
+        def refused():
+            owe()
+            if again is not None:
+                again()
+        if not self._commit_scene_rows(name, text, self._scene_history(), refused):
             return False
         self.world_owed = cart.get("blocks") is not None
         return True
@@ -1589,8 +1603,9 @@ class ProjectStore:
         what the cart already plays through. `me` is an editor of the bank
         other than the Music tab's (Editor Junior's), whose undo stays its own."""
         ws = self.ws
-        hist = None if me is not None else self._music_history()
-        me = me or ws.music_ui.musicedit
+        own = ws.music_ui.musicedit
+        me = me or own
+        hist = self._music_history() if me is own else None
         if not (me and self.cart and self.cart.get("path") and ws.can_manage):
             return
         bank = me.bank
@@ -1598,8 +1613,12 @@ class ProjectStore:
         sounds = _Sounds(bank, self.sounds_data())
         self.cart["sounds"] = bank_dict
 
+        owe = self.owe("sounds.json",       # an editor another game's opening drops holds it no more
+                       lambda: "sounds.json" in self.unsaved and self.commit_sounds(me))
+
         def again():
             me.dirty = True
+            owe()
         me.dirty = False
         self._commit_asset("sounds", [("sounds.json", tree_text(bank_dict), True)], hist, again,
                            sounds=sounds)

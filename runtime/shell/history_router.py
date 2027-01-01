@@ -847,19 +847,9 @@ class HistoryRouter:
         if ws.run.project.commit_code(src, ws.text.code_file_name(), quiet=True):   # persists + journals; clears ed.dirty
             ws.editor_app.code_committed()
 
-    def _autosave_tab(self):
-        """The idle commit for a tab that is not code: hand it to the Editor's own
-        `save_current`, which runs the clean-tab guard and routes to that tab's
-        persist verb. Nothing is duplicated here -- the ladder has one author."""
-        ws = self.ws
-        app = ws.built("editor_app")
-        if app is None or app.tab != ws.menu_view:
-            return
-        app.save_current(finish=False)
-
     def idle_tick(self, app=None):
-        """Fire the idle autosave-commit once the ACTIVE EDITOR TAB has sat quiet for
-        that tab's window. Called every frame by `Workstation.frame` BEFORE the
+        """Fire the idle autosave-commit, of every tab that holds an edit
+        (`EditorApp.unsaved`), once the ACTIVE one has sat quiet for its window. Called every frame by `Workstation.frame` BEFORE the
         redraw gate so it runs even while a static editor screen is skipping its
         redraw -- the exact idle moment the between-frames store write should land.
         Cheap: one early-out on the common no-pending-edit path.
@@ -902,7 +892,7 @@ class HistoryRouter:
         if self.edit_ms is None:
             return
         ro = self.ws.run.project.read_only
-        if ro and app is not None and app.edited():
+        if ro and app is not None and app.unsaved():
             app.refuse_edit()             # a read-only project: the edit taken back
         view = self.ws.menu_view
         quiet = (self.draw_debounce_ms if view in DRAW_TABS
@@ -914,16 +904,18 @@ class HistoryRouter:
         self.edit_ms = None
         self.settle(wait=False)
         if ro or self.ws.wm.input_kind() != "menu":
+            if not ro and app is not None and app.project is p and app.unsaved():
+                self.edit_ms = _ticks_ms()      # a playtest has the keys: asked again, a window on
             return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()
         out = doc if doc is not None else self.ws.run.project
         out.save_failed = False
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses
-        elif view == "code":
-            self.ws.editor_app.served(self._autosave_code)    # the compile gate is code's alone
         else:
-            self._autosave_tab()
+            app = self.ws.built("editor_app")
+            if app is not None:
+                app.save_current(finish=False, soft=True)
         if out.save_failed:
             if self.edit_ms is None:        # the saver's answer has said so already
                 self.retry()

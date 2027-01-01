@@ -83,7 +83,7 @@ def test_look_inside_opens_a_flagged_app_read_only(tmp_path):
     assert ws.launcher_layer.zone_verbs() == ("open", "inside")
     ws.home.change_selected(g)
     assert ws.cart["path"] == calc["path"] and ws.run.project.read_only
-    assert not ws.editor_app.edited()
+    assert not ws.editor_app.unsaved()
     ws.home.go_home()
     g = _select(ws, "make", calc)
     assert ws.launcher_layer.zone_verbs()[:2] == ("new", "inside")
@@ -103,7 +103,7 @@ def test_a_shipped_game_opens_to_change(tmp_path):
     shipped = _digest(game["path"])
     _paint_a_pixel(ws)
     _input_frame(ws)
-    assert not ws.confirm.open and ws.editor_app.edited()
+    assert not ws.confirm.open and ws.editor_app.unsaved()
     ws.editor_app.save_current()
     assert _digest(game["path"]) != shipped and _owns(ws) == []
 
@@ -119,7 +119,7 @@ def test_an_edit_on_a_flagged_app_is_taken_back_and_offers_make_my_own(tmp_path)
     _input_frame(ws)
     assert ws.confirm.open and ws.confirm.verb == "make_own"
     assert ws.confirm.title == SHIPPED_TITLE
-    assert not ws.editor_app.edited() and ws.sheet.pget(0, 0) == before
+    assert not ws.editor_app.unsaved() and ws.sheet.pget(0, 0) == before
     ws.confirm.cancel()
     # a field on Config, and every exit path's commit, write nothing
     key = next(iter(ws.run.project.config), None)
@@ -166,9 +166,9 @@ def test_make_my_own_opens_the_users_copy_without_the_flag(tmp_path):
         assert "read_only" not in json.load(f).get("moybyte", {})
     _paint_a_pixel(ws)
     _input_frame(ws)
-    assert not ws.confirm.open and ws.editor_app.edited()
+    assert not ws.confirm.open and ws.editor_app.unsaved()
     ws.editor_app.save_current()
-    assert not ws.editor_app.edited()
+    assert not ws.editor_app.unsaved()
     assert _digest(calc["path"]) == shipped
     assert _digest(own["path"]) != shipped
     # the copy is the one Make my own gives again, and the home offers Change on it

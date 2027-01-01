@@ -255,10 +255,10 @@ def test_a_tab_switch_writes_nothing_inside_the_switch(tmp_path):
     ws.sheet.pset(0, 0, 7)
     hits = _writes_during(ws, lambda: ws.editor_app.set_tab("code"))
     assert hits == [], "the switch wrote inside the interaction: %s" % hits
-    assert "paint" in ws.editor_app._pending, ws.editor_app._pending
+    assert ws.editor_app.unsaved() == ["paint"]
     hits = _writes_during(ws, lambda: ws.frame(1 / 30))
     assert "sprites.moygfx" in hits, hits
-    assert ws.editor_app._pending == [], ws.editor_app._pending
+    assert ws.editor_app.unsaved() == []
 
 
 def test_a_hard_exit_pays_a_commit_the_switch_still_owes(tmp_path):
@@ -297,7 +297,7 @@ def test_a_workspace_swap_pays_the_outgoing_project_s_debt(tmp_path):
     ws.sheet.pset(0, 0, 7)
     ws.editor_app.set_tab("code")      # owes a sprite commit
     ws.open_workspace(second)         # PROJECTS -> a different project
-    assert ws.editor_app._pending == [], ws.editor_app._pending
+    assert ws.editor_app.unsaved() == []
     from runtime.editors_sheet import SpriteSheet
     sheet = SpriteSheet.from_hex(moy_carts.load(first["path"])["sprites"])
     assert sheet.tget(0, 0, 0) == 7, \

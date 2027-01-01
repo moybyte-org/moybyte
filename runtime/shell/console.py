@@ -3081,8 +3081,11 @@ class Workstation:
         if cart is None or cart.get("path") is None:
             cart = next((c for c in self.launcher.items if c.get("path")), cart)
         prev = self.run.fat_cart
-        if prev is not None and prev is not cart:
-            self.carts.reslim(prev)            # at most ~one fat cart stays live (#66)
+        held = _editor_app.project if _editor_app is not None else None
+        if prev is not None and prev is not cart and not (
+                held is not None and held.cart is prev and held.unsaved):
+            self.carts.reslim(prev)            # at most ~one fat cart stays live (#66), and
+                                               # one whose last change the store refused
         self.carts.rehydrate(cart)
         # FAIL CLOSED (#66): a cart whose SOURCE did not come back is not
         # openable, and the refusal belongs here -- everything below assumes

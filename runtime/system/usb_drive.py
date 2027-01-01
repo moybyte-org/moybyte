@@ -123,9 +123,7 @@ class UsbDrive(object):
             return True
         why = self.refusal(ws)
         if why is None:
-            ed = ws.built("editor_app")
-            if ed is not None and getattr(ed, "flush_pending", None) is not None:
-                ed.flush_pending()
+            ws.keep_everything()    # the computer sees, and edits, what is on the glass
             try:
                 self._close()
             except OSError:
