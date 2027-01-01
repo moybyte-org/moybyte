@@ -76,6 +76,77 @@ def test_a_menus_row_acts_as_the_finger_lifts_on_it(board):
         board.pyexec("ws.close_popover()", strict=True)
 
 
+# An app page of two panes, its divider 100 units in, and the size the divider left.
+PANES = {"manifest.json": '{"title": "Rest Panes", "id": "restpanes", "runtime": "lua", "main": "main.lua", '
+                          '"extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}',
+         "main.lua": """ui.app("Rest Panes", { icon = "calc" })
+local s = ui.state { side = ui.opt(0) }
+ui.page("p", function()
+  ui.panes("row", "ws", function()
+    ui.pane("left", { size = "side", start = 100, title = "Left" }, function() ui.label("left") end)
+    ui.pane("right", { grow = true, title = "Right" }, function() ui.label("right") end)
+  end)
+end)
+function held() return tostring(s.side) end
+"""}
+
+
+@needs("console", "windowed")
+def test_a_divider_follows_the_finger_on_a_page_at_rest(board, tmp_path):
+    """A page that rests draws no frame, and a finger on its divider is no
+    rest: the divider goes along, stays where it was let go, and then the
+    page rests again (moy_ui_api_calm)."""
+    for name, text in PANES.items():
+        path = tmp_path / "restpanes.moy" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(tmp_path / "restpanes.moy"), root + "/restpanes.moy")
+    board.pyval(RESCAN, timeout=60)
+    held = "(ws.run.player.lua.exec('__R = held()', 'ask'), ws.run.player.lua.get_global('__R'))[1]"
+    drawn = "ws.frame_state.frames_drawn"
+    try:
+        board.pyexec("ws.app_guard.forgive('restpanes')", strict=True)
+        line = board.cmd("run restpanes", wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(4.0)                        # at rest
+        assert board.pyval("ws.run.player.cart_error", strict=True) is None
+        x, y, w, h = board.pyval("ws.wm.windows['desktop'].content_rect()", strict=True)
+        assert board.pyval(held, strict=True) == "nil"
+
+        def other(row):
+            """The pointer's x, and where row `row` of the frame the panel took last has another
+            colour than its first pixel: the divider's grip half way down, its line alone by the foot."""
+            board.pyexec("ws._g['_row'] = bytearray(%d)\n"
+                         "ws.comp.copy_last_into(ws._g['_row'], %d, %d, %d, %d, 1)"
+                         % (2 * (w - 8), w - 8, x + 4, row, w - 8), strict=True)
+            at, cols = board.pyval(
+                "(lambda b: (ws.pointer.x, [i // 2 for i in range(0, len(b), 2) if b[i:i + 2] != b[:2]]))"
+                "(ws._g['_row'])", strict=True)
+            return at, [x + 4 + i for i in cols]
+
+        row, far = y + h // 2, w // 7
+        grip = other(row)[1]
+        assert grip and grip[-1] - grip[0] < 30, grip
+        at = (grip[0] + grip[-1]) // 2
+        board.swipe_async(at, row, at + far, row, frames=240)
+        board.drain(2.0)
+        finger, line = other(y + h - 30)
+        board.wait_line("swipe done", 20.0)
+        board.drain(0.5)
+        assert finger > at + 10 and line and all(abs(i - finger) <= 8 for i in line), (at, finger, line)
+        side, now = board.pyval(held, strict=True), other(row)[1]
+        assert side != "nil" and now and abs((now[0] + now[-1]) // 2 - at - far) <= 12, (at, far, side, now)
+        board.drain(1.0)
+        was = board.pyval(drawn, strict=True)
+        board.drain(4.0)
+        after = board.pyval(drawn, strict=True)
+        assert after - was <= 4, "%d frames drawn in 4 s with no finger down" % (after - was)
+    finally:
+        board.pyexec("ws.wm.close_window_kind('desktop')", strict=True)
+        board.drain(0.5)
+
+
 # A cart that keeps every press and lift `touch()` tells it of.
 TAPS = {"manifest.json": '{"title": "Taps", "main": "main.py", "target": {"w": 320, "h": 240}}',
         "config.json": "{}",

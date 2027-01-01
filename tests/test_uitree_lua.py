@@ -1092,6 +1092,58 @@ def test_panes_lay_out_a_let_go_holds_the_size_and_a_press_gives_a_pane_the_keys
     assert acts == ["action go from button 'go' on ''"], lines
 
 
+def test_a_divider_on_a_page_at_rest_goes_with_the_finger_and_its_panes_keep_their_titles(tmp_path):
+    """A page at rest draws only what changes of it. A held divider is no rest
+    (moy_ui_api_calm): its line is on the glass where the finger is, and its
+    lift writes the size. And a header's ground goes over no title that stands."""
+    from ws_helpers import build_desktop_ws, make_drv, no_unlock_banner
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    _cart(ws.carts_root, "Rest Panes", 'ui.app("Rest Panes", { icon = "calc" })\n'
+          'local s = ui.state { side = ui.opt(0) }\n'
+          'ui.page("p", function()\n'
+          '  ui.panes("row", "ws", function()\n'
+          '    ui.pane("left", { size = "side", start = 100, title = "Left" }, function() ui.label("left") end)\n'
+          '    ui.pane("right", { grow = true, title = "Right" }, function() ui.label("right") end)\n'
+          '  end)\n'
+          'end)\n'
+          'function held() return tostring(s.side) end\n')
+    ws.carts.rescan()
+    drv = make_drv(ws)
+    ws.home.launch_named("Rest Panes")
+    for _ in range(4):
+        drv.frame(1 / 30)
+    no_unlock_banner(ws)
+    x, y, w, h = ws.wm.windows["desktop"].content_rect()
+    wide = ws.sys_canvas.w
+
+    def row(at, x0, x1):
+        """Where row `at` of the page differs from its pixel at `x0`."""
+        glass, k = bytes(drv.rgb888()), 3 * ((y + at) * wide + x)
+        return [i for i in range(x0, x1) if glass[k + 3 * i:k + 3 * i + 3] != glass[k + 3 * x0:k + 3 * x0 + 3]]
+
+    def titled():
+        return bool(row(16, 2, 98) and row(16, 114, 200))
+
+    for i in range(60):
+        drv.frame(1 / 30)
+        assert titled(), i
+    drv.touch(x + 106, y + h // 2)
+    drv.frame(1 / 30)
+    for to in range(110, 171, 10):
+        drv.touch_drag(x + to, y + h // 2)
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+        line = row(h // 2 + 40, 2, w - 2)
+        assert titled() and (to < 120 or line and all(abs(i - to) <= 2 for i in line)), (to, line)
+    drv.touch_up()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert titled() and not row(h // 2 + 40, 2, w - 2)
+    lua = ws.run.player.lua
+    lua.exec("__R = held()", "ask")
+    assert abs(int(lua.get_global("__R")) - 164) <= 2, lua.get_global("__R")
+
+
 def _keys_run(tmp_path, main):
     from runtime import host_app
     from runtime.host import moy_log

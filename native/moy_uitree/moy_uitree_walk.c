@@ -8227,8 +8227,10 @@ static void pane_head(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
 {
     const uit_node_t *N = NODE(k);
     int32_t x = r[0], y = r[1], w = r[2];
-    fill_token(s, x, y, w, hh - 1, MOY_UI_T_PANEL);
-    fill_token(s, x, y + hh - 1, w, 1, MOY_UI_T_BORDER);
+    const moy_ui_box_t ground = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)(hh - 1)},
+                       under = {(int16_t)x, (int16_t)(y + hh - 1), (int16_t)w, 1};
+    moy_ui_api_fill(c, s, ground, MOY_UI_T_PANEL);
+    moy_ui_api_fill(c, s, under, MOY_UI_T_BORDER);
     int32_t tw = 0;
     KIDS(k, t) {
         if (NODE(t)->kind != UIT_TOOLS || !placed_shown(e, t, model, row))
@@ -9733,7 +9735,7 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
         return CUT_NONE;
     }
     int spot = e->spotted || uit_pics_late(e);
-    const int robbed = moy_ui_api_robbed(c);
+    const int robbed = moy_ui_api_robbed(c) || c->sp_was;   // (a divider's line lies over any of its page)
     if (robbed)
         moy_ui_api_shift_break(c);
     if (moy_ui_api_host_lacks(c, r) > MOY_UI_LACKS_NONE

@@ -577,7 +577,7 @@ static int quiet(const moy_ui_ctx_t *c) {
     const int32_t *in = c->in;
     if (in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
         || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (in[MOY_UI_IN_PTR] & MOY_UI_P_EDGE)
-        || c->act || c->press || c->owed || !c->alike) {
+        || c->act || c->press || c->owed || c->sp_was || !c->alike) {
         return 0;
     }
     return c->settled || (c->idle && c->idle == c->idle_was);
@@ -590,7 +590,7 @@ int moy_ui_api_calm(const moy_ui_ctx_t *c) {
 int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {
     const int32_t *in = c->in;
     int p = in[MOY_UI_IN_PTR], live = p & MOY_UI_P_LIVE;
-    if (!c->host.kept || c->host.drew_over || c->owed || !c->alike || c->modal || c->pop.prev.w > 0 || c->pop.gone
+    if (!c->host.kept || c->host.drew_over || c->owed || c->sp_was || !c->alike || c->modal || c->pop.prev.w > 0 || c->pop.gone
         || c->step_x || c->step_y || c->tab_step || moy_ui_api_moving(c)
         || in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
         || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (p & MOY_UI_P_MIDDLE)) {

@@ -781,11 +781,21 @@ def _same(a, held, off, page):
     return same / n
 
 
+class Paced(Hand):
+    """Its frames take the time a board's do, in which what an app reads beside them (Apps' covers,
+    the home's answers) comes: a page at rest draws nothing, and its frame here takes none."""
+
+    def frames(self, n=1):
+        for _ in range(n):
+            super().frames()
+            time.sleep(0.016)
+
+
 def test_the_place_beside_is_under_a_slow_finger_the_first_time_too(tmp_path):
     """On a console that slides pages (the 10.1" Guition), upright."""
     import try_moyhome
     from runtime import host_app
-    a = Hand.__new__(Hand)
+    a = Paced.__new__(Paced)
     a.ws, a.home = try_moyhome.console("800x1280", font_scale=1, save_dir=str(tmp_path), desk=True)
     a.drv = host_app.ConsoleDriver(no_unlock_banner(a.ws))
     try:
