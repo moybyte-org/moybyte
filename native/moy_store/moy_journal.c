@@ -431,7 +431,7 @@ static int rewrite(jr_t *j) {
         if (e->line == NULL) {
             continue;
         }
-        if (e->moved) {                 // its step merged into another (thin)
+        if (e->moved) {                 // its step joined to the next (thin)
             char num[24];
             const char *v = i64(e->step, num);
             size_t k = moy_json_canon_set(e->line, e->line_e, "step", v, NULL, 0);
@@ -704,6 +704,15 @@ static int stand_at(jr_t *j, cur_t *c, int64_t at) {
         c->seq = to->seq;
     }
     return moved;
+}
+
+// Whether the log still has step `at`: thinning may have joined it to another.
+static int has_step(const jr_t *j, int64_t at) {
+    int has = 0;
+    for (size_t k = 0; k < j->n && !has; k++) {
+        has = j->e[k].line != NULL && j->e[k].step == at;
+    }
+    return has;
 }
 
 // Where cursor `c` goes when step `step` is taken: NULL when it stays.
@@ -1188,58 +1197,66 @@ int moy_journal_can(const char *cart, int redo, const char *const *files,
 
 // -- thinning --------------------------------------------------------------------------
 
-// Whether step `s` can go: every entry of it has an older one of its file
-// before it and the file's position after it.
-static int can_drop(const jr_t *j, int64_t s) {
-    for (size_t k = 0; k < j->n; k++) {
-        const jent_t *e = &j->e[k];
-        if (e->line == NULL || e->step != s) {
-            continue;
-        }
-        int older = 0, later = 0;
-        for (size_t i = 0; i < j->nc; i++) {
-            later |= same_name(j->c[i].file, j->c[i].file_n, e->file, e->file_n)
-                     && j->c[i].seq > e->seq;
-        }
-        for (size_t i = 0; i < k && !older; i++) {
-            older = of_file(&j->e[i], e->file, e->file_n);
-        }
-        if (!older || !later) {
+// Whether entry `k` is its file's first: what the file was before any step, which
+// no walk passes.
+static int is_first(const jr_t *j, size_t k) {
+    for (size_t i = 0; i < k; i++) {
+        if (of_file(&j->e[i], j->e[k].file, j->e[k].file_n)) {
             return 0;
         }
     }
     return 1;
 }
 
-// Step `s` dropped whole: the next step that shares a file with it becomes the
-// one that made both changes, so no state is left where its files disagree.
-static size_t drop_step(jr_t *j, int64_t s) {
-    int64_t into = 0;
-    size_t gone = 0;
+// The steps a walk over every file takes, oldest first, in `s`: how many. In
+// `*done` how many of them, from the oldest, no undo took back.
+static size_t steps_of(jr_t *j, int64_t *s, size_t *done) {
+    size_t n = 0;
+    int64_t undone = 0;
     for (size_t k = 0; k < j->n; k++) {
         const jent_t *e = &j->e[k];
-        for (size_t i = 0; e->line != NULL && e->step == s && i < j->n; i++) {
-            const jent_t *x = &j->e[i];
-            if (x->step != s && x->seq > e->seq && of_file(x, e->file, e->file_n)
-                && (into == 0 || x->step < into)) {
-                into = x->step;
-            }
-        }
-    }
-    for (size_t k = 0; k < j->n; k++) {
-        jent_t *e = &j->e[k];
-        if (e->line == NULL || e->step != s) {
+        if (e->line == NULL || is_first(j, k)) {
             continue;
         }
-        int shared = 0;
-        for (size_t i = 0; i < j->n && !shared; i++) {
-            shared = j->e[i].step == into && of_file(&j->e[i], e->file, e->file_n);
+        const cur_t *c = cursor_of(j, e->file, e->file_n);
+        if ((c == NULL || c->seq < e->seq) && (undone == 0 || e->step < undone)) {
+            undone = e->step;
         }
-        if (shared) {
+        size_t i = n;
+        while (i > 0 && s[i - 1u] > e->step) {
+            i--;
+        }
+        if (i == 0 || s[i - 1u] != e->step) {
+            memmove(&s[i + 1u], &s[i], (n - i) * sizeof *s);
+            s[i] = e->step;
+            n++;
+        }
+    }
+    for (*done = 0; *done < n && (undone == 0 || s[*done] < undone);) {
+        ++*done;
+    }
+    return n;
+}
+
+// Step `s` made part of `n`, the one right after it: the state between them goes,
+// and every state left is one the cart was in. No entry says `s` any more, so a
+// document that stood at it knows (has_step).
+static size_t join(jr_t *j, int64_t s, int64_t n) {
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        if (e->line == NULL || e->step != s || is_first(j, k)) {
+            continue;
+        }
+        int both = 0;
+        for (size_t i = k + 1u; i < j->n && !both; i++) {
+            both = j->e[i].step == n && of_file(&j->e[i], e->file, e->file_n);
+        }
+        if (both) {
             e->line = NULL;
             gone++;
         } else {
-            e->step = into;
+            e->step = n;
             e->moved = 1;
         }
     }
@@ -1259,43 +1276,27 @@ static int over(const jr_t *j) {
            || total_len(j) > (int64_t)MOY_JOURNAL_MAX_BYTES;
 }
 
-// Every second step of the older half of those that can go, until the journal
-// is within its budget. The state before the newest one never goes, so an undo
-// takes back the last save whatever a file weighs.
+// Every second step of the older half joined to the next, until the journal is
+// within its budget. The state before the newest step stays, so an undo takes
+// back the last save whatever a file weighs.
 static int thin(jr_t *j) {
     int64_t *s = NULL;
-    size_t dropped = 0;
+    size_t dropped = 0, joined = 0;
     while (over(j)) {
-        size_t n = 0, took = 0;
-        if (s == NULL && (s = moy_arena_alloc(&j->a, j->n * sizeof(int64_t))) == NULL) {
+        size_t done = 0;
+        if (s == NULL && (s = moy_arena_alloc(&j->a, (j->n + 1u) * sizeof *s)) == NULL) {
             return -MOY_ENOMEM;
         }
-        for (size_t k = 0; k < j->n; k++) {
-            const jent_t *e = &j->e[k];
-            int seen = e->line == NULL;
-            for (size_t i = 0; i < n && !seen; i++) {
-                seen = s[i] == e->step;
-            }
-            if (!seen && can_drop(j, e->step)) {
-                size_t i = n++;
-                for (; i > 0 && s[i - 1u] > e->step; i--) {
-                    s[i] = s[i - 1u];
-                }
-                s[i] = e->step;
-            }
-        }
-        if (n < 2u) {
+        steps_of(j, s, &done);
+        if (done < 3u) {
             break;
         }
-        for (size_t i = 0; i < (n + 1u) / 2u; i += 2u) {
-            took += drop_step(j, s[i]);
-        }
-        dropped += took;
-        if (took == 0) {
-            break;
+        for (size_t i = 0; i < (done - 1u) / 2u; i += 2u) {
+            dropped += join(j, s[i], s[i + 1u]);
+            joined++;
         }
     }
-    if (dropped == 0) {
+    if (joined == 0) {
         return 0;
     }
     int rc = settle(j);
@@ -1629,7 +1630,8 @@ static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) 
         now = at_cursor(j, c, &prev, &next);
     }
     int same = now != NULL && same_state(j, now, s);
-    if (now != NULL && !same && st->exact) {    // the document is that step's: its bytes are
+    // the document is that step's, whatever its text says: the step's bytes go back
+    if (now != NULL && !same && st->exact && has_step(j, st->at)) {
         move_t m = { .c = c, .to = now, .cut = 1,
                      .live = moy_arena_join(&j->a, j->cart, file) };
         rc = m.live == NULL ? MOY_ENOMEM : now->kind == K_SNAP ? read_snap(j, now, &m.b) : 0;

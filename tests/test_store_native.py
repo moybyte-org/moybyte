@@ -770,6 +770,66 @@ def test_the_two_faces_journal_the_same_files(tmp_path):
         assert any(k.endswith("journal.jsonl") for k in a)
 
 
+LONG_DRIVER = r'''
+import sys, os, json
+sys.path.insert(0, @RUNTIME@)
+import moy_carts, moy_journal
+moy_journal._journal_ts = lambda: 1700000000
+root = @DIR@ + "/carts"
+moy_carts.ensure_dirs(root)
+cart = moy_carts.create("Jot", root, src="print(0)\n")["path"]
+os.mkdir(cart + "/scenes")
+state = @SEED@
+def rnd(n):
+    global state
+    state = (state * 1103515245 + 12345) & 0x7fffffff
+    return (state >> 8) % n
+names = ["map.moymap", "sprites.moygfx", "scenes/a.moyscene", "scenes/b.moyscene"]
+def read():
+    return [moy_carts._read(cart + "/" + n) if moy_carts._exists(cart + "/" + n) else None for n in names]
+was = [read()]
+for i in range(140):
+    files = [names[rnd(4)]]
+    if rnd(3) == 0:
+        files.append(names[(names.index(files[0]) + 1 + rnd(3)) % 4])
+    moy_journal.journal_base(cart, files, [], mark=len(files) > 1)
+    step = 0
+    for f in files:
+        moy_carts._write_atomic(cart + "/" + f, "v%d" % i)
+        seq = moy_journal.journal_append(cart, f, "v%d" % i, step=step, files=names, note=["n", i])
+        step = step or seq or 0
+    moy_journal.journal_done(cart)
+    was.append(read())
+print("entries", len(moy_journal.journal_list(cart)) <= 64)
+n = wrong = 0
+while moy_journal.journal_undo(cart, names):
+    n += 1
+    at = read()
+    print(at)
+    wrong += at not in was
+print("steps", n > 12, "never was", wrong, "first", at == was[0])
+'''
+
+
+def test_a_long_undo_shows_only_what_was_on_both_faces(tmp_path):
+    """Saves far past the journal's budget, then Undo to the first, on the VM
+    and on CPython: the same states, and each one the cart was in."""
+    exe = _vm()
+    for seed in (1, 2, 3):
+        outs = []
+        for name, cmd in (("vm", [exe, "-X", "heapsize=64M"]), ("cp", [sys.executable])):
+            d = tmp_path / ("%s%d" % (name, seed))
+            d.mkdir()
+            script = (LONG_DRIVER.replace("@RUNTIME@", repr(runtime_tree()))
+                      .replace("@DIR@", repr(str(d))).replace("@SEED@", str(seed)))
+            out = subprocess.run(cmd + ["-c", script], capture_output=True, text=True, timeout=600)
+            assert out.returncode == 0, (out.stdout + out.stderr)[-3000:]
+            outs.append(out.stdout.splitlines())
+        assert outs[0] == outs[1], seed
+        assert outs[0][0] == "entries True"
+        assert outs[0][-1] == "steps True never was 0 first True", (seed, outs[0][-1])
+
+
 # -- the archive and adopt (slice 7) ----------------------------------------------------------
 
 PACK_DRIVER = r'''

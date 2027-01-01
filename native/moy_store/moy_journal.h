@@ -37,8 +37,9 @@
 // where the positions say.
 //
 // THE BUDGET is 64 entries or 512 KiB of snapshots. Past it every second step
-// of the older half goes, whole: a file's first state always stays, and so do
-// the state it stands at and the one before that.
+// of the older half is joined to the one right after it, whatever files the two
+// wrote, so each state an undo passes is one the cart was in. A file's first
+// state always stays, and so do the newest step and the state before it.
 //
 // #136's reads: the entries of a file, a snapshot by its seq, and a restore,
 // which appends the snapshot as a new commit, so history only grows.
@@ -66,7 +67,8 @@
 // after its first entry; `at` is the step the editor's document came from
 // (undone in RAM, then saved), or -1 for where the file stands; `exact` that it
 // is that step's to the edit, so the step's own bytes go back into the file and
-// no entry is made; `set` the files
+// no entry is made (a step the log has no more: a new one, as for any edit);
+// `set` the files
 // whose redo a new entry cuts beside its own; `note` a small JSON value kept
 // with the step. `seq` is each call's answer: the new entry's, or 0 where the
 // file already stood at this state.
