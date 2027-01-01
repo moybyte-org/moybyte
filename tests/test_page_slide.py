@@ -246,6 +246,34 @@ def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
         assert gone in sl.kept and not apart(_whole(ws, drv), before, ws.sys_canvas.w) and _n(ws) == 0
 
 
+@pytest.mark.parametrize("by", ["touch", "wheel"])
+def test_a_scroll_no_focus_made_stands_after_a_look_beside(tmp_path, by):
+    """The page's scroll outlives a look, and a second one, and its focus comes back without the
+    page going to it."""
+    text = LUA.replace('ui.label("{n} taps") end)', 'for i = 1, 60 do ui.label("Row " .. i) end end)', 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, face, (x, y, w, h) = ws.screens.slide, ws.run.player.face, ws.wm.page_rect()
+        here, top = face.page_key(), _whole(ws, drv)
+        for k in range(12):
+            if by == "wheel":
+                drv.hover(x + w // 2, y + h // 2)
+                drv.wheel(0, 1)
+            else:
+                (drv.touch_drag if k else drv.touch)(x + w // 2, y + h - 60 - 20 * k)
+            drv.frame(1 / 30)
+        _let(ws, drv)
+        before = _whole(ws, drv)
+        row = 3 * 1024 * (y + 120)
+        assert before[row:row + 3 * 1024 * 200] != top[row:row + 3 * 1024 * 200], "it scrolled"
+        for _ in range(2):
+            gone = next(k for k in sl.kept if k != here)
+            sl.kept.pop(gone)[0].release()
+            face.owe()
+            ws.mark_dirty()
+            _let(ws, drv)
+            assert gone in sl.kept and not apart(_whole(ws, drv), before, ws.sys_canvas.w)
+
+
 def test_a_picture_that_moves_while_the_page_beside_is_looked_at_stands_on(tmp_path):
     """The shown page keeps what it has decoded: no frame after the look shows it veiled."""
     from test_picture_spot import _drawing

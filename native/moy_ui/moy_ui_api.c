@@ -580,19 +580,22 @@ static int kept_more(moy_ui_ctx_t *c) {
 }
 
 // At a frame's begin: a state the frame before asked for stays, the rest go, and the block
-// goes back once it holds none.
+// goes back once it holds none. Over the frames that look at the page beside (moy_ui_api_peek)
+// the shown page's stay, and what those frames asked for goes.
 static void kept_turn(moy_ui_ctx_t *c) {
     int n = mua_kept_n(c), far = 0;
+    const int stays = c->pan.peeked ? MOY_UI_SEEN_SHOWN : MOY_UI_SEEN_NOW;
+    const uint8_t next = moy_ui_api_peek(c) ? MOY_UI_SEEN_SHOWN : 0;
     c->more_gone = c->more == NULL || c->more->owner == c ? 0 : c->more_gone < 2 ? c->more_gone + 1 : 2;
     for (int i = 0; i < n; i++) {
         moy_ui_keep_t *k = mua_kept(c, i);
-        if (k->id && !k->seen) {
+        if (k->id && !(k->seen & stays)) {
             if (k->kind == MOY_UI_KEEP_FIELD) {
                 mua_edits_drop(c->inst, c, k->id);      // its edit goes with it
             }
             k->id = 0;
         }
-        k->seen = 0;
+        k->seen = next;
         far += i >= MOY_UI_API_KEEP && k->id != 0;
     }
     if (n > MOY_UI_API_KEEP) {
@@ -997,7 +1000,7 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
     for (int i = 0; i < mua_kept_n(c); i++) {
         moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == id) {
-            k->seen = 1;
+            k->seen |= MOY_UI_SEEN_NOW;
             return k;
         }
         if (k->id == 0 && free_ == NULL) {
@@ -1020,7 +1023,7 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
     memset(free_, 0, sizeof(*free_));
     free_->id = id;
     free_->kind = (uint8_t)kind;
-    free_->seen = 1;
+    free_->seen = MOY_UI_SEEN_NOW;
     return free_;
 }
 
@@ -1651,6 +1654,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int was_held = (c->last_ptr & MOY_UI_P_LIVE) && (c->last_ptr & MOY_UI_P_HELD);
     memcpy(c->in, in, sizeof(c->in));
     kept_turn(c);
+    if (!c->pan.peeked) {
+        c->focus_shown = moy_ui_api_peek(c) ? c->focus : 0;
+    }
     stops_turn(c);
     c->bey_pg = NO_PAGE;
     c->bey_gap = 0;
@@ -6203,8 +6209,12 @@ int moy_ui_api_focus(moy_ui_ctx_t *c, moy_ui_span_t id, char *buf, size_t cap) {
         }
         if (h != c->focus) {
             c->focus = h;
-            c->reveal = 1;
-            c->jump = 1;                // an app's focus move is no step: it shows at once
+            if (h != c->focus_shown) {
+                c->reveal = 1;
+                c->jump = 1;            // an app's focus move is no step: it shows at once
+            } else {
+                c->reveal = 0;          // (back from a look beside: the page stays where it was)
+            }
             c->owe = 1;                 // the next frame reveals it
             int i = mua_find(c->cur, c->n_cur, h);
             if (i < 0) {
@@ -6509,7 +6519,7 @@ int moy_ui_api_overfull(const moy_ui_ctx_t *c) {
         return 0;
     }
     for (int i = 0; i < mua_kept_n(c); i++) {
-        if (mua_kept(c, i)->id == 0 || !mua_kept(c, i)->seen) {
+        if (mua_kept(c, i)->id == 0 || !(mua_kept(c, i)->seen & MOY_UI_SEEN_NOW)) {
             return 0;                   // the frame before's: the next begin lets it go
         }
     }

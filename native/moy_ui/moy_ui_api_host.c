@@ -670,7 +670,7 @@ static void host_stood(moy_ui_ctx_t *c) {
     c->twin_cur = c->twin_prev;
     for (int i = 0; i < mua_kept_n(c); i++) {
         if (mua_kept(c, i)->id) {
-            mua_kept(c, i)->seen = 1;
+            mua_kept(c, i)->seen |= MOY_UI_SEEN_NOW;
         }
     }
 }
