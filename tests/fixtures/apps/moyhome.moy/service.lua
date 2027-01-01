@@ -433,11 +433,19 @@ function HomeAssistant(o)
     end
     return self
 end
--- What it holds open goes; it is asked nothing after that.
+-- What it holds open goes, and who still waits for an answer is told there will be none.
 function Src:close()
-    if self.line then self.line:close() end
+    local line, jobs, rooms, who = self.line, self.jobs, self.asks_rooms, self.asks_who
+    if self.job_now then jobs[#jobs + 1] = self.job_now end
     if self.r then self.r:close() end
-    self.line, self.r = nil, nil
+    self.line, self.r, self.jobs, self.job_now, self.asks_rooms, self.asks_who = nil, nil, {}, nil, nil, nil
+    if line then
+        line:close()
+        for _, w in pairs(line.waits) do if w.done then w.done(nil, "lost") end end
+    end
+    for _, j in ipairs(jobs) do if j.done then j.done(nil, "lost") end end
+    if rooms then rooms.done(nil, "lost") end
+    if who then who.done() end
 end
 
 function Src:watch(ids)
@@ -680,7 +688,9 @@ function Src:over(j, got, why, lost)
     if lost then
         self.tries = math.min(self.tries + 1, #AGAIN)
         self.wait = self.now + AGAIN[self.tries]
-        if not (self.line and self.line.up) then self.link = why == "ABSENT" and "wifi" or "lost" end
+        if not (self.line and self.line.up) then
+            self.link = why == "ABSENT" and "wifi" or why == "DENIED" and "out" or "lost"      -- ("out": let in at another address)
+        end
         if not j.once and not j.list then return end        -- a poll comes round again
         -- what a person asked for is told lost, and never sent again
     end
@@ -860,8 +870,9 @@ local function heard(it)
 end
 
 -- The line: to all that was chosen while a window is there, else to what calls somebody.
-local address, all, call = nil, {}, {}
-local opening, began, asked = nil, 0, nil       -- the take under way, the beat it began at and its address
+local all, call = {}, {}
+local opening, began = nil, 0           -- the take under way, and the beat it began at
+local seeker, sought = nil, 0           -- Setup's own look at the address typed there, and the beat it was last asked at
 local waits, renewed, signed, beats = {}, nil, false, 0
 local house, housed, stands, said = Housing(), false, nil, nil
 local more, soon
@@ -880,13 +891,12 @@ local function let_go()
     src, warns.on = nil, {}             -- the next line says again what stands
 end
 local ask
-local function take(at)
+local function take()
     let_go()
     local this = {}
     moybyte.after(1, function()
         if opening ~= this then return end
-        address = at or prefs.get("address")
-        all, call = {}, {}
+        all, call, names = {}, {}, {}
         for _, it in ipairs(chosen_things() or {}) do
             if not it.off then
                 all[#all + 1], names[it.id] = it.id, it.name
@@ -895,42 +905,60 @@ local function take(at)
         end
         moybyte.after(1, function()
             if opening ~= this then return end
-            local talker = prefs.get("talker")
+            local address, talker = prefs.get("address"), prefs.get("talker")
             signed = let_in() ~= OUT
-            if type(address) == "string" and (signed or moybyte.secret_has("home")) and (at or #wanted() > 0) then
+            local let = type(address) == "string" and (signed or moybyte.secret_has("home"))
+            if let and #wanted() > 0 then
                 renewed = signed and (renewed or Renewals()) or nil
                 src = HomeAssistant({ address = address, secret = "home", all = wanted(), heard = heard, step = more, news = more,
                                       talker = type(talker) == "string" and talker or nil })
                 src:watch(wanted())
                 link()
             else
-                link("out")
+                link(let and "ok" or "out")
             end
             local held = waits
             opening, waits = nil, {}
             for _, a in ipairs(held) do ask(table.unpack(a, 1, a.n)) end
         end)
     end)
-    opening, began, asked = this, beats, at     -- (last: with no timer under it nothing would open)
+    opening, began = this, beats        -- (last: with no timer under it nothing would open)
+end
+
+local function sought_all()             -- Setup's own is done with
+    local old = seeker
+    seeker = nil
+    if old then old:close() end
+end
+-- The home at `address`, asked for Setup; nil the one shown.
+local function home_at(address, anew)
+    if not address then return src end
+    if anew or seeker and seeker.address ~= address then sought_all() end
+    seeker = seeker or HomeAssistant({ address = address, secret = "home", step = more, news = more })
+    sought = beats
+    return seeker
 end
 
 -- What the window asks for: each call of the source, its answer in rows.
-local parts                             -- what is left of a long answer, a part each time the window read the last
+local parts = {}                        -- what is left of long answers, a part each time the window read the last
+local window_n = 0                      -- which window asks: one that went is answered no more
 local ASKS = {
     act = function(done, id, verb, v) if not src:act(id, verb, v, done) then done(nil, "none") end end,
-    guard = function(done, id, verb, code) if not src:guard(id, verb, code, done) then done(nil, "none") end end,
+    guard = function(done, id, verb, code)
+        if not names[id] or not src:guard(id, verb, code, done) then done(nil, "none") end      -- (chosen, or not touched)
+    end,
     say = function(done, text, lang) src:say(text, done, lang) end,
-    who = function(done) src:who(function(user)
+    who = function(done, address) home_at(address):who(function(user)
         done(user and { is_admin = user.is_admin, is_owner = user.is_owner } or nil)
     end) end,
-    look = function(done, _, put)
-        src:look(function(items, why)
+    look = function(done, address, put)
+        home_at(address, true):look(function(items, why)
             if not items then return done(nil, why) end
-            parts = function()
+            parts[#parts + 1] = function()
                 put(table.move(items, 1, 12, 1, {}))
                 items = table.move(items, 13, #items, 1, {})
                 if #items == 0 then
-                    parts = nil
+                    table.remove(parts, 1)
                     done(true)
                 end
             end
@@ -949,12 +977,13 @@ function ask(n, verb, ...)
         waits[#waits + 1] = table.pack(n, verb, ...)
         return
     end
-    local function done(ok, why) rows.put({ kind = "did", n = n, ok = ok, why = why }) end
-    if not (src and ASKS[verb]) then return done(nil, "lost") end
+    local asker = window_n
+    local function done(ok, why) if asker == window_n then rows.put({ kind = "did", n = n, ok = ok, why = why }) end end
     local a, b, c = ...
+    if not ASKS[verb] or not src and not ((verb == "look" or verb == "who") and a) then return done(nil, "lost") end
     if verb == "look" or verb == "picture" then
         c = nil
-        b = function(data) rows.put({ kind = "part", n = n, data = data }) end
+        b = function(data) if asker == window_n then rows.put({ kind = "part", n = n, data = data }) end end
     end
     ASKS[verb](done, a, b, c)
     soon()
@@ -971,27 +1000,32 @@ function more()
         looks = false
         local from = os.clock()
         repeat
-            if not src then return end
             asked_on = false
-            src:go_on()
+            if src then src:go_on() end
+            if seeker then seeker:go_on() end
         until not asked_on or os.clock() - from > BRIEF
-        link()
+        if src then link() end
     end)
     looks = true
 end
 -- While an answer is under way it is looked for sooner than on the beat.
 local early, sooner = 0, false          -- `early`: what the beat's own look has had of its time
+local function busy() return parts[1] or src and src:busy() or seeker and seeker:busy() end
+local function look(ms)
+    if src then src:tick(ms) end
+    if seeker then seeker:tick(ms) end
+end
 function soon()
     if sooner then return end
     moybyte.after(SOON, function()
         sooner = false
-        if parts then
-            if rows.idle() then parts() end
-        elseif src then
+        if not parts[1] then
             early = early + SOON
-            src:tick(SOON)
+            look(SOON)
+        elseif rows.idle() then
+            parts[1]()
         end
-        if parts or src and src:busy() then soon() end
+        if busy() then soon() end
     end)
     sooner = true
 end
@@ -1010,7 +1044,7 @@ local function beat()
     beats = beats + 1
     rows.beat()
     tells()
-    if opening and beats - began > 3 then take(asked) end       -- (one whose call was cut off opens nothing)
+    if opening and beats - began > 3 then take() end       -- (one whose call was cut off opens nothing)
     if housed then house.tell(true) end
     local is = housed and house.is() or ""
     if is ~= stands then
@@ -1023,13 +1057,14 @@ local function beat()
         alone = alone + 1
         if alone > 5 then return moybyte.exit() end
     end
+    if seeker and beats - sought > 30 and not seeker:busy() then sought_all() end
+    look(math.max(0, BEAT - early))
+    early = 0
+    if busy() then soon() end
     if not src then                     -- (let in since, or allowed to by now)
         if not opening and beats % 5 == 0 and #wanted() > 0 and (let_in() ~= OUT or moybyte.secret_has("home")) then take() end
         return
     end
-    src:tick(math.max(0, BEAT - early))
-    early = 0
-    if parts or src:busy() then soon() end
     -- asked while the line stands too, now and then: that keeps the sign-in fresh
     if renewed and beats % (src.link == "ok" and 300 or 3) == 0 and renewed(let_in(), src.link) then return take() end
     link()
@@ -1071,7 +1106,10 @@ end
 function moy_start()
     local function window(new, knows)
         for id, how in pairs(type(knows) == "table" and knows or {}) do warns.known[id] = warns.known[id] or how end
-        if new then rows.opens(true) end
+        if new then
+            window_n, waits = window_n + 1, {}
+            rows.opens(true)
+        end
         if not src and not opening then take() end
     end
     local HEARS = {
@@ -1089,7 +1127,10 @@ function moy_start()
             if src then src:watch(call) end
         end,
         got = function(n) rows.got(n) end,
-        take = function(at) take(at) end,
+        take = function()
+            sought_all()
+            take()
+        end,
         ["do"] = function(...) ask(...) end,
         seen = function(keys) for _, k in ipairs(keys) do fresh[k], rings[k] = nil, nil end end,
         read = function(keys)

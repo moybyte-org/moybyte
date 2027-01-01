@@ -394,6 +394,7 @@ function beside(d)
     end
 end
 
+local setting = false                   -- Setup is open
 -- A page came to the top, by a key of ours or by the console's Back.
 ui.hook("shown", function()
     local place, over = at()
@@ -404,7 +405,12 @@ ui.hook("shown", function()
         if not doors.now() then return ui.close("guard_ask") end
         return ui.focus("guard_no")
     end
+    setting = setting or over == "setup"
     if over then return end
+    if setting then
+        setting = false
+        left_setup()
+    end
     if not homed then return quit() end         -- Back from the first setup
     if place == "apps" then show_shelf() end
     if tree then

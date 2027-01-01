@@ -194,7 +194,7 @@ local function ask_over()
     if asks_for then ui.close("guard") end
     asks_for = nil
 end
-doors = Guards({
+DOORS_SAY = {
     told = function(id)
         s.guards:put({ id = id, name = names[id] or items[id].name, word = doors.word(id), icon = doors.icon(id) })
         if asks_for == id then show_acts() end
@@ -207,7 +207,8 @@ doors = Guards({
     send = function(id, verb, code, done)
         src:guard(id, verb, code, done)
     end,
-})
+}
+doors = Guards(DOORS_SAY)
 function show_acts()
     local rows = {}
     for i, a in ipairs(doors.acts(asks_for)) do rows[i] = { id = a[1], word = a[2] } end

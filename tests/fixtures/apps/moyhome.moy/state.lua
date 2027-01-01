@@ -55,7 +55,7 @@ local STATE = {
     guard = "", guard_is = "", guard_acts = ui.model { key = "id", id = "", word = "" },
     ask_first = "", ask_is = "", code = "", yes_on = false,
     -- the setup
-    address = "http://", trouble = "", fresh = false,
+    address = "http://", trouble = "", fresh = false, seeking = false,
     offer = ui.enum("sign", "signed", "typed", "typing", { init = "sign" }),   -- what Setup has a key for
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
@@ -251,13 +251,14 @@ end
 
 the_room = nil                    -- whose page is open, its place in have.rooms
 WHITES = { warm = 2700, mid = 4000, cool = 5500 }
-lights = Lights({
+local LAMPS_SAY = {
     now = function() return time() end,
     say = function(verb, ids, v)
         src:act(ids, verb, v, function(ok) if not ok then unheard(ids) end end)
     end,
     shown = function(id) show_lamp(id) end,
-})
+}
+lights = Lights(LAMPS_SAY)
 
 local function light_word(it, sum)      -- a key's: how bright, where it can be
     if not it.there then return "--" end
@@ -302,18 +303,29 @@ end
 doors, asks_for = nil, nil       -- the locks, doors and alarms; the one whose page is open
 untold = false                   -- a warning stands that nobody was told of
 shows = {}                       -- the rings and warnings whose page is to be told of (watch.lua, "seen")
-warns = Warns({
+local WARNS_SAY = {
     raise = function(told)
         untold = untold or not told
         ui.post("warn")
     end,
     calm = function() ui.post("warn_over") end,
-})
+}
+warns = Warns(WARNS_SAY)
+-- Another home, or other things of it: nothing of what stood before is left.
+function emptied()
+    items, names, chosen, shows = {}, {}, false, {}
+    lights, warns, doors = Lights(LAMPS_SAY), Warns(WARNS_SAY), Guards(DOORS_SAY)
+    for _, list in ipairs({ s.guards, s.warners, s.players, s.temps, s.days, s.picks }) do list:set({}) end
+    s.room_k, s.room, s.song, s.singer, s.playing, s.volume = "", "", "", "", false, 0
+    s.sky_now, s.sky_look, s.sky_today, s.sky_icon, s.warned = "", "", "", "", ""
+    show_cover()
+end
 function rang(it)
     s.rang = names[it.id] or it.name
     ui.post("bell", not it.told and it.key or "")
 end
 function heard(it)
+    if not names[it.id] then return end         -- (chosen no more: one of its rows was still on its way)
     items[it.id] = it
     if it.kind == "bell" then return end
     if it.kind == "guard" then doors.heard(it) end

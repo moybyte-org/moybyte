@@ -5,9 +5,10 @@
 --       "open", new, known      somebody looks at it, everything is wanted; `new` where it has just begun,
 --                               `known` the warnings it knows of
 --       "rest", new, known      something is over it, what calls somebody is enough
---       "take", address         what the person chose has moved; nil the address kept
+--       "take"                  what the person chose, or how this screen is let in, has moved
 --       "got", n                batch n is read
---       "do", id, verb, ...     a call of the source
+--       "do", id, verb, ...     a call of the source; "look" and "who" with an address are Setup's, of the
+--                               home there, and the one shown goes on beside them
 --       "seen", keys            the page with these stands on a lit screen
 --       "read", keys            a person has read these warnings
 --       "housed"                the switch behind the gear has moved
@@ -122,7 +123,7 @@ end
 
 --   Home(o)          the window's end, which answers a source's calls: o.heard(it), o.ring(row), o.link(),
 --                    o.house(is); o.known(), the warnings it knows of
---   h.open(), h.rest(), h.take(address), h.seen(keys), h.read(keys), h.housed()    as the messages above
+--   h.open(), h.rest(), h.take(), h.seen(keys), h.read(keys), h.housed()    as the messages above
 --   h.link, h.up     the source's, "lost" while no service is there
 --   h.tell()         reads what came, in a handler
 function Home(o)
@@ -141,9 +142,9 @@ function Home(o)
         there = say(looks and "open" or "rest", new, o.known())
         if not there then return end
         new = false
-        if H.takes and say("take", H.takes ~= true and H.takes or nil) then
-            H.takes = nil
-            for _, a in pairs(asks) do if a.held then say(table.unpack(a.held, 1, a.held.n)) end end
+        if H.takes and say("take") then H.takes = nil end
+        for _, a in pairs(asks) do
+            if a.held and say(table.unpack(a.held, 1, a.held.n)) then a.held = nil end
         end
     end
     local function lost(why)
@@ -153,11 +154,14 @@ function Home(o)
     end
     local function ask(verb, done, part, ...)
         n = n + 1
+        local waits = (verb == "look" or verb == "who") and ... ~= nil      -- Setup's: it may be what starts the service
         local a = { done = done, part = part, verb = verb }
         if there and say("do", n, verb, ...) then
             asks[n] = a
-        elseif H.takes then             -- (with what it is asked of, once the service is up)
+        elseif waits then
             a.held, asks[n] = table.pack("do", n, verb, ...), a
+            moybyte.service_start()
+            hello()
         else
             done(nil, "lost")
         end
@@ -171,10 +175,9 @@ function Home(o)
         looks = false
         hello()
     end
-    function H.take(address)
-        lost("lost")
+    function H.take()
         moybyte.service_start()
-        H.link, H.up, H.takes = "start", false, address or true
+        H.link, H.up, H.takes = "start", false, true
         hello()
     end
     function H.seen(keys) say("seen", keys) end
@@ -186,12 +189,12 @@ function Home(o)
     function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v) end
     function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code) end
     function H.say(_, text, done, lang) ask("say", done, nil, text, lang) end
-    function H.who(_, done) ask("who", done) end
-    function H.look(_, done)
+    function H.who(_, done, address) ask("who", done, nil, address) end
+    function H.look(_, done, address)
         local items = {}
         ask("look", function(ok, why) done(ok and items, why) end, function(data)
             for _, it in ipairs(data) do items[#items + 1] = it end
-        end)
+        end, address)
     end
     function H.picture(_, id, done)
         for _, a in pairs(asks) do if a.verb == "picture" then a.part = function() end end end
