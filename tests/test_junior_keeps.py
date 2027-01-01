@@ -413,6 +413,56 @@ def test_the_program_says_only_the_kinds_nothing_else_shows(child):
         assert c.j.kinds().said() == {}
 
 
+@BODIES
+def test_a_move_takes_what_a_narrower_level_hides(child, body):
+    """A ground on a level's second screen, the level a screen narrower, its
+    picture moved to Things: wide again it is a thing there too, no wall."""
+    c = child(body, "Moy's Jump")
+    m, k, n = c.j.mapview(), c.j.kinds(), c.j.level
+    c.take(("drawer", K.GROUND))
+    c.take(("new", K.GROUND))
+    t = c.j.paintview().pic
+    c._stroke(5, 3)
+    c.take(("tab", "map"))
+    c.take(("wide", 1))
+    assert m.screens(n) >= 2
+    w = m.size()[0] * (m.screens(n) - 1)
+    _put(c, t, (w + 3, 3))
+    x, y = m.origin(n)
+    assert c.ws.run.project.tilemap.mget(x + w + 3, y + 3) == t
+    c.take(("wide", -1))
+    assert c.j.move_kind(t, K.THINGS)
+    c.frames(3)
+    tag = k.tag_for(t)
+    assert t not in _drawer(c, K.GROUND) and tag in _drawer(c, K.THINGS)
+    c.take(("wide", 1))
+    assert c.ws.run.project.tilemap.mget(x + w + 3, y + 3) != t
+    assert (tag, x + w + 3) in _level(c, n + 1)
+    for _ in range(2):
+        c.take(("undo", False))
+    assert t in _drawer(c, K.GROUND) and c.ws.run.project.tilemap.mget(x + w + 3, y + 3) == t
+
+
+@BODIES
+@pytest.mark.parametrize("kind", K.DRAWERS)
+def test_a_new_picture_takes_no_rules_away(child, body, kind):
+    """A thing with a rule, nowhere on a level and its picture rubbed out: + new
+    of any kind gives another picture, and its rule stays."""
+    c = child(body)
+    tag = _nowhere(c, "drawn")
+    c.j.edit(R.add_rule, tag, "press:b")
+    t = c.j.kinds().tile_of(tag)
+    c.j.kinds()._paint(t, bytes(64))
+    c.j.did(("paint", tag))
+    _rest(c)
+    c.take(("tab", "map"))
+    c.take(("drawer", kind))
+    c.take(("new", kind))
+    _rest(c)
+    assert c.j.paintview().pic not in (t, tag)
+    assert len(R.strips(c.j.program(), tag)) == 1
+
+
 # -- a full card, a hand at the files -------------------------------------------------------
 
 class _Full:

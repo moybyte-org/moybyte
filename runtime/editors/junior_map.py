@@ -166,6 +166,11 @@ class JuniorMap:
         """Level `n`'s columns: a screen's, times its width."""
         return self.size()[0] * self.screens(n)
 
+    def held(self, n):
+        """The columns level `n` keeps: its home's, those a narrower width
+        hides too, or its screen's."""
+        return self.size()[0] * (self.most() if self._key(n) in self._config() else 1)
+
     def tiles(self, n):
         """The tiles level `n`'s cells wear (TileMap stores a tile + 1)."""
         tm = self._project().tilemap

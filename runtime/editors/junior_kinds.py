@@ -474,15 +474,15 @@ class Kinds:
         return (tag, THINGS), (tag, THINGS)
 
     def _to_things(self, tile):
-        """Every cell of picture `tile`, on every level, a thing of one kind
-        there: that kind's tag."""
+        """Every cell of picture `tile`, on every level and what its width
+        hides, a thing of one kind there: that kind's tag."""
         tag = self.tag_for(tile)
         tm = self._project().tilemap
         m = self.j.mapview()
         h = m.size()[1]
         any_ = False
         for n in range(m.count()):
-            w = m.cols(n)
+            w = m.held(n)
             se = m.scene(n)
             moved = False
             lx0, ly0 = m.origin(n)
