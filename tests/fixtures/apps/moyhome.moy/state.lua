@@ -138,6 +138,7 @@ function weekday(z) return DAYS[(z + 3) % 7 + 1] end
 
 items = {}
 chosen = false                -- whether the person picked the room, not the music
+stays = 0                     -- till when a press holds the part to its speaker, by time()
 loud = Asked(function() return time() end)      -- the volume a finger set
 
 function show_room()
@@ -384,7 +385,7 @@ function heard(it)
         if #it.group > 1 then line = line .. " \u{b7} with " .. (#it.group - 1) .. " more" end
         s.players:put({ id = it.id, name = names[it.id] or it.name, line = line,
                         volume = it.volume and it.volume .. "%" or "" })
-        if s.room_k == "" or (it.on and not chosen and not items[s.room_k].on) then s.room_k = it.id end
+        if s.room_k == "" or (it.on and not chosen and time() > stays and not items[s.room_k].on) then s.room_k = it.id end
         if s.room_k == it.id then
             show_room()
             show_cover()

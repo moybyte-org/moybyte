@@ -95,3 +95,16 @@ def test_two_sliders_touched_at_once_are_both_sent(glass):
                     if r.name == 'Bedroom' or r.name == 'Kitchen' then home_now().shown['lev' .. i] = 20 HOOKS['lev_moved' .. i]() end end""")
     glass.until(lambda: len(glass.sent()) == 2)
     glass.until(lambda: all(round(glass.home.states[k]["attributes"]["brightness"] / 2.55) == 20 for k in (BED, LAMP)))
+
+
+def test_play_goes_on_where_pause_was_pressed(glass):
+    """Another speaker in the home, whose next song begins meanwhile, takes the part from nobody."""
+    other = "media_player.kitchen"
+    glass.say(other, "playing", media_title="A bedtime story")
+    glass.until(lambda: glass.lua("(items['%s'] or {}).on" % other) == "true")
+    was = glass.s("room_k")
+    glass.do("act('play')")
+    glass.until(lambda: glass.home.states[was]["state"] == "paused")
+    glass.say(({other, PLAYER} - {was}).pop(), media_title="Part two")
+    glass.rest(0.5)
+    assert glass.s("room_k") == was

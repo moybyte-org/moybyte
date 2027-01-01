@@ -166,6 +166,7 @@ function act(verb, v, id)
     touched()
     id, press = id or s.room_k, press + 1
     if id == "" then return end
+    stays = time() + 600000             -- (Pause here, and Play is for here too, whatever plays elsewhere)
     local mine = press
     if verb == "volume" then loud.put(id, items[id], mine) end
     src:act(id, verb, v, function(ok)
