@@ -356,12 +356,13 @@ class Junior:
         in Paint and picked on the Map, one of Junior's steps."""
         pv, tab = self.paintview(), self.tab
         was = (pv.pic, pv.drawer) if tab == "paint" else (self.mapview().stamp, self.mapview().drawer)
-        got = self.kinds().new(kind)
-        if got is None:
+        made = self.kinds().waiting(kind) is None
+        key = self.kinds().new(kind)
+        if key is None:
             return
-        self._draw(got[0], kind)
-        if got[1]:
-            self.did(("kinds", tab, was, (got[0], kind)))
+        self._draw(key, kind)
+        if made:
+            self.did(("kinds", tab, was, (key, kind)))
 
     def _first(self):
         """Paint in a game with no one in it opens on someone to draw."""

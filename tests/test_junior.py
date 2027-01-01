@@ -2249,8 +2249,9 @@ def test_new_pictures_fill_the_sheet_and_then_the_plus_is_dim(jpaint):
     j = _j(ws)
     k = j.kinds()
     for n in range(40):
-        got, made = k.new(K.GROUND)
-        assert (got, made) == (32 + n, True) and k.new(K.GROUND) == (got, False)    # empty: the same again
+        assert k.waiting(K.GROUND) is None
+        got = k.new(K.GROUND)
+        assert got == 32 + n and k.waiting(K.GROUND) == got and k.new(K.GROUND) == got  # empty: the same again
         _fill(ws, got)
     j.paintview().open(40)
     _frames(ws, drv, 2)
@@ -2262,7 +2263,7 @@ def test_new_pictures_fill_the_sheet_and_then_the_plus_is_dim(jpaint):
     assert ("new", K.GROUND) not in [t for _r, t in j._targets]
     _shot(ws, "paint-full")
     j.delete_kind(50)
-    assert k.room() and k.new(K.GROUND) == (50, True)
+    assert k.room() and k.new(K.GROUND) == 50
 
 
 def test_a_picture_nothing_wears_goes_at_once_and_undo_brings_it_back(jpaint):

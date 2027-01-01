@@ -576,25 +576,31 @@ class Kinds:
 
     def new(self, kind):
         """An empty picture of drawer `kind` in the sheet's next one
-        (`_spare`), its flag the kind's (set for Ground): (its stamp, whether
-        that changed the game), which an empty one of `kind` made before does
-        not. None where every picture is taken."""
+        (`_spare`), its flag the kind's (set for Ground): its stamp, or None
+        where every picture is taken. One that waits already (`waiting`) is
+        it, and nothing changes."""
+        got = self.waiting(kind)
         t = self._spare(kind)
-        if t is None:
-            return None
-        if kind == THINGS:
-            for tag in self.tags():
-                if self.tile_of(tag) == t:
-                    return tag, False
-        elif self.said().get(t) == kind:
-            return t, False
+        if got is not None or t is None:
+            return got
         self._set_flag(t, kind == GROUND)
         if kind != THINGS:
             self._tell(t, kind)
-            return t, True
+            return t
         tag = self.tag_for(t)
         self._keep(tag, t)
-        return tag, True
+        return tag
+
+    def waiting(self, kind):
+        """The empty picture of drawer `kind` that "+ new" made before, by its
+        stamp, or None."""
+        t = self._spare(kind)
+        if kind != THINGS:
+            return t if t is not None and self.said().get(t) == kind else None
+        for tag in self.tags() if t is not None else ():
+            if self.tile_of(tag) == t:
+                return tag
+        return None
 
     def first(self):
         """The empty picture Paint opens on in a game with nobody in it, or
