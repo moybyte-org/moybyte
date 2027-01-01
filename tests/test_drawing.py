@@ -408,3 +408,74 @@ def test_a_next_pose_is_painted_in_the_places_that_differ_alone(late):
 def test_a_refused_drawing_says_what_is_wrong_with_it(file, why):
     assert g.drawing(bytearray(W * H * 2), W, H, file, 0, 0, 0, W, H) == -1
     assert g.drawing_fault(file) == why
+
+
+# -- colour runs: across a shape at any angle, or round its middle, each stop with its own alpha --
+
+ACROSS, ROUND = 4, 5
+RRECT = 4
+
+
+def ground(*more):
+    return b"MSHP\1" + bytes((40, 40, 60)) + b"".join(more)
+
+
+def run(kind, at, *stops, mode=ACROSS, steps=0, alpha=255):
+    return (struct.pack("<BBBBBB", kind, mode, steps, alpha, len(stops), len(at))
+            + b"".join(struct.pack("<hBBBB", t, *c) for t, c in stops) + struct.pack("<%dh" % len(at), *at))
+
+
+def rgb(buf, x, y):
+    v = buf[2 * (y * W + x)] | buf[2 * (y * W + x) + 1] << 8
+    return v >> 11, v >> 5 & 63, v & 31
+
+
+RED, BLUE = (255, 0, 0, 255), (0, 0, 255, 255)
+
+
+@pytest.mark.parametrize("turn,first,last", [(0, (2, 40), (W - 3, 40)), (64, (60, 2), (60, H - 3)),
+                                             (128, (W - 3, 40), (2, 40)), (192, (60, H - 3), (60, 2)),
+                                             (32, (1, 1), (W - 2, H - 2))])
+def test_a_run_goes_across_its_shape_by_its_angle(turn, first, last):
+    got = draw(ground(run(FILL, (), (0, RED), (1000, BLUE), steps=turn)))
+    a, b = rgb(got, *first), rgb(got, *last)
+    assert a[0] >= 28 and a[2] <= 3 and b[0] <= 3 and b[2] >= 28, (a, b)
+    middle = rgb(got, W // 2, H // 2)
+    assert abs(middle[0] - 15) < 3 and abs(middle[2] - 15) < 3, middle
+
+
+def test_a_round_run_fades_from_its_middle_and_leaves_what_is_round_it():
+    bare = draw(ground())
+    glow = draw(ground(run(3, (500, 500, 300, 450), (0, (255, 180, 100, 255)), (1000, (255, 180, 100, 0)), mode=ROUND)))
+    along = [rgb(glow, x, H // 2)[0] for x in range(W // 2, W)]
+    assert along[0] >= 30 and along[0] > along[12] > along[24]
+    assert all(b <= a + 1 for a, b in zip(along, along[1:]))
+    assert rgb(glow, 2, 2) == rgb(bare, 2, 2) and along[-1] == rgb(bare, W - 1, H // 2)[0]
+
+
+def test_a_round_run_s_middle_moves_by_its_eighths():
+    light = [(0, (255, 255, 255, 255)), (1000, (0, 0, 0, 255))]
+    at = (500, 500, 400)
+    up_left = draw(ground(run(2, at, *light, mode=ROUND, steps=(-3 & 15) << 4 | (-3 & 15))))
+    r = 400 * H // 1000
+    near, far = rgb(up_left, W // 2 - r // 3, H // 2 - r // 3), rgb(up_left, W // 2 + r // 3, H // 2 + r // 3)
+    assert near[1] > far[1] + 20, (near, far)
+
+
+def test_a_run_cut_short_draws_nothing_and_no_byte_of_one_breaks_it():
+    whole = ground(run(POLY, (100, 100, 900, 200, 500, 900), (0, RED), (1000, BLUE), mode=ROUND, steps=0x8f))
+    for n in range(len(ground()) + 1, len(whole)):
+        assert g.drawing(bytearray(W * H * 2), W, H, whole[:n], 0, 0, 0, W, H) == -1
+    for k in range(len(ground()), len(whole)):
+        for v in (0, 1, 127, 128, 255):
+            f = whole[:k] + bytes((v,)) + whole[k + 1:]
+            assert g.drawing(bytearray(W * H * 2), W, H, f, 0, 0, 0, W, H) in (-1, 0, 1, 2)
+
+
+def test_a_moved_run_redrawn_alone_meets_what_stands_about_it():
+    def at(x):
+        return ground(run(RRECT, (0, 600, 1000, 400, 0), (0, RED), (1000, BLUE), steps=20),
+                     run(2, (x, 500, 300), (0, (255, 200, 120, 220)), (1000, (255, 200, 120, 0)), mode=ROUND))
+    a, b = at(400), at(460)
+    box = g.drawing_moved(a, b, W, H)
+    assert box and draw(b, box[:4], draw(a)) == draw(b)

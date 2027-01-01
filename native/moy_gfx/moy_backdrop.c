@@ -43,6 +43,7 @@ typedef struct {
     int kind, mode, steps, alpha, ns, nat;
     int32_t t[MG_BD_STOPS];               // 0..65536 of the shape's rows
     uint8_t rgb[MG_BD_STOPS][3];          // each stop as its RGB565 shows it
+    uint8_t see[MG_BD_STOPS];             // ...and its alpha, a run's alone
     const uint8_t *at;
     const uint8_t *to, *turn;             // on its way to a shape with these numbers, or round (an ease's)
     int e;                                // ...so far of it, EASED all
@@ -56,12 +57,28 @@ typedef struct {
     int layer;                            // which shape of its drawing this is, -1 a theme's
 } dst_t;
 
+#define RUN 64        // a colour run's steps
+
+// A colour run over a shape's box, across it or round its middle: its colours in 1/256 of a RGB565 step, and
+// how a pixel's place there gives its step.
+typedef struct {
+    uint16_t v[RUN][3];
+    uint8_t a[RUN];
+    int round;
+    int64_t x0, y0;                       // 1/65536 of the run, or of the way to the rim, at pixel 0
+    int32_t dx, dy;                       // ...and a pixel's
+} grad_t;
+
 typedef struct {
     uint8_t a[3], b[3];
     int f, dither;                        // 1: a and b by f; 2: `four`, a colour a column of 4
     uint8_t four[4][3];
     uint16_t v[3];                        // ...of 2, the colour itself in 1/256 of a RGB565 step
+    const grad_t *g;                      // 3: a colour run, `at` its row's part of it
+    int32_t at;
 } rowp_t;
+
+static void sincos16(int deg, int32_t *s, int32_t *c);
 
 static int rd16(const uint8_t *p) {
     return (int16_t)(p[0] | p[1] << 8);
@@ -97,12 +114,13 @@ static size_t bd_read(const uint8_t *p, size_t n, shape_t *s) {
         return 0;
     }
     int kind = p[0], mode = p[1], steps = p[2], ns = p[4], nat = p[5];
-    if (kind >= MG_BD_KINDS || mode > 3 || ns < 1 || ns > MG_BD_STOPS
+    if (kind >= MG_BD_KINDS || mode > MG_BD_ROUND || ns < 1 || ns > MG_BD_STOPS
         || (mode == 1 && (steps < 2 || steps > 64))
         || !at_ok(kind, nat)) {
         return 0;
     }
-    size_t len = 6 + 5 * (size_t)ns + 2 * (size_t)nat;
+    const int runs = mode >= MG_BD_ACROSS;
+    size_t len = 6 + (size_t)(5 + runs) * (size_t)ns + 2 * (size_t)nat;
     if (len > n) {
         return 0;
     }
@@ -114,15 +132,16 @@ static size_t bd_read(const uint8_t *p, size_t n, shape_t *s) {
         s->ns = ns;
         s->nat = nat;
         for (int i = 0; i < ns; i++) {
-            const uint8_t *c = p + 6 + 5 * i;
+            const uint8_t *c = p + 6 + (5 + runs) * i;
             int t = rd16(c);
             t = t < 0 ? 0 : t > 1000 ? 1000 : t;
             s->t[i] = (int32_t)((int64_t)t * 65536 / 1000);
-            s->rgb[i][0] = mode == 3 ? c[2] : q5(c[2]);
-            s->rgb[i][1] = mode == 3 ? c[3] : q6(c[3]);
-            s->rgb[i][2] = mode == 3 ? c[4] : q5(c[4]);
+            s->rgb[i][0] = mode >= 3 ? c[2] : q5(c[2]);
+            s->rgb[i][1] = mode >= 3 ? c[3] : q6(c[3]);
+            s->rgb[i][2] = mode >= 3 ? c[4] : q5(c[4]);
+            s->see[i] = runs ? c[5] : 255;
         }
-        s->at = p + 6 + 5 * ns;
+        s->at = p + 6 + (5 + runs) * ns;
         s->to = s->turn = NULL;
         s->e = 0;
     }
@@ -154,9 +173,85 @@ static void row_fine(const int32_t *v, int y, rowp_t *rp) {
     memcpy(rp->a, rp->four[0], 3);
 }
 
-// Row y's paint over the shape's rows gy0 .. gy0 + gh.
-static void row_paint(const shape_t *s, int y, int gy0, int gh, rowp_t *rp) {
+// The root of n / 256, in 256ths.
+static const uint8_t ROOT[256] = {
+    11, 19, 25, 29, 33, 37, 40, 43, 46, 49, 51, 54, 56, 58, 60, 62, 64, 66, 68, 70,
+    72, 74, 75, 77, 79, 80, 82, 83, 85, 86, 88, 89, 91, 92, 93, 95, 96, 97, 99, 100,
+    101, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 117, 118, 119, 120, 121, 122, 123,
+    124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 139, 140, 141, 142,
+    143, 144, 145, 146, 147, 147, 148, 149, 150, 151, 152, 153, 153, 154, 155, 156, 157, 157, 158, 159,
+    160, 161, 161, 162, 163, 164, 165, 165, 166, 167, 168, 168, 169, 170, 171, 171, 172, 173, 174, 174,
+    175, 176, 177, 177, 178, 179, 179, 180, 181, 182, 182, 183, 184, 184, 185, 186, 186, 187, 188, 188,
+    189, 190, 190, 191, 192, 192, 193, 194, 194, 195, 196, 196, 197, 198, 198, 199, 200, 200, 201, 202,
+    202, 203, 203, 204, 205, 205, 206, 207, 207, 208, 208, 209, 210, 210, 211, 211, 212, 213, 213, 214,
+    214, 215, 216, 216, 217, 217, 218, 219, 219, 220, 220, 221, 221, 222, 223, 223, 224, 224, 225, 225,
+    226, 227, 227, 228, 228, 229, 229, 230, 231, 231, 232, 232, 233, 233, 234, 234, 235, 235, 236, 237,
+    237, 238, 238, 239, 239, 240, 240, 241, 241, 242, 242, 243, 243, 244, 245, 245, 246, 246, 247, 247,
+    248, 248, 249, 249, 250, 250, 251, 251, 252, 252, 253, 253, 254, 254, 255, 255,
+};
+
+// The colour run of `s` over the box (FX) of what it paints.
+static void grade(const shape_t *s, int32_t x0, int32_t y0, int32_t x1, int32_t y1, grad_t *g) {
+    int k = 0;
+    for (int i = 0; i < RUN; i++) {
+        const int32_t t = i * 65536 / (RUN - 1);
+        while (k < s->ns - 2 && t > s->t[k + 1]) {
+            k++;
+        }
+        const int o = s->ns > 1 ? k + 1 : k;
+        const int32_t far = s->t[o] - s->t[k];
+        int32_t f = far > 0 ? (int32_t)((int64_t)(t - s->t[k]) * 256 / far) : t >= s->t[o] ? 256 : 0;
+        f = f < 0 ? 0 : f > 256 ? 256 : f;
+        for (int c = 0; c < 3; c++) {
+            const int32_t v = s->rgb[k][c] * (256 - f) + s->rgb[o][c] * f;
+            g->v[i][c] = (uint16_t)(v * (c == 1 ? 63 : 31) / 255);
+        }
+        g->a[i] = (uint8_t)((s->see[k] * (256 - f) + s->see[o] * f) >> 8);
+    }
+    const int64_t w = (int64_t)x1 - x0 > FX ? (int64_t)x1 - x0 : FX, h = (int64_t)y1 - y0 > FX ? (int64_t)y1 - y0 : FX;
+    g->round = s->mode == MG_BD_ROUND;
+    if (g->round) {                       // from -1 to 1 over the box, its middle where `steps` has it
+        const int32_t mx = ((s->steps >> 4 ^ 8) - 8) * 8192, my = (((s->steps & 15) ^ 8) - 8) * 8192;
+        g->dx = (int32_t)(131072 * FX / w);
+        g->dy = (int32_t)(131072 * FX / h);
+        g->x0 = -131072LL * x0 / w - 65536 - mx + g->dx / 2;
+        g->y0 = -131072LL * y0 / h - 65536 - my + g->dy / 2;
+    } else {
+        int32_t sn, cs;
+        sincos16(s->steps * 360 / 256, &sn, &cs);
+        const int64_t all = (w * (cs < 0 ? -cs : cs) + h * (sn < 0 ? -sn : sn)) / 16384;
+        g->dx = (int32_t)(65536LL * FX * cs / 16384 / all);
+        g->dy = (int32_t)(65536LL * FX * sn / 16384 / all);
+        g->x0 = -65536LL * (cs < 0 ? x1 : x0) * cs / 16384 / all + g->dx / 2;
+        g->y0 = -65536LL * (sn < 0 ? y1 : y0) * sn / 16384 / all + g->dy / 2;
+    }
+}
+
+static int32_t within(int64_t t) {
+    return t > 131071 ? 131071 : t < -131071 ? -131071 : (int32_t)t;
+}
+
+// Its step where x has come to `t` and y to `at`.
+static int grade_at(const grad_t *g, int32_t at, int32_t t) {
+    if (g->round) {
+        const int32_t v = within(t) >> 2;
+        const uint32_t q = (uint32_t)(v * v) + (uint32_t)at;        // 1 << 28 at the rim
+        return q >= 1u << 28 ? RUN - 1 : ROOT[q >> 20] >> 2;
+    }
+    t = (t + at) >> 10;
+    return t < 0 ? 0 : t >= RUN ? RUN - 1 : t;
+}
+
+// Row y's paint over the shape's rows gy0 .. gy0 + gh, or its row of the colour run g.
+static __attribute__((noinline)) void row_paint(const shape_t *s, const grad_t *g, int y, int gy0, int gh, rowp_t *rp) {
     rp->dither = 0;
+    if (g != NULL) {
+        const int32_t v = within(g->y0 + (int64_t)y * g->dy);
+        rp->dither = 3;
+        rp->g = g;
+        rp->at = g->round ? (v >> 2) * (v >> 2) : v;
+        return;
+    }
     if (s->ns == 1) {
         memcpy(rp->a, s->rgb[0], 3);
         if (s->mode == 3) {
@@ -231,9 +326,28 @@ static uint16_t mix_fine(uint16_t v, const uint16_t c[3], int x, int y, int m, i
     return (uint16_t)(r << 11 | g << 5 | l);
 }
 
+// Row y of a colour run from xa to xb, under coverage m.
+static void run_graded(const dst_t *d, const rowp_t *rp, int xa, int xb, int y, int m) {
+    const grad_t *g = rp->g;
+    const int layer = d->layer < 0 ? 0 : d->layer;
+    int64_t from = g->x0 + (int64_t)xa * g->dx;
+    int32_t t = from > 1 << 29 ? 1 << 29 : from < -(1 << 29) ? -(1 << 29) : (int32_t)from;
+    uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + xa);
+    for (int x = xa; x < xb; x++, p++, t += g->dx) {
+        const int i = grade_at(g, rp->at, t), a = m == 255 ? g->a[i] : m * g->a[i] / 255;
+        if (a > 0) {
+            *p = wire(d, mix_fine(wire(d, *p), g->v[i], x, y, a, layer));
+        }
+    }
+}
+
 // Pixel (x, y) of the surface under coverage m (0..255, its alpha applied).
 static void plot(const dst_t *d, const rowp_t *rp, int x, int y, int m) {
     if (m <= 0) {
+        return;
+    }
+    if (rp->dither == 3) {
+        run_graded(d, rp, x, x + 1, y, m);
         return;
     }
     const uint8_t *c = rp->a;
@@ -265,6 +379,10 @@ static void plot(const dst_t *d, const rowp_t *rp, int x, int y, int m) {
 
 // A run of full coverage (alpha applied) on row y.
 static void run(const dst_t *d, const rowp_t *rp, int xa, int xb, int y, int alpha) {
+    if (rp->dither == 3) {
+        run_graded(d, rp, xa, xb, y, alpha);
+        return;
+    }
     if (alpha >= 255 && !rp->dither) {
         uint16_t w = wire(d, pack(rp->a));
         uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + xa);
@@ -492,7 +610,7 @@ static int32_t over(int32_t a0, int32_t a1, int32_t b0, int32_t b1) {
 }
 
 // Rows ya .. yb of a span shape.
-static void draw_spans(const dst_t *d, const shape_t *s, geo_t *g,
+static void draw_spans(const dst_t *d, const shape_t *s, geo_t *g, const grad_t *of,
                        int gy0, int gh, int ya, int yb) {
     ya = ya > d->y0 ? ya : d->y0;
     yb = yb < d->y1 ? yb : d->y1;
@@ -533,7 +651,7 @@ static void draw_spans(const dst_t *d, const shape_t *s, geo_t *g,
             }
         }
         rowp_t rp;
-        row_paint(s, y, gy0, gh, &rp);
+        row_paint(s, of, y, gy0, gh, &rp);
         for (int32_t x = xa; x < xb;) {
             if (x == il) {
                 run(d, &rp, il, ir, y, s->alpha);
@@ -655,7 +773,7 @@ static void draw_wave(const dst_t *d, const shape_t *s) {
         ya = ya > d->y0 ? ya : d->y0;
         for (int y = ya; y < d->y1; y++) {
             rowp_t rp;
-            row_paint(s, y, gy0, gh, &rp);
+            row_paint(s, NULL, y, gy0, gh, &rp);
             if (y >= fmax) {
                 run(d, &rp, xs, xe, y, s->alpha);
                 continue;
@@ -836,6 +954,26 @@ static void corner_way(const shape_t *s, int w, int h, int *dx, int *dy) {
     *dy = near_px(y - y0);
 }
 
+// The spans of a shape that a colour run paints. Not inline: its colours are half a KB of stack.
+static __attribute__((noinline)) void draw_graded(const dst_t *d, const shape_t *s, geo_t *g, int gy0, int gh,
+                                                  int ya, int yb) {
+    grad_t t;
+    int32_t x0 = g->x0, y0 = g->y0, x1 = g->x1, y1 = g->y1;
+    if (g->kind == MG_BD_POLY) {
+        x0 = y0 = INT32_MAX, x1 = y1 = INT32_MIN;
+        for (int i = 0; i < g->np; i++) {
+            x0 = g->px[i] < x0 ? g->px[i] : x0;
+            x1 = g->px[i] > x1 ? g->px[i] : x1;
+            y0 = g->py[i] < y0 ? g->py[i] : y0;
+            y1 = g->py[i] > y1 ? g->py[i] : y1;
+        }
+    } else if (g->rx > 0) {
+        x0 = g->cx - g->rx, x1 = g->cx + g->rx, y0 = g->cy - g->ry, y1 = g->cy + g->ry;
+    }
+    grade(s, x0, y0, x1, y1, &t);
+    draw_spans(d, s, g, &t, gy0, gh, ya, yb);
+}
+
 static void draw_shape(const dst_t *d, const shape_t *s) {
     if (s->alpha == 0 || !is_shape(s->kind)) {
         return;
@@ -932,7 +1070,11 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
             break;
         }
     }
-    draw_spans(d, s, &g, gy0, gh, ya, yb);
+    if (s->mode >= MG_BD_ACROSS) {
+        draw_graded(d, s, &g, gy0, gh, ya, yb);
+    } else {
+        draw_spans(d, s, &g, NULL, gy0, gh, ya, yb);
+    }
 }
 
 // The records' shapes counted, or -1: malformed, or more than `most`. What an ease's shapes become is
@@ -1239,6 +1381,7 @@ static int far_of(int32_t a, int32_t b, int32_t far) {
 // Shape `s` can stand between itself and `o`.
 static int eases(const shape_t *s, const shape_t *o) {
     return s->kind == o->kind && s->nat == o->nat && s->ns == o->ns && s->mode == o->mode
+        && (s->mode < MG_BD_ACROSS || s->steps == o->steps)
         && (s->kind == MG_BD_CIRCLE || s->kind == MG_BD_ELLIPSE || s->kind == MG_BD_RRECT || s->kind == MG_BD_PIE
             || s->kind == MG_BD_POLY);
 }
@@ -1253,6 +1396,9 @@ static int stepped(const shape_t *s, const shape_t *o, int w, int h, int done) {
         far = far_of(fx_of(rd16(s->at + 2 * i), dim), fx_of(rd16(o->at + 2 * i), dim), far);
     }
     int32_t tint = far_of(s->alpha, o->alpha, 0);
+    for (int i = 0; i < s->ns; i++) {
+        tint = far_of(s->see[i], o->see[i], tint);
+    }
     for (int i = 0; i < 3 * s->ns; i++) {
         tint = far_of(s->rgb[i / 3][i % 3], o->rgb[i / 3][i % 3], tint);
     }
@@ -1279,9 +1425,10 @@ static void eased(const uint8_t *f, size_t n, shape_t *s, uint32_t to, int e) {
     s->alpha += (o.alpha - s->alpha) * e / EASED;
     for (int i = 0; i < s->ns; i++) {
         s->t[i] += (o.t[i] - s->t[i]) * e / EASED;
+        s->see[i] = (uint8_t)(s->see[i] + (o.see[i] - s->see[i]) * e / EASED);
         for (int k = 0; k < 3; k++) {
             const int c = s->rgb[i][k] + (o.rgb[i][k] - s->rgb[i][k]) * e / EASED;
-            s->rgb[i][k] = s->mode == 3 ? (uint8_t)c : k == 1 ? q6(c) : q5(c);
+            s->rgb[i][k] = s->mode >= 3 ? (uint8_t)c : k == 1 ? q6(c) : q5(c);
         }
     }
 }

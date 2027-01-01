@@ -793,6 +793,16 @@ static int under_holds(ent_t *E, int i, const uint8_t *raw, size_t n, size_t old
     return 0;
 }
 
+// Whether what lies under E's shapes can follow the new file, whose shapes are the old one's one for one: the
+// same ones come after it, and they stay where its picture is.
+static int under_follows(const ent_t *E, int i, const uint8_t *raw, size_t n)
+{
+    const under_t *U = &E->under[i];
+    int r[4];
+    return U->px && U->first > 0 && mg_drawing_quick(raw, n, E->pw, E->ph, E->nplaced, i, r) == U->first
+        && r[0] >= U->r[0] && r[1] >= U->r[1] && r[2] <= U->r[2] && r[3] <= U->r[3];
+}
+
 // E's pixels within `box` as its shapes stand at `p`.
 static void paint(ent_t *E, const mg_placed_t *p, const int box[4])
 {
@@ -841,7 +851,14 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, uint32_t ms, in
     }
     for (int i = 0; i < 2; i++)
         holds[i] = under_holds(E, i, raw, n, old, at);
-    const int same = holds[0] || holds[1];
+    // where some of what stands is another, the pictures of it are painted again in those places alone
+    mg_placed_t *was = E->placed ? E->placed + MG_DRAWING_SHAPES : NULL;
+    int follows[2] = {0, 0};
+    const int known = (E->under[0].px || E->under[1].px) && E->nplaced
+        && mg_drawing_follow(E->file, E->nfile, E->placed, E->nplaced, raw, n, w, h, was);
+    for (int i = 0; known && i < 2; i++)
+        follows[i] = !holds[i] && under_follows(E, i, raw, n);
+    const int same = holds[0] || holds[1] || follows[0] || follows[1], apart = known && !E->behind;
     int np = same ? mg_drawing_place(raw, n, w, h, E->ms, born, E->placed, MG_DRAWING_SHAPES) : 0;
     if (np < 0 || (!same && mg_drawing(px, w, h, raw, n, swap, E->ms, born, box[0], box[1], box[2], box[3]) < 0)) {
         mg_drawing_fault(raw, n, why, wn);
@@ -855,10 +872,18 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, uint32_t ms, in
     E->form = F_SHAPES, E->pw = (int16_t)w, E->ph = (int16_t)h, E->px = px, E->file = file;
     E->nfile = (uint32_t)n, E->moved = 0, E->born = born, E->ahead = 0, E->behind = 0;
     E->moves = (uint8_t)mg_drawing_moves(raw, n), E->nplaced = (int16_t)np;
-    for (int i = 0; i < 2; i++)
-        if (!holds[i] && (E->under[i].px || box[2] - box[0] == w || at != old))
+    int places[LOOSE][4];
+    for (int i = 0; i < 2; i++) {
+        const int many = follows[i] ? mg_drawing_drift(was, E->placed, E->under[i].first, places, LOOSE) : 0;
+        for (int k = 0; k < many; k++)
+            under_at(E, i, E->placed, places[k]);
+        if (!holds[i] && !follows[i] && (E->under[i].px || box[2] - box[0] == w || at != old))
             under_go(E, i);
-    if (same)
+    }
+    const int many = same && apart ? mg_drawing_drift(was, E->placed, np, places, LOOSE) : 0;
+    for (int k = 0; k < many; k++)
+        paint(E, E->placed, places[k]);
+    if (same && !apart)
         paint(E, E->placed, box);
     if (E->moves && !E->cells)
         cells_new(E);

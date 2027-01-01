@@ -149,8 +149,9 @@ def test_the_api_is_frozen_with_the_image_verbs():
     moybyte.sign_in and signed_in, moybyte.depth and hour in a moving
     wallpaper, moybyte.media.announce and the OS row moy_code_entry; level 31
     moybyte.house and the screen's light, and a
-    module's "buttons" and "faces"; level 32 the OS row moy_game_seal, a drawing's move records and 33 its ease records; level 34 what the review of 25 to 33 changed, which docs/app_api_v1.md §2 lists."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (34, True)
+    module's "buttons" and "faces"; level 32 the OS row moy_game_seal, a drawing's move records and 33 its ease records; level 34 what the review of 25 to 33 changed, which docs/app_api_v1.md §2 lists;
+    level 35 a drawing's colour runs."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (35, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6
