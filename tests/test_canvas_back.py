@@ -1,8 +1,8 @@
 """A game beside another on the desk plays on a canvas of its own
 (runtime/shell/procs.py, `_fresh`), and that canvas goes back once no run is
 left, whatever the order the windows close in: what stands then is the front
-Run on the stock canvas, and the memory ledger holds no run's canvas. The
-Editor keeps its project through it, and a game put aside its run. A handheld,
+Run on the stock canvas, and the memory ledger holds no run's canvas and not
+the one the wallpaper moved to (`Wallpaper.rehome`). The Editor keeps its project through it, and a game put aside its run. A handheld,
 whose runs all draw on the one glass, makes none."""
 
 import gc
@@ -61,6 +61,7 @@ def _at_rest(ws, drv, stock):
     gc.collect()
     assert not ws.procs.list and ws.run.player.pid is None
     assert _held(ws) == {}, "a run's canvas is held with no run"
+    assert "wallpaper.home" not in ws.sys_canvas._owners, "the wallpaper's canvas is held with no game"
     assert ws.run.canvas is stock and ws.run.canvas_tag is None, "the front Run is off the stock canvas"
     assert ws.procs.spare is None, "a Run is kept beside the front one"
 
@@ -196,6 +197,32 @@ def test_a_game_put_aside_is_as_it_was(desk, closed):
     ws.wm.bring_to_front(_key(ws, kept))
     _frames(drv)
     assert ws.run is run and run.player.ns is ns and run.player.cart_error is None and not run.player.pace.paused
+
+
+def test_a_cart_wallpaper_keeps_the_canvas_it_plays_on(desk):
+    """It moved there from the stock canvas and plays on: the canvas goes at the first run's end after it."""
+    ws, drv = desk
+    cart = dict(next(c for c in ws.carts.all if c.get("title") == "Bench"), type="wallpaper", src=(
+        "n = [0]\ndef _update(dt):\n    n[0] += 1\ndef _draw():\n    cls(n[0] % 16)\n"))
+    ws.wallpaper.compile(cart)
+    _frames(drv)
+    stock = ws.run.canvas
+    for t in GAMES[:2]:
+        open_cart(ws, t)
+        _frames(drv)
+    for t in GAMES[:2]:
+        _close(ws, t)
+        _frames(drv)
+    home, n = ws.wallpaper._home, ws.wallpaper._wp_ns["n"]
+    assert _held(ws) == {} and ws.run.canvas is stock and home is not None
+    was = n[0]
+    ws.mark_dirty()
+    _frames(drv, 6)
+    assert n[0] > was and ws.wallpaper._home is home and home.pix(5, 5) == n[0] % 16
+    ws.wallpaper.clear()
+    open_cart(ws, GAMES[0])
+    _frames(drv)
+    _at_rest(ws, drv, stock)
 
 
 def test_a_handhelds_runs_share_its_one_canvas(tmp_path):

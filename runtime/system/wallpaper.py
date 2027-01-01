@@ -608,7 +608,7 @@ class Wallpaper:
 
     def rehome(self):
         """Move the wallpaper world off the stock game canvas, onto one of
-        its own, for good: a game of the running set keeps the stock one,
+        its own until `unhome`: a game of the running set keeps the stock one,
         and its last frame must survive the backdrop's paint
         (runtime/shell/procs.py). A compiled cart wallpaper starts again
         there; a picture, a glass cart or the fill draws on no game canvas."""
@@ -627,10 +627,25 @@ class Wallpaper:
             return
         self._home = cv
         cart = self._wp_cart
-        if (cart is not None and self._wp_ns is not None and not self._wp_glass
-                and self._wp_pics is None):
+        if self._on_canvas():
             self.clear()
             self.compile(cart)
+
+    def _on_canvas(self):
+        """A compiled cart wallpaper draws on the game canvas."""
+        return (self._wp_cart is not None and self._wp_ns is not None and not self._wp_glass
+                and self._wp_pics is None)
+
+    def unhome(self):
+        """No game is left beside the backdrop (`Procs.rest`): the canvas
+        `rehome` made goes back, but where a cart wallpaper plays on it."""
+        cv = self._home
+        if cv is None or self._on_canvas():
+            return
+        self._home = None
+        rl = getattr(cv, "reclaim_layers", None)
+        if rl is not None:
+            rl("wallpaper.home")
 
     def compile(self, cart):
         b = self._stock_bracket()

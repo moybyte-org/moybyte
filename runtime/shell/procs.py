@@ -673,13 +673,18 @@ class Procs:
     def rest(self):
         """A run ended (`Player.release_world`, `close`): a front Run that
         plays nothing takes the spare's stock canvas and gives back the one
-        made for it. Its project, which the Editor may stand on, stays."""
+        made for it. Its project, which the Editor may stand on, stays. With
+        no run left the wallpaper's goes back too."""
         w = self.ws.run
-        if (self.serving is None and self.spare is not None and w.canvas_tag is not None
-                and w.player.empty()):
+        if self.serving is not None or not w.player.empty():
+            return
+        if self.spare is not None and w.canvas_tag is not None:
             self._give_canvas(w)
             w.canvas, self.spare = self.spare.canvas, None
             release_api(w)              # its verbs hold the canvas that went
+        unhome = getattr(self.ws.wallpaper, "unhome", None)
+        if unhome is not None and not self.list and w.canvas_tag is None:
+            unhome()
 
     def _mute(self, pl):
         pl.set_deaf(False)
