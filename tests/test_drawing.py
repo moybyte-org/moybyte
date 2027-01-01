@@ -395,3 +395,16 @@ def test_a_next_pose_is_painted_in_the_places_that_differ_alone(late):
         assert t or late < 0 or len(boxes) <= 3, boxes      # the turned one, and the jump, there and here
         a, was = b, g.drawing_place(b, W, H, t)
     assert g.drawing_follow(a, was, scene(300, circle(1, 1)), W, H) is None
+
+
+@pytest.mark.parametrize("file, why", [
+    (scene(300, *[shape(CIRCLE, (1, 2, 3), (9, 9, 9))] * 254), "257 shapes in the drawing, at most 256 are drawn"),
+    (scene(300, shape(CIRCLE, (1, 2, 3), (9, 9, 9), (8, 8, 8), mode=77)),
+     "record 4 of the drawing can't be read: kind 2, paint 77, 2 stops, 3 numbers"),
+    (scene(300, b"\2\0"), "the drawing is cut short in record 4"),
+    (scene(300, ease(1, 90)),
+     "an ease of the drawing lacks its shapes at record 5"),
+])
+def test_a_refused_drawing_says_what_is_wrong_with_it(file, why):
+    assert g.drawing(bytearray(W * H * 2), W, H, file, 0, 0, 0, W, H) == -1
+    assert g.drawing_fault(file) == why

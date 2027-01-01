@@ -7,6 +7,7 @@
 // takes the build's optimisation, not the compositor's -O3.
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "moy_backdrop.h"
@@ -1032,6 +1033,48 @@ int mg_drawing_moves(const uint8_t *f, size_t n) {
         }
     }
     return 0;
+}
+
+void mg_drawing_fault(const uint8_t *f, size_t n, char *out, size_t cap) {
+    if (!mg_is_drawing(f, n)) {
+        snprintf(out, cap, "not a drawing of version 1");
+        return;
+    }
+    int count = 0, pairs = 0, at = 1;
+    for (size_t k = HEAD, len; k < n; k += len, at++) {
+        shape_t s;
+        const uint8_t *r = f + k;
+        len = bd_read(r, n - k, &s);
+        if (len == 0) {
+            if (n - k < 6) {
+                snprintf(out, cap, "the drawing is cut short in record %d", at);
+            } else {
+                snprintf(out, cap, "record %d of the drawing can't be read: kind %d, paint %d, %d stops, %d numbers",
+                         at, r[0], r[1], r[4], r[5]);
+            }
+            return;
+        }
+        if (pairs > 0 && !is_shape(s.kind)) {
+            break;
+        }
+        if (s.kind == MG_BD_EASE) {
+            const int all = rd16(s.at), turns = rd16(s.at + 10) != 0;
+            if (all < 0 || all > MG_DRAWING_SHAPES) {
+                pairs = 1;
+                break;
+            }
+            pairs = turns ? all : 2 * all;
+            count -= turns ? 0 : all;
+        } else {
+            count += is_shape(s.kind);
+            pairs -= pairs > 0;
+        }
+    }
+    if (pairs > 0) {
+        snprintf(out, cap, "an ease of the drawing lacks its shapes at record %d", at);
+    } else {
+        snprintf(out, cap, "%d shapes in the drawing, at most %d are drawn", count, MG_DRAWING_SHAPES);
+    }
 }
 
 size_t mg_drawing_eases(const uint8_t *f, size_t n) {
