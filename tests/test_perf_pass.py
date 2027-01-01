@@ -1484,6 +1484,28 @@ def test_the_gate_reads_an_older_records_end_with_its_caches():
         assert v["baseline"] == 4844.0 and v["flag"] == flag, v
 
 
+def test_an_area_the_gc_heap_took_is_not_judged_again_in_the_ends_free():
+    """cores3 on 2026-12-31 and 2027-01-01: one 512 KiB area more than the
+    sessions before it took is the drift's finding (`drift heap gc held`) and
+    no second one here; as much PSRAM lost beside the heap is WORSE."""
+    name = pp.END + pp.SPARED
+
+    def end(commit, free, grown, told=True):
+        r = rec(commit)
+        m = pp.end_metrics(_probe(free, 0.0, 0.0, 0.0, 0.0), (pp.SPARED,), grown)
+        if not told:                    # a record from before the areas were counted
+            m = {name: pp.metric(free, "KiB", pp.HIGHER, n=1)}
+        r["metrics"] = dict(m, **{pp.GROWN: pp.metric(grown, "KiB", pp.LOWER, n=1),
+                                  "session ledger spare": pp.metric(0.0, "KiB", pp.LOWER, n=1)})
+        return r
+    for told in (False, True):
+        olds = [end("c%07d" % i, 5268.85, 511.54, told) for i in range(6)]
+        for free, grown, flag in ((4758.24, 1024.0, ""), (4660.79, 1024.0, ""),
+                                  (4758.24, 511.54, pp.WORSE), (4246.24, 1024.0, pp.WORSE)):
+            v = pp.verdict(olds, end("new", free, grown), name)
+            assert v["baseline"] == 5780.39 and v["flag"] == flag, (told, free, grown, v)
+
+
 def test_residue_verdict_fails_both_ways():
     assert pp.residue_verdict(["a", "d"], ("a", "d")) == ([], [])
     assert pp.residue_verdict(["a", "d"], ("a", "e")) == (["d"], ["e"])

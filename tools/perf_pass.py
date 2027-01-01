@@ -1187,7 +1187,12 @@ def room_metrics(line):
 # free (end_metrics) and the residue. The end's room is read with them gone
 # (ROOM_DROPPED). A held cache, and a cache made a block of a row again, is
 # memory in use.
+#
+# THE GROWN AREAS: PSRAM the gc heap took since the start probe (`drift heap gc
+# held`) counts as free in the end's free: the drift gates it under its own
+# name, and one area is one finding.
 SPARED = "heap psram free"
+GROWN = "drift heap gc held"
 
 
 def spared(free, spare):
@@ -1202,9 +1207,10 @@ def spare_of(read, prefix=""):
     return read(prefix + "ledger caches") if v is None else v
 
 
-def end_metrics(metrics, names):
+def end_metrics(metrics, names, grown=None):
     """{"end <name>": metric} of `names` from the end probe's metrics, PSRAM's
-    free with THE SPARE and END_INFO's as information."""
+    free with THE SPARE and the `grown` KiB of THE GROWN AREAS, and END_INFO's
+    as information."""
     def value(name):
         return (metrics.get(name) or {}).get("value")
     out = {}
@@ -1212,20 +1218,28 @@ def end_metrics(metrics, names):
         if name in metrics:
             m = out[END + name] = dict(metrics[name])
             if name == SPARED:
-                m["value"] = spared(m["value"], spare_of(value))
+                m["value"] = spared(spared(m["value"], spare_of(value)), grown)
+                m["grown"] = grown or 0.0
             if name in END_INFO:
                 m["gated"] = False
     return out
 
 
 def _end_reading(r, name, m):
-    """An `end ` metric of record `r`, with THE SPARE where the record is
-    from before end_metrics counted it."""
+    """An `end ` metric of record `r`, with THE SPARE and THE GROWN AREAS
+    where the record is from before end_metrics counted them."""
     got = r.get("metrics") or {}
-    if name != END + SPARED or "session ledger spare" in got:
+    if name != END + SPARED:
         return m
-    return dict(m, value=spared(m.get("value"), spare_of(
-        lambda n: (got.get(n) or {}).get("value"), "session ")))
+
+    def value(n):
+        return (got.get(n) or {}).get("value")
+    v = m.get("value")
+    if "session ledger spare" not in got:
+        v = spared(v, spare_of(value, "session "))
+    if "grown" not in m:
+        v = spared(v, value(GROWN))
+    return dict(m, value=v)
 
 
 def _fields(line, head):

@@ -371,7 +371,8 @@ def end_probe(board):
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
     perf.RUN.metrics.update(perf_pass.end_metrics(
-        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END + UI_END))
+        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END + UI_END,
+        (perf.RUN.metrics.get(perf_pass.GROWN) or {}).get("value")))
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
