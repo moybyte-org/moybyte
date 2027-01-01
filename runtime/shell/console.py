@@ -1147,7 +1147,9 @@ class Workstation:
         self.editor = None            # CodeEditor while menu_view == "code"
         self.code_file = None         # WHICH script that editor holds (SPEC.md 4);
                                       # None = the cart's main file, which is every
-                                      # cart that has one -- see code_sources()
+                                      # cart that has one -- see code_sources().
+                                      # Moved only as `editor` is let go: a save
+                                      # writes that editor's text to this name
         # The document the console has been asked to open, parked for the text
         # cart's namespace build (take_text_request). One slot: it is set and
         # consumed inside a single launch.
@@ -2935,8 +2937,7 @@ class Workstation:
         # ...read straight off the player: the legacy ws-> player forwards are a
         # set that may only shrink (tests/test_console_facade.py), and this is a
         # new name with two readers.
-        self.code_file = self.run.player.crash_file or None
-        self._open_code()
+        self._open_code(self.run.player.crash_file or None)
         if line is not None:
             # Land the caret on the line that raised (set_menu_view only marks
             # it when it BUILDS the editor -- an editor kept open across the
@@ -2958,13 +2959,12 @@ class Workstation:
             return False
         self.cart_error = None
         self.run.player.crash_line = None
-        self.code_file = None
-        self._open_code()
+        self._open_code(None)
         return True
 
-    def _open_code(self):
+    def _open_code(self, name):
         """The stopped run's world released as a normal exit's is, and the
-        Editor open on its Code tab over `code_file`."""
+        Editor open on its Code tab over script `name` (None: main)."""
         self.run.player.release_world()
         # Windowed desk world (#73/#105): the crashed playtest window closes
         # like a normal exit (never truncating windows stacked above it);
@@ -2977,6 +2977,7 @@ class Workstation:
         if self.editor_app.junior:
             self.editor_app.leave_junior("code")    # the full Editor, its band the way back
         self.editor = None            # rebuild over the file that raised
+        self.code_file = name
         self.text.set_menu_view("code")
         self.frame_state.dirty = True
 

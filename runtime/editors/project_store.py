@@ -1303,14 +1303,14 @@ class ProjectStore:
             return self.commit_config()
         return bool((title or "").strip()) or author is not None
 
-    def commit_code(self, src, quiet=False, force=False, name=None):
+    def commit_code(self, src, name, quiet=False, force=False):
         """Persist validated source through the store -- the store-write half of the
         old Saves.save_code. The compile-check + code-UI half stays on the code
         surface (ws.saves.save_code), which calls this once the source is known to parse.
         Returns True iff the write succeeded.
 
-        `name` is WHICH of the cart's scripts (SPEC.md 4) the Code tab is on --
-        None meaning main, which is every cart with one file. A non-main script
+        `name` is WHICH of the cart's scripts (SPEC.md 4) `src` is: the Code
+        tab's is `Text.code_file_name`. A non-main script
         takes the same store write, the same op-history drain and the same
         journal line under ITS OWN file name (the #111 cursor is a per-file map,
         so an undo on p8.lua cannot revert the last commit to main.lua). What it
@@ -1339,12 +1339,11 @@ class ProjectStore:
         # (~100ms total, measured on host) stays silent.
         _t0 = _ticks_ms()
         _t_write = 0
-        file = name or self.cart.get("main", "main.py")
         try:
             # the live burst is one op, the document's place its commit's step
             ws.history.close_code_burst()
-            with self.step(self.code_walk(file)) as st:
-                at = st.base((file,), ws.history.code_op_history())
+            with self.step(self.code_walk(name)) as st:
+                at = st.base((name,), ws.history.code_op_history())
                 _t_base = _ticks_diff(_ticks_ms(), _t0)
                 # moy_carts.save_code always returns a (status, message) 2-tuple.
                 status, smsg = ws.with_sd(
@@ -1353,8 +1352,8 @@ class ProjectStore:
                 if status == ws.carts_store.SAVE_BAD_SYNTAX:
                     ws.cart_error = "Can't save: " + str(smsg)
                     return False
-                grad = self._code_grad(src, file, at is not None)
-                st.append(file, src, at, grad=grad)
+                grad = self._code_grad(src, name, at is not None)
+                st.append(name, src, at, grad=grad)
                 if grad is not None:
                     self.cart["graduated"] = bool(grad)
             parsed = status == ws.carts_store.SAVE_OK
@@ -1382,7 +1381,7 @@ class ProjectStore:
             # Neither is true of a KEPT write: the code is on disk and still
             # broken, so a stale crash panel is not stale and re-arming the guard
             # would just let the same cart strike out again.
-            self.now_saved((file,))
+            self.now_saved((name,))
             if parsed:
                 ws.cart_error = None
                 ws.spine.forgive_app(self.cart)
@@ -1391,9 +1390,9 @@ class ProjectStore:
         except Exception as exc:  # noqa: BLE001
             txt = GONE if self.cart.get("gone") else _err_text(exc)
             self.save_failed = True
-            self.unsaved[file] = getattr(exc, "errno", None) or 12
-            self.owe(file, lambda: file in self.unsaved
-                     and self.commit_code(src, quiet, force, name))()
+            self.unsaved[name] = getattr(exc, "errno", None) or 12
+            self.owe(name, lambda: name in self.unsaved
+                     and self.commit_code(src, name, quiet, force))()
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             return False

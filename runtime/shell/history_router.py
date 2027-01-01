@@ -844,7 +844,7 @@ class HistoryRouter:
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
         # the "Code Wizard" achievement toast. A failed store write still
         # surfaces via cart_error, as it must.
-        if ws.run.project.commit_code(src, quiet=True):   # persists + journals; clears ed.dirty
+        if ws.run.project.commit_code(src, ws.text.code_file_name(), quiet=True):   # persists + journals; clears ed.dirty
             ws.editor_app.code_committed()
 
     def _autosave_tab(self):

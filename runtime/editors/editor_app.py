@@ -915,11 +915,11 @@ class EditorApp:
                 self.save_tab(t)
         # Returning to the desktop from the code editor must run whatever source is
         # in the editor now (the kid may have fixed a crash and kept typing, or just
-        # edited and left). Re-_start() with the editor text so the FIXED cart
+        # edited and left), in the script it is of. Re-_start() so the FIXED cart
         # actually runs -- otherwise a previously-set cart_error would re-paint the
         # stale "crashed" panel and _update/_draw would stay None forever.
         if self.tab == "code" and ws.editor is not None and ws.cart is not None:
-            ws.cart["src"] = ws.editor.text()
+            _carts.set_source(ws.cart, ws.text.code_file_name(), ws.editor.text())
             ws.start()
         elif self.tab == "blocks":
             ws.block_ui.on_leave()
@@ -1318,7 +1318,7 @@ class EditorApp:
             cart = ws.cart
             if ed is None or not cart:
                 return False
-            return (self._code_is_src(ed, _carts.src_of(cart))
+            return (self._code_is_src(ed, _carts.source_text(cart, ws.text.code_file_name()))
                     and _quiet(proj._code_history() if proj is not None else None))
         if tab == "paint":
             sh = ws.sheet
@@ -1397,7 +1397,7 @@ class EditorApp:
                              verb="make_own")
 
     def _code_is_src(self, ed, src):
-        """Whether the Code tab's lines are `src`, the persisted source: the
+        """Whether the Code tab's lines are `src`, its script as persisted: the
         compare a switch and every commit path ask, kept while the editor's
         lines (its `edits`, which every change to them counts) and the
         source object are the ones it was made for."""
