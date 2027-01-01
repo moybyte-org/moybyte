@@ -351,6 +351,8 @@ typedef struct {
 // is its edit's, the text the edit began from its instance's under the same
 // id (moy_ui_api_table.c).
 enum { MOY_UI_KEEP_PAGE = 1, MOY_UI_KEEP_LIST, MOY_UI_KEEP_SPLIT, MOY_UI_KEEP_FIELD };
+// Asked for by the frame begun last; or the shown page's, which waits while frames look beside it.
+enum { MOY_UI_SEEN_NOW = 1, MOY_UI_SEEN_SHOWN = 2 };
 typedef struct {
     uint32_t id;
     union {
@@ -366,7 +368,7 @@ typedef struct {
     int16_t over;                   // a page: how far a scroll into view went past its rows
     int16_t foot;                   // a page: the hint band its foot gave up last frame
     int16_t peek;                   // a popover: the body height its cut peeks a row at, 0 none
-    uint8_t seen;
+    uint8_t seen;                   // MOY_UI_SEEN_*
     uint8_t kind;                   // MOY_UI_KEEP_*
     moy_ui_scroll_t sc;             // a page: its scroll's motion (a drag, a fling, a glide)
     // A page as its last pass drew it (moy_ui_api_shift_plan): the scroll it
@@ -693,6 +695,7 @@ typedef struct {
     int32_t in[MOY_UI_IN_LEN];
     int32_t last_key, last_ptr, last_typed;
     uint32_t focus;                 // the focused id, 0 none
+    uint32_t focus_shown;           // the shown page's, while frames look at the page beside and till it is back
     moy_ui_box_t focus_box;         // where it last drew
     char focus_name[MOY_UI_API_NAME];
     uint32_t act;                   // the id activated this frame

@@ -147,6 +147,80 @@ def test_a_divider_follows_the_finger_on_a_page_at_rest(board, tmp_path):
         board.drain(0.5)
 
 
+# Two pages side by side, a list longer than the glass on the first.
+ROWS = {"manifest.json": '{"format": "moy-1", "id": "local.restrows", "title": "restrows", "runtime": "lua", "main": "main.lua", '
+                         '"extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}',
+        "main.lua": """ui.app("restrows", { icon = "calc" })
+S = ui.state { away = false }
+ui.action("over", "Over", function() S.away = true ui.push("right") end,
+          { keys = { "role:swipe_left" }, when = "!away", off = "hide" })
+ui.action("home", "Home again", function() S.away = false ui.pop() end,
+          { keys = { "role:swipe_right" }, when = "away", off = "hide" })
+ui.page("home", function()
+  ui.link("over") for i = 1, 80 do ui.label(i .. " Row " .. i * i) end
+end, { title = "Home", beside = { "", "right" } })
+ui.page("right", function() ui.label("Right") end, { title = "Right", beside = { "home", "" } })
+"""}
+
+
+@needs("console", "windowed")
+def test_a_scrolled_list_stands_after_a_look_at_the_page_beside(board, tmp_path):
+    """Where pages slide (PAGE_SLIDE, turned on here on a glass that has none), a console at rest
+    draws the page beside for its picture, and again once that went: the list a finger left further
+    down stays there."""
+    for name, text in ROWS.items():
+        path = tmp_path / "restrows.moy" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(tmp_path / "restrows.moy"), root + "/restrows.moy")
+    board.pyval(RESCAN, timeout=60)
+    slides = board.pyval("ws.glass_canvas.PAGE_SLIDE", strict=True)
+    full, turn, grown = "ws.wm.windows['desktop'].full()", "ws.wm.toggle_max(ws.wm.windows['desktop'])", False
+    try:
+        board.pyexec("ws.app_guard.forgive('restrows')", strict=True)
+        line = board.cmd("run restrows", wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(4.0)
+        assert board.pyval("ws.run.player.cart_error", strict=True) is None
+        grown = not board.pyval(full, strict=True)
+        if grown:
+            board.pyexec(turn, strict=True)
+            board.drain(3.0)
+        assert board.pyval(full, strict=True), "the app fills the glass"
+        board.pyexec("ws.glass_canvas.PAGE_SLIDE = True\nws.run.player.face.owe()\nws.mark_dirty()", strict=True)
+        board.drain(3.0)
+        x, y, w, h = board.pyval("ws.wm.page_rect()", strict=True)
+
+        def shown():
+            """A check of the rows' left half as the panel took them last."""
+            board.pyexec("ws._g['_row'] = bytearray(%d)\nws.comp.copy_last_into(ws._g['_row'], %d, %d, %d, %d, %d)"
+                         % (2 * (w // 2) * 120, w // 2, x + 4, y + h // 2, w // 2, 120), strict=True)
+            return board.pyval("__import__('binascii').crc32(ws._g['_row'])", strict=True)
+
+        beside = "len(ws.screens.slide.kept)"
+        top = shown()
+        assert board.pyval(beside, strict=True) == 2, "a picture of each page"
+        board.swipe_async(x + w // 2, y + h * 3 // 4, x + w // 2, y + h // 4, frames=40)
+        board.wait_line("swipe done", 20.0)
+        board.drain(3.0)
+        down = shown()
+        assert down != top, "it scrolled"
+        for _ in range(2):
+            board.pyexec("s = ws.screens.slide\nf = ws.run.player.face\n"
+                         "[s.kept.pop(k)[0].release() for k in list(s.kept) if k != f.page_key()]\n"
+                         "f.owe()\nws.mark_dirty()", strict=True)
+            board.drain(3.0)
+            assert board.pyval(beside, strict=True) == 2, "the page beside was looked at again"
+            assert shown() == down, "the list left its place"
+    finally:
+        board.pyexec("ws.glass_canvas.PAGE_SLIDE = %r" % slides, strict=True)
+        if grown:
+            board.pyexec(turn, strict=True)     # (full or not is remembered)
+        board.pyexec("ws._g.pop('_row', None)\nws.wm.close_window_kind('desktop')", strict=True)
+        board.drain(0.5)
+
+
 # A cart that keeps every press and lift `touch()` tells it of.
 TAPS = {"manifest.json": '{"title": "Taps", "main": "main.py", "target": {"w": 320, "h": 240}}',
         "config.json": "{}",
