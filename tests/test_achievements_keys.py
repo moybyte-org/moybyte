@@ -5,6 +5,8 @@ focused badge's popover (its name, how it is found and the day it was, or
 its goal's count), Back closes the popover onto its badge and then leaves
 the page; a secret is named Secret until found."""
 
+import time
+
 import pytest
 
 import moybyte  # noqa: F401  (the frozen device names, before the console)
@@ -17,7 +19,7 @@ _DT = 1 / 30
 def _page(tmp_path, desk=False, played=()):
     ws = no_unlock_banner((build_desktop_ws if desk else build_ws)(tmp_path))
     drv = make_drv(ws)
-    ws.ach.seed({"first_open": 20261012})
+    ws.ach.seed({"first_open": time.localtime()[0] * 10000 + 1012})    # this year: no year in its words
     for k in played:
         ws.ach.played(k)
     settle_badges(ws)
