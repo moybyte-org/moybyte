@@ -621,14 +621,19 @@ function Src:say(text, done, lang)
 end
 
 function Src:look(done)
-    local items, any = {}, false
-    self:job({ path = "/api/states", list = JSON.each(function(e)
+    local items, any, tail = {}, false, ""
+    local each = JSON.each(function(e)
         local it = item_of(e)
         any = true
         if it then items[#items + 1] = it end
-    end), done = function(ok, why)
+    end)
+    self:job({ path = "/api/states", list = function(piece)
+        tail = (tail .. piece):sub(-9)
+        return each(piece)
+    end, done = function(ok, why)
         table.sort(items, function(a, b) return a.id < b.id end)
-        ok = ok and any                         -- (a page of something else's holds no thing at all)
+        -- (a page of something else's holds no thing at all, and one that was cut off has no end)
+        ok = ok and any and tail:find("%]%s*$") ~= nil
         if not ok or not self.line then return done(ok and items, why) end
         self.asks_rooms = { items = items, done = done, till = self.now + 4000 }
     end })

@@ -96,7 +96,7 @@ def test_what_was_tapped_away_is_gone_and_moves_for_nobody(glass):
     assert glass.s("warned") == ""
     assert _asks_about_the_lock(glass) == ""
     glass.do("src:guard('%s', 'unlock', nil, function(ok, why) SAID = tostring(why) end)" % LOCK)
-    glass.until(lambda: glass.lua("SAID") == "none")
+    glass.until(lambda: glass.lua("SAID") == "no answer")
     assert glass.home.states[LOCK]["state"] == "locked"
 
 

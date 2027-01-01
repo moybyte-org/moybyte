@@ -269,6 +269,27 @@ def _forgets(home):
         c.s.shutdown(socket.SHUT_RDWR)
 
 
+@pytest.mark.parametrize("length", [True, False])
+def test_a_list_that_was_cut_off_is_no_list(app, length):
+    """Setup would keep what was in it alone, and forget the rest of the home."""
+    def instead(handler, method, path, *a):
+        if path != "/api/states":
+            return False
+        whole = json.dumps(list(app.home.states.values())).encode()
+        handler.send_response(200)
+        if length:
+            handler.send_header("Content-Length", str(len(whole)))
+        handler.end_headers()
+        handler.wfile.write(whole[:whole.index(b', {"entity_id"', len(whole) // 2)])
+        handler.wfile.flush()
+        handler._hang_up()
+        return True
+    app.home.instead = instead
+    app.lua("A:look(function(items, why) N, WHY = items and #items or -1, tostring(why) end)")
+    app.tick(until="N")
+    assert app.value("N") == "-1", app.value("WHY")
+
+
 def test_what_waits_as_the_home_refuses_is_told_so_and_so_is_what_comes_after(app):
     _forgets(app.home)
     app.lua("""TOLD = {}
