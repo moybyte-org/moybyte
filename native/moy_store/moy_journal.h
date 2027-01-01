@@ -101,7 +101,8 @@ int moy_journal_done(const char *cart);
 // A SAVE whole, on any task the store takes: with BASE or MARK moy_journal_base
 // for the files whose `step` is set (its step in `*opened`), each file written
 // (moy_fs.h's publish in its two halves; NULL data: removed), its entry
-// (moy_journal_append) where `step` is set, and with DONE moy_journal_done. It
+// (moy_journal_append) where `step` is set, and with DONE moy_journal_done; DONE
+// with no file closes the step that the saves before it made. It
 // lets the store go between ops (moy_store_yield), so the VM and the T-Deck's
 // next frame wait for one file op and never for the save. The first file
 // refused ends it, with no entry and the mark left. `st->step` goes on
