@@ -543,6 +543,24 @@ def test_a_note_changed_in_the_music_tab_after_a_play_stays(child, body):
     assert c.ws.run.audio.bank.sfx[0].steps[me.step][0] == 61
 
 
+@BODIES
+def test_a_look_at_the_full_editor_is_no_step(child, body):
+    """Each of its tabs looked at after an edit in Junior: nothing is written,
+    and Junior's Undo takes the edit."""
+    c = child(body, "Moy's Jump")
+    c.do_full(c.FULL.index("scene"), 0, 1)
+    c.do_wide(1, 0, 0)
+    c.do_draw(0, 1, 1)
+    _rest(c)
+    n = [e["seq"] for e in moy_journal.journal_list(c.path)]
+    for tab in c.FULL:
+        c.do_full(c.FULL.index(tab), 0, 1)
+        _rest(c)
+        assert [e["seq"] for e in moy_journal.journal_list(c.path)] == n, tab
+    c.do_undo(1, 0, 0)
+    assert c.at == 0
+
+
 # -- a full card, a hand at the files -------------------------------------------------------
 
 class _Full:

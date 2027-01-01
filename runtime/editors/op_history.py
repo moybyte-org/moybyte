@@ -599,6 +599,17 @@ class History(object):
         if not self._invert:
             self._base = self.codec.snapshot(self.doc)
 
+    def afresh(self):
+        """The document is as another editor saved it: no step of this one's,
+        and no edit to save."""
+        self.clear()
+        self._marks = []
+        self._pos = 0
+        self._left = self.walked = False
+        self._rev = None
+        for t in self._out:
+            t[1] = False                # a save on its way is of a place left behind
+
     def seed(self, ops):
         """Rebuild undo DEPTH from ops the persistence layer already has on disk
         (a reopened document's flattened sidecar/journal segments, oldest ..
