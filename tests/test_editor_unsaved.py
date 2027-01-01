@@ -300,3 +300,34 @@ def test_what_is_typed_on_after_a_refused_save_is_saved_with_it(tmp_path, monkey
     _quiet(ws)
     assert (Path(_cart(ws)["path"]) / "main.py").read_text() == ws.editor.text()
     assert ws.editor.text().startswith("# x\n# x\n") and ws.editor_app.unsaved() == []
+
+
+def test_undo_goes_back_to_what_was_there_before_a_refused_save(tmp_path, monkeypatch):
+    """Another game opened beside the Editor while the store is full: the tab's
+    own list of steps is gone by the time there is room."""
+    _fresh(tmp_path, "blocks")
+    ws = _desk(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    ws.editor_desk.switch("sound")
+    _frames(ws)
+    was = (Path(_cart(ws)["path"]) / "sounds.json").read_bytes()
+    room = Room(monkeypatch)
+    room.full = True
+    _pitch(1, 60)(ws)
+    ws.open(next(c for c in ws.carts.all if c["title"] != "Table"))
+    _frames(ws)
+    ws.wm.move_focus("menu")
+    _frames(ws)
+    room.full = False
+    ws.home.go_home()
+    _frames(ws)
+    assert (Path(_cart(ws)["path"]) / "sounds.json").read_bytes() != was
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    ws.editor_desk.switch("sound")
+    _pane(ws, "music")
+    assert ws.history.undo()
+    ws.home.go_home()
+    _frames(ws)
+    assert json.loads((Path(_cart(ws)["path"]) / "sounds.json").read_bytes()) == json.loads(was)
