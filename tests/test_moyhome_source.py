@@ -303,6 +303,21 @@ def test_what_a_person_asked_for_is_never_sent_again(app):
     assert not _asked(app.home, "/api/conversation/")
 
 
+def test_a_helper_that_thinks_for_a_minute_is_waited_for(app):
+    """A request is given up after some seconds of silence, the line goes on."""
+    asked = []
+    app.home.instead = lambda handler, how, msg, *say: how == "LINE" and msg["type"] == "conversation/process" and not asked.append((msg, say))
+    app.tick(until="A.line.up")
+    app.lua("A:say('what time is it', function(text, why) D = text or why end, 'en')")
+    app.tick(ms=5000, most=12)
+    assert len(asked) == 1 and app.value("D") == "nil"
+    msg, (say,) = asked[0]
+    assert (msg["text"].split("\n")[0], msg["agent_id"], msg["language"]) == ("what time is it", "conversation.kitchen_helper", "en")
+    say(id=msg["id"], type="result", success=True, result=app.home.converse(msg))
+    app.tick(until="D ~= nil")
+    assert app.value("D").startswith("It is ")
+
+
 def test_a_refused_token_stops_it_asking(app):
     _forgets(app.home)
     app.lua("A:watch({ 'sensor.kitchen_temperature' })")

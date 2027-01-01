@@ -3,6 +3,7 @@ water, smoke and gas as the home's sensors tell of them, wherever the person is,
 until each says it is over."""
 
 import json
+import time
 
 import pytest
 
@@ -113,7 +114,7 @@ def test_the_doorbell_s_page_goes_though_a_warning_lay_over_its_end(hand):
 
 def test_nothing_that_comes_by_itself_takes_a_warning_s_place(glass):
     """An answer in steps, asked for before the smoke: it lies under the warning, and stands there after it."""
-    glass.slowly(3)
+    glass.home.instead = lambda handler, how, msg, *a: how == "LINE" and msg["type"] == "conversation/process" and time.sleep(2)
     glass.do("ACTS.ask()")
     glass.do("ACTS.ask_try(1)")
     glass.rest(0.5)

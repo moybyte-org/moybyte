@@ -73,6 +73,7 @@ def test_it_tells_what_became_of_it(ask):
     assert asked("G.heard(%s) G.heard(%s)" % (LOCK % "unlocking", LOCK % "jammed")) == "Front door is jammed"
     assert asked("G.heard(%s) G.heard(%s)" % (LOCK % "unlocking", LOCK % "locked")) == "It went back. Front door: Locked"
     assert asked("DONE(true) for i = 1, 180 do G.tick(250) end") == "Nothing moved. Front door: Locked"
+    assert asked("DONE(true) G.heard(%s) for i = 1, 400 do G.tick(250) end" % (LOCK % "unlocking")) == "Asked. Waiting for Front door"
     # Asked again before the news of the first: the question that news ends says why it went.
     assert asked("G.raise('lock.a', 'unlock') G.heard(%s)" % (LOCK % "unlocked")) == "It moved meanwhile. Front door: Unlocked"
 
@@ -263,3 +264,43 @@ def test_the_setup_picks_none_by_itself(tmp_path):
     finally:
         a.ws.spine.exit()
         a.home.close()
+
+
+def _asked_by_request(tmp_path, monkeypatch, run):
+    """The garage door asked to open of a home with no line."""
+    from moyhome_glass import Glass
+    a = Glass(tmp_path, monkeypatch, home=lambda h: setattr(h, "line", None))
+    try:
+        a.until(lambda: a.lua("home_now().doors.word('%s')" % GARAGE) == "Closed")
+        a.do("ACTS.guard_open({ id = '%s', name = '' })" % GARAGE)
+        a.until(lambda: a.s("yes_on") == "true")
+        run(a)
+    finally:
+        a.close()
+
+
+GARAGE = "cover.garage"
+
+
+def test_a_door_whose_home_broke_off_has_not_been_refused(tmp_path, monkeypatch):
+    def run(a):
+        def takes_it(handler, method, path, *more):
+            if "/services/cover/" in path:
+                a.home.states[GARAGE]["state"] = "open"
+                return handler._hang_up() or True
+        a.home.instead = takes_it
+        a.do("ACTS.guard_yes()")
+        a.until(lambda: a.s("word") == "No answer. Look at Garage door yourself", 5)
+    _asked_by_request(tmp_path, monkeypatch, run)
+
+
+def test_a_door_is_moved_now_or_not_at_all(tmp_path, monkeypatch):
+    def run(a):
+        a.slowly(10 ** 9)                       # the home hangs, over a request that was under way
+        a.rest(1)
+        a.do("ACTS.guard_yes()")
+        a.until(lambda: a.s("word") == "No answer. Look at Garage door yourself", 6)
+        a.slowly(0.05)
+        a.rest(4)
+        assert a.sent() == [] and a.home.states[GARAGE]["state"] == "closed"
+    _asked_by_request(tmp_path, monkeypatch, run)

@@ -40,7 +40,7 @@ end
 asking, waited = 0, 0         -- which question is out, and since when
 local function answered(text)            -- (its page may lie under another by now)
     if not text then
-        s.said, s.answer = "told", "No answer: the connection to your home was lost."
+        s.said, s.answer = "told", "No answer from your home. It may still do what you asked."
         return
     end
     local got = STEPS.read(text)

@@ -8,7 +8,8 @@
 --       "take"                  what the person chose, or how this screen is let in, has moved
 --       "got", n                batch n is read
 --       "do", id, verb, ...     a call of the source; "look" and "who" with an address are Setup's, of the
---                               home there, and the one shown goes on beside them
+--                               home there, and the one shown goes on beside them; "act" and "guard" end with
+--                               the second they were asked in
 --       "seen", keys            the page with these stands on a lit screen
 --       "read", keys            a person has read these warnings
 --       "housed"                the switch behind the gear has moved
@@ -199,8 +200,8 @@ function Home(o)
         moybyte.service_start()
         say("housed")
     end
-    function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v) end
-    function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code) end
+    function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v, moybyte.clock()) end
+    function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code, moybyte.clock()) end
     function H.say(_, text, done, lang) ask("say", done, nil, text, lang) end
     function H.who(_, done, address) ask("who", done, nil, address) end
     function H.look(_, done, address)

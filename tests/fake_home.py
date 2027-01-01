@@ -483,6 +483,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             result(True)
             say(id=id_, type="event", event={"result": "".join("%s\t%s\n" % (e, home.areas.get(e, "")) for e in ids),
                                              "listeners": {}})
+        elif kind == "conversation/process":
+            home.asked.append(("LINE", "/api/conversation/process", msg))
+            result(True, home.converse(msg))
         elif kind == "auth/current_user":
             result(True, home.user)
         elif kind == "unsubscribe_events":

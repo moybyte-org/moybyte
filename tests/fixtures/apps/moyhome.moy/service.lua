@@ -9,8 +9,8 @@
 --   line:open(ids)         signs in, and hears of `ids` from then on
 --   line:want(ids)         hears of these too from now on, and at its next opening of these alone
 --   line:talk()            reads what came; line:tick(ms), its pauses
---   line:ask(msg, done)    one command: done(result), or done(nil, why); a fourth argument how long an
---                          answer may take, in ms
+--   line:ask(msg, done)    one command: done(result), or done(nil, why), and true where that is the
+--                          home's own word; a fourth argument how long an answer may take, in ms
 --   line:rooms(ids, done)  the room each is in, by its id: done(rooms), or done()
 --   line.up                signed in, and every one of `ids` told
 --   o.heard(e)             a thing's state object, as a request answers one
@@ -144,7 +144,7 @@ function Line:take(got)
     if not w then return end
     if got.type == "result" then
         if not got.success or not w.event then self.waits[got.id] = nil else w.till = nil end
-        if w.done then w.done(got.success and (got.result or true) or nil, not got.success and (got.error or {}).code or nil) end
+        if w.done then w.done(got.success and (got.result or true) or nil, not got.success and (got.error or {}).code or nil, not got.success) end
     elseif got.type == "event" and w.event then
         w.event(got.event or {})
     end
@@ -252,7 +252,8 @@ end
 --                          a lamp's, or a list of lamps' in one go: on, off,
 --                          level (1 to 100), white (in kelvin); done(true), or done(nil, why)
 --   src:guard(id, verb, code, done)   one lock, door or alarm told to move (doors.lua asks first):
---                          done(true), or done(nil, why); the code goes with it and is kept nowhere
+--                          done(true), or done(nil, why), "no answer" for all but the home's own word; the
+--                          code goes with it and is kept nowhere
 --   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
 --                          chose at the setup: done(answer), or done(nil, why);
 --                          `lang` its language, the home's own where none is said
@@ -322,7 +323,8 @@ local MOVE = {
 local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000, bell = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 local DOUBT = 4000
-local HAND = 5000                                               -- how long what a hand asked may wait to be sent
+local HAND, DOOR, THINKS = 5000, 3000, 120000                   -- how long what a hand asked may wait to be sent, a
+                                                                -- door's too; how long who was asked may think
 
 -- What the home says, as the kind of value it is shown as: a number no measure of a home is past (a sensor
 -- nobody ever set says 3.4e38), and words, nil for none.
@@ -496,11 +498,11 @@ function Src:job(j)
     self.jobs[#self.jobs + 1] = j
 end
 -- What a hand asked goes before what nobody waits for and after what a hand asked before it, and soon or not at all.
-function Src:hand(j)
+function Src:hand(j, most)
     if self.link ~= "ok" and self.link ~= "start" then return j.done(nil, self.link == "refused" and "refused" or "lost") end
     local at = 1
     while self.jobs[at] and self.jobs[at].hand do at = at + 1 end
-    j.once, j.hand, j.till = true, true, self.now + HAND
+    j.once, j.hand, j.till = true, true, self.now + (most or HAND)
     table.insert(self.jobs, at, j)
 end
 -- Whether the line takes it: not ahead of what waits for a request.
@@ -578,17 +580,17 @@ function Src:guard(id, verb, code, done)
     local how = MOVE[domain or ""] and MOVE[domain][verb]
     if not how then return false end
     local body = { entity_id = id, code = code }
-    local function told(got, why)
+    local function told(got, why, its)
         if self.due[id] then self.due[id] = 0 end
-        done(got and true or nil, why)
+        done(got and true or nil, its and why or "no answer")
     end
-    if self.line and self.line.up then
+    if self:direct() then
         self.line:ask({ type = "call_service", domain = domain, service = how, service_data = body }, told, nil, 40000)
         return true
     end
     local j = post("/api/services/" .. domain .. "/" .. how, body)
-    j.once, j.guard, j.done = true, true, told
-    self:hand(j)
+    j.done = told
+    self:hand(j, DOOR)
     return true
 end
 
@@ -596,16 +598,21 @@ end
 -- other instruction, and to the built-in agent it would be part of the sentence.
 function Src:say(text, done, lang)
     if not self.talker then return done(nil, "nobody") end
-    local j = post("/api/conversation/process",
-                   { text = text .. (self.talker ~= STEPS.BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang })
-    j.once, j.done = true, function(got, why)
+    local ask = { text = text .. (self.talker ~= STEPS.BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang }
+    local function told(got, why)
         local r = type(got) == "table" and got.response
         if type(r) ~= "table" then return done(nil, why) end
         self.talk = words(got.conversation_id)
         local plain = type(r.speech) == "table" and r.speech.plain
         done(type(plain) == "table" and words(plain.speech) or "", r.response_type)
     end
-    self:job(j)
+    if self:direct() then                   -- a request ends after some seconds of silence
+        ask.type = "conversation/process"
+        return self.line:ask(ask, told, nil, THINKS)
+    end
+    local j = post("/api/conversation/process", ask)
+    j.done = told
+    self:hand(j)
 end
 
 function Src:look(done)
@@ -715,7 +722,7 @@ function Src:start(j)
     self.job_now, self.r, self.job_t = j, r, self.now
 end
 
--- What `j` came to: nil where its answer is no use, a `why` with it.
+-- What `j` came to: nil where its answer is no use, a `why` with it; `lost` where it is not the home's word.
 function Src:over(j, got, why, lost)
     if self.r then self.r:close() end
     self.r, self.job_now, self.reads, self.bit = nil, nil, nil, nil
@@ -728,7 +735,7 @@ function Src:over(j, got, why, lost)
         if not j.once and not j.list then return end        -- a poll comes round again
         -- what a person asked for is told lost, and never sent again
     end
-    if j.done then j.done(got, why) end
+    if j.done then j.done(got, why, not lost) end
 end
 
 function Src:tick(ms)
@@ -833,6 +840,7 @@ function Src:told(j, got, why)
         if type(got) ~= "table" or got.entity_id ~= j.poll then return self:over(j, nil, why or "not the home", true) end
         self:good()
     end
+    if j.hand and got == nil then got = true end        -- (taken, whatever was said with it)
     self:over(j, got, why)
 end
 
@@ -861,6 +869,7 @@ end
 -- thing, and what must not be lost stands somewhere the beat finds it.
 
 local BEAT, SOON, LATE = 1000, 40, 1500 -- ms: its step; a look at a request's answer; how long a window has
+local HANDS = 4                         -- seconds
 
 -- What calls somebody.
 local bells
@@ -1006,13 +1015,15 @@ local function home_at(address, anew)
     return seeker
 end
 
+-- What a hand asked while this service stood still (the console pauses one that was busy too long) is not done late.
+local function late(at) return at and math.abs(moybyte.clock() - at) > HANDS end
 -- What the window asks for: each call of the source, its answer in rows.
 local parts = {}                        -- what is left of long answers, a part each time the window read the last
 local window_n = 0                      -- which window asks: one that went is answered no more
 local ASKS = {
-    act = function(done, id, verb, v) if not src:act(id, verb, v, done) then done(nil, "none") end end,
-    guard = function(done, id, verb, code)
-        if not chosen[id] or not src:guard(id, verb, code, done) then done(nil, "none") end      -- (chosen, or not touched)
+    act = function(done, id, verb, v, at) if late(at) or not src:act(id, verb, v, done) then done(nil, "none") end end,
+    guard = function(done, id, verb, code, at)          -- (chosen, or not touched)
+        if late(at) or not chosen[id] or not src:guard(id, verb, code, done) then done(nil, "no answer") end
     end,
     say = function(done, text, lang) src:say(text, done, lang) end,
     who = function(done, address) home_at(address):who(function(user)
@@ -1046,13 +1057,12 @@ function ask(n, verb, ...)
     end
     local asker = window_n
     local function done(ok, why) if asker == window_n then rows.put({ kind = "did", n = n, ok = ok, why = why }) end end
-    local a, b, c = ...
+    local a, b, c, d = ...
     if not ASKS[verb] or not src and not ((verb == "look" or verb == "who") and a) then return done(nil, "lost") end
     if verb == "look" or verb == "picture" then
-        c = nil
         b = function(data) if asker == window_n then rows.put({ kind = "part", n = n, data = data }) end end
     end
-    ASKS[verb](done, a, b, c)
+    ASKS[verb](done, a, b, c, d)
     soon()
 end
 
