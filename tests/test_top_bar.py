@@ -6,6 +6,7 @@ Driven through the SAME shared console the device runs (runtime.host_app +
 ConsoleDriver: mouse == touch, arrows == trackball), so these assert host==device
 behavior. The IconSheet/storage tests poke the cores directly."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -948,21 +949,25 @@ def _open_edit_cart(ws):
 
 def test_config_tab_play_runs_and_persists_config(tmp_path):
     """Fix B: the Config screen's GO button is gone -- PLAY (bar) must do GO's job:
-    re-run the cart with the tuned config AND persist config.json. So PLAY on the
-    Config tab reaches _save_config (the old GO), and the cart runs."""
+    re-run the cart with the tuned config AND persist config.json. With nothing
+    tuned it only runs."""
     from runtime import host_app
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     _open_edit_cart(ws)
     ws.open_in_editor()
     assert ws.screen == "menu" and ws.menu_view == "cards"   # Config-first landing
-    saved = []
-    orig = ws.saves.save_config
-    ws.saves.save_config = lambda: (saved.append(1), orig())[-1]
+    conf = Path(ws.cart["path"]) / "config.json"
+    key = next(k for k, v in ws.run.project.config.items() if isinstance(v, int))
     drv.click(*_game_zone_center(None, ws))          # PLAY (game-canvas bar)
     drv.frame(1 / 30)
+    assert ws.screen == "desktop" and not conf.exists()
+    ws.open_in_editor()
+    mine = ws.run.project.config[key] = ws.run.project.config[key] + 1
+    drv.click(*_game_zone_center(None, ws))
+    drv.frame(1 / 30)
     assert ws.screen == "desktop", "PLAY must run the cart"
-    assert saved == [1], "PLAY on Config must persist config (the old GO)"
+    assert json.loads(conf.read_text())[key] == mine
 
 
 def test_config_tab_body_has_no_go_code_close_buttons(tmp_path):
