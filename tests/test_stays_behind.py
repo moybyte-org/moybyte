@@ -24,6 +24,9 @@ import stays_behind as S
 from test_wasm_cart import _binding_or_skip, _wat_cart
 from ws_helpers import build_desktop_ws, build_ws, hold_ticks, make_drv, settle_badges
 
+# What the whole process holds is read here, so no test may have run in it.
+pytestmark = pytest.mark.apart
+
 DT = 1 / 30
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -176,12 +179,6 @@ def ws(request, tmp_path, monkeypatch):
     however busy the machine is."""
     now = [1000000]
     hold_ticks(monkeypatch, now, us=True)
-    world = sys.modules.get("moy_world")
-    if world is not None:
-        world._NOW[0] = None        # one for the process: an earlier test's may stand
-    play = sys.modules.get("moy_play")
-    if play is not None:
-        del play._BOUND[:]          # as the C run a test left open holds it, until the next one ends
     _carts(str(tmp_path / "carts"))
     ws = build_ws(tmp_path) if request.param == "hand" else \
         build_desktop_ws(tmp_path, panel_diagonal_in=7.0)

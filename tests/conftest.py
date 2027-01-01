@@ -566,10 +566,16 @@ def pytest_configure(config):
         "markers", "serial: the test needs the wall clock to itself; `make test`, "
         "tools/preflight.sh and CI run the serial tests alone after the rest")
     config.addinivalue_line(
+        "markers", "apart: each of the file's tests runs in a process of its own, a fork of one "
+        "that has run no test (tests/apart.py)")
+    config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
     config.addinivalue_line(   # here, not tests/glass/'s: a host test imports `glass`
         "markers", "chaos: the board pass's chaos stage runs the check too (MOYBYTE_GLASS_CHAOS)")
+
+
+from apart import pytest_runtest_protocol, pytest_sessionfinish  # noqa: E402,F401 -- its hooks
 
 
 def pytest_runtest_setup(item):
