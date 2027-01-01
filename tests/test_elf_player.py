@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -56,6 +57,21 @@ def _frames(ws, n=1, press=None):
         ws.frame(DT)
 
 
+def _until(ws, seen):
+    """Frames until `seen()` answers true, and its answer: the game runs on a
+    thread of its own, so how many frames it takes to read one and show what
+    it made of it is the machine's. One that never does is the red, after
+    half a minute."""
+    till = time.monotonic() + 30
+    while not seen() and time.monotonic() < till:
+        _frames(ws)
+    return seen()
+
+
+def _ended(ws):
+    return ws.run.player.cart_error is not None or ws.screen == "launcher"
+
+
 def _square(ws):
     """Where the game's 8x8 square of 8 is on the run's canvas: its top-left."""
     cv = ws.run.canvas
@@ -79,7 +95,7 @@ def test_a_native_game_plays_its_frames_in_the_player(ws):
     from runtime.elf_run import ElfGame
     assert isinstance(p.lua, ElfGame), "the Player did not open the native run"
     cv = ws.run.canvas
-    assert _square(ws) == (16, 16), "libmoy's rectfill is not on the canvas"
+    assert _until(ws, lambda: _square(ws)) == (16, 16), "libmoy's rectfill is not on the canvas"
     assert cv.pix(0, 0) == 1, "the screen libmoy cleared is not on the canvas"
     assert cv.pix(cv.w - 1, cv.h - 1) == 11, "the pixel the game wrote itself is not there"
 
@@ -88,11 +104,8 @@ def test_it_takes_its_buttons(ws):
     _start(ws)
     src = ws.input.source("kbd")
     src.set_button("right", True)
-    for _ in range(4):
-        ws.input.begin_frame()
-        ws.frame(DT)
+    _until(ws, lambda: (_square(ws) or (0, 0))[0] >= 16 + 4 * 2)
     src.set_button("right", False)
-    _frames(ws, 3)
     x, y = _square(ws)
     assert y == 16 and x >= 16 + 4 * 2, (x, y)
 
@@ -101,49 +114,43 @@ def test_held_aside_it_reads_no_buttons(ws):
     """A run held aside (runtime/shell/procs.py) is muted, as every tier's
     run is: its frames carry no buttons until it is given back."""
     p = _start(ws)
+    _until(ws, lambda: _square(ws))
     p.lua.mute(True)
     src = ws.input.source("kbd")
     src.set_button("right", True)
-    for _ in range(4):
-        ws.input.begin_frame()
-        ws.frame(DT)
+    drawn = p.lua.presented
+    _until(ws, lambda: p.lua.presented >= drawn + 4)
     assert _square(ws) == (16, 16)
     p.lua.mute(False)
-    for _ in range(4):
-        ws.input.begin_frame()
-        ws.frame(DT)
+    _until(ws, lambda: _square(ws)[0] > 16)
     src.set_button("right", False)
-    _frames(ws, 3)
     x, y = _square(ws)
     assert y == 16 and x > 16, (x, y)
 
 
-def test_a_pause_holds_it_and_resume_goes_on(ws):
+def test_a_pause_holds_it_and_resume_goes_on(ws, monkeypatch):
     p = _start(ws)
-    pid = p.lua.pid
-    from runtime import elf_binding
+    sent = []
+    was = p.lua._e.frame
+    monkeypatch.setattr(p.lua._e, "frame", lambda *a: (sent.append(a), was(*a))[1])
+    _frames(ws, 1)
+    assert len(sent) == 1
     ws.pause.show()
     assert ws.pause.open and p.pace.paused
-    _frames(ws, 1)
-    before = elf_binding.info(pid)["events"]
-    _frames(ws, 4)
-    assert elf_binding.info(pid)["events"] == before, "a paused game was sent frames"
+    _frames(ws, 5)
+    assert len(sent) == 1, "a paused game was sent frames"
     ws.pause.close()
     src = ws.input.source("kbd")
     src.set_button("down", True)
-    for _ in range(3):
-        ws.input.begin_frame()
-        ws.frame(DT)
+    assert _until(ws, lambda: (_square(ws) or (0, 0))[1] > 16), "the resumed game did not move"
     src.set_button("down", False)
-    _frames(ws, 2)
-    assert _square(ws)[1] > 16, "the resumed game did not move"
 
 
 def test_its_quit_ends_the_run(ws):
     p = _start(ws)
     pid = p.lua.pid
     _frames(ws, 3, press="b")
-    _frames(ws, 2)
+    _until(ws, lambda: _ended(ws))
     assert p.cart_error is None, p.cart_error
     assert ws.screen == "launcher", ws.screen
     from runtime import elf_binding
@@ -165,7 +172,7 @@ def test_a_trap_shows_the_stop_card(ws):
     p = _start(ws)
     pid = p.lua.pid
     _frames(ws, 3, press="a")
-    _frames(ws, 2)
+    _until(ws, lambda: _ended(ws))
     assert p.cart_error is not None and "SIGSEGV" in p.cart_error, p.cart_error
     card = ws.pause
     assert card.open and card.stopped
@@ -175,7 +182,7 @@ def test_a_trap_shows_the_stop_card(ws):
     from runtime import elf_binding
     assert elf_binding.info(pid) is None
     card.choose_row(card.RESTART)
-    _frames(ws, 3)
+    _until(ws, lambda: _square(ws))
     assert p.cart_error is None and _square(ws) == (16, 16), "Restart did not play it again"
 
 
@@ -517,18 +524,18 @@ def kept(tmp_path_factory):
 
 
 def _kept(ws, press=0):
-    """Kept Native opened and A pressed `press` times: its first three pixels."""
-    import time
+    """Kept Native opened and A pressed `press` times, each once the game
+    shows the one before counted and kept: its first three pixels."""
     open_cart(ws, "Kept Native")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    _frames(ws, 3)
-    for _ in range(press):
-        _frames(ws, 3, press="a")
-        till = time.monotonic() + 5
-        want = ws.run.canvas.pix(0, 0)
-        while ws.run.canvas.pix(1, 0) != want and time.monotonic() < till:
-            _frames(ws)
-    return [ws.run.canvas.pix(x, 0) for x in range(3)]
+
+    def shown():
+        return [ws.run.canvas.pix(x, 0) for x in range(3)]
+    _until(ws, lambda: ws.run.player.lua.presented)
+    for n in range(shown()[0] + 1, shown()[0] + 1 + press):
+        _frames(ws, 2, press="a")
+        _until(ws, lambda: shown()[:2] == [n, n])
+    return shown()
 
 
 def test_a_game_that_is_native_alone_sounds_and_keeps_its_cells_and_files(tmp_path, kept, monkeypatch):
@@ -602,7 +609,7 @@ def test_a_game_that_is_native_alone_shows_a_frame_of_colours(tmp_path):
     elf_cart.build(str(src), str(carts / "green.moy"), ["host"], signed=False)
     ws = _console(carts, None)
     open_cart(ws, "Green Native")
-    _frames(ws, 4)
+    _until(ws, lambda: ws.run.player.lua.presented)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     cv = ws.run.canvas
     assert bytes(cv._buf[:2 * cv.w]) == b"\x07\xe0" * cv.w, "its green is not on the canvas"   # the wire's order
