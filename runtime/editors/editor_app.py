@@ -344,14 +344,15 @@ class EditorApp:
         return self._editor_field(path, fresh=True) == "junior" and path not in self._full
 
     def _junior_takes(self):
-        """Whether Junior can take the open cart: its blocks are Python and
-        have not graduated, it is the user's to change, and the Editor is on
-        a desk's metrics or on a handheld's whole glass (a small window holds
-        neither Junior)."""
+        """Whether Junior can take the open cart: its blocks are Python, are
+        there where its code is, and have not graduated, it is the user's to
+        change, and the Editor is on a desk's metrics or on a handheld's whole
+        glass (a small window holds neither Junior)."""
         ws = self.ws
         return ((_lb.metric_class() == _lb.DESK or not ws.wm.desk_open())
                 and not ws.run.project.read_only
-                and not ws.cart.get("graduated") and ws.text.takes_blocks())
+                and not ws.cart.get("graduated") and ws.text.takes_blocks()
+                and (ws.cart.get("blocks") is not None or not ws.text.cart_has_handwritten_code()))
 
     def junior_host(self):
         """What shows Editor Junior here: the desk Editor's workspace, else

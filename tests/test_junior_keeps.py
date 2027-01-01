@@ -372,3 +372,27 @@ def test_the_lit_instrument_tapped_again_is_no_step(child, body):
     c.frames(3)
     c.ws.still_now()
     assert len(moy_journal.journal_list(c.path)) == n and not c.j.can_undo()
+
+
+# -- a file lost --------------------------------------------------------------------------
+
+@BODIES
+def test_a_game_whose_blocks_are_gone_keeps_its_code(child, body):
+    """blocks.json lost and main.py whole: the code is all there is of the
+    game, so it opens in the full Editor and no empty program is written."""
+    c = child(body)
+    c.do_rule(0, 0, 0)
+    _rest(c)
+    _home(c)
+    was = _main(c)
+    (Path(c.path) / "blocks.json").unlink()
+    with pytest.raises(AssertionError, match="full Editor"):
+        c.fresh()
+    app = c.ws.editor_app
+    assert not app.junior_band_shown()
+    app.set_tab("blocks")
+    c.frames(3)
+    c.ws.block_ui.blocks_ed.insert_block("cls", {"color": "red"})
+    app.save_current()
+    _home(c)
+    assert _main(c) == was
