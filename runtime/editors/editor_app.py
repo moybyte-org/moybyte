@@ -808,6 +808,8 @@ class EditorApp:
             if ws.run.project.code_owed():
                 ws.run.project.finish_code()
                 ws.editor = None
+            elif self._code_moved():
+                ws.editor = None
             if ws.editor is None and ws.cart is not None:
                 # WHICH script (SPEC.md 4, #89): `ws.code_file` is the Code tab's
                 # file and defaults to main, so a one-file cart reads exactly as
@@ -1407,6 +1409,19 @@ class EditorApp:
         same = ed.text() == src
         self._code_seen = (ed, ed.edits, src, same)
         return same
+
+    def _code_moved(self):
+        """Whether the blocks made main.py again behind a Code tab that has
+        nothing of its own to save: its lines are the code from before."""
+        ws = self.ws
+        ed, cart, p = ws.editor, ws.cart, ws.run.project
+        if ed is None or not (cart and cart.get("blocks")):
+            return False
+        main = cart.get("main", "main.py")
+        if ws.text.code_file_name() != main or main in p.unsaved or "code" in self._pending:
+            return False
+        h = p._code_history()
+        return not (ed.dirty or h.edited() or h.walked or self._code_is_src(ed, _carts.src_of(cart)))
 
     def commit_later(self, tab):
         """Owe `tab` a commit instead of taking it now (#154).

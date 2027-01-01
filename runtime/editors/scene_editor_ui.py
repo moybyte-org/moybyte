@@ -73,6 +73,7 @@ class SceneEditorUI(ViewHost):
         ViewHost.__init__(self, ws, names, "scene", editor_scene.scene_page, SceneLayout)
         self.sceneedit = None          # SceneEditor while menu_view == "scene"
         self.scene_name = None         # the DEFAULT scene this editor manages
+        self._raw = None               # ...and its text as last read or put
         self.scene_zoom = 0            # index into layout.zooms (0 = 1x)
         self.tool = "pick"             # the handheld's foot tool: pick | stamp (a tap places)
         self._pop = None               # "tag" or "stamp" while its popover is open
@@ -181,22 +182,26 @@ class SceneEditorUI(ViewHost):
 
     def build(self):
         """Build the SceneEditor over the open cart's DEFAULT scene (the
-        manifest's element 0; a cart with none starts an empty "main"). Called
-        from Text.set_menu_view("scene")."""
+        manifest's element 0; a cart with none starts an empty "main"), again
+        where that scene's text moved under it (Junior's Map). Called from
+        Text.set_menu_view("scene")."""
         ws = self.ws
-        if self.sceneedit is not None or ws.run.project.sheet is None:
+        if ws.run.project.sheet is None:
             return
         scenes = ws.run.project.scenes
         names = getattr(scenes, "names", None) if scenes is not None else None
-        self.scene_name = names[0] if names else "main"
-        raw = scenes.raw(self.scene_name) if scenes is not None else None
+        name = names[0] if names else "main"
+        raw = scenes.raw(name) if scenes is not None else None
+        if self.sceneedit is not None and name == self.scene_name and raw == self._raw:
+            return
+        self.scene_name, self._raw = name, raw
         self.sceneedit = SceneEditor(raw or "")
 
     def reset(self):
         """Drop the active editor (a stale one must never leak into an unrelated
         cart). Called from Workstation.open()/go_home()/HistoryRouter.reload_files."""
         self.sceneedit = None
-        self.scene_name = None
+        self.scene_name = self._raw = None
 
     def on_open(self):
         """Reset gesture/zoom/props state -- called from EditorApp.open_scene
@@ -219,7 +224,8 @@ class SceneEditorUI(ViewHost):
         scenes = self.ws.run.project.scenes
         if se is None or scenes is None or self.scene_name is None:
             return
-        scenes.put(self.scene_name, se.serialize())
+        self._raw = se.serialize()
+        scenes.put(self.scene_name, self._raw)
 
     def save(self):
         """SAVE: persist the edited scene through Project.commit_scene (atomic

@@ -98,3 +98,99 @@ def test_a_name_given_today_is_on_the_shelf_after_home(child, body):
     c.ws.run.project.commit_manifest(author="Ana")
     _home(c)
     assert json.loads((Path(c.path) / "manifest.json").read_text())["title"] == "Cat Game"
+
+
+# -- the full Editor's tabs ---------------------------------------------------------------
+
+def _grow(c, tab):
+    """As a child goes: Grow, then the tab."""
+    _rest(c)
+    c.ws.editor_app.grow_junior()
+    c.frames(3)
+    c.ws.editor_app.set_tab(tab)
+    c.frames(3)
+
+
+def _back(c):
+    assert c.ws.editor_app.back_to_junior()
+    c.frames(4)
+
+
+@BODIES
+def test_the_scene_tab_has_what_junior_placed(child, body):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    _put(c, "hero", (2, 12))
+    _grow(c, "scene")
+    _back(c)
+    _put(c, "hero", (9, 5))
+    was = _level(c)
+    _grow(c, "scene")
+    se = c.ws.scene_ui.sceneedit
+    assert [(r["tag"], r["x"] // 8) for r in se.rows] == was
+    se.place(8, 8, "coin")
+    c.ws.scene_ui._sync_live()
+    c.ws.editor_app.save_current()
+    assert _level(c) == was + [("coin", 1)]
+
+
+@BODIES
+def test_the_code_tab_has_the_rule_junior_made(child, body):
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    _put(c, "hero", (2, 12))
+    _grow(c, "code")
+    _back(c)
+    i = c.j.edit(R.add_rule, "hero", "press:b")
+    c.j.edit(R.add_action, "hero", i, "sfx")
+    _grow(c, "code")
+    assert 'btnp("b")' in c.ws.editor.text()
+    c.ws.history.code_burst_open()
+    c.ws.editor.goto_row(0, 0)
+    for ch in "# mine\n":
+        c.ws.editor.insert(ch)
+    c.ws.editor_app.save_current()
+    assert _main(c).startswith("# mine") and 'btnp("b")' in _main(c)
+
+
+@BODIES
+def test_the_code_tab_has_the_block_added_in_blocks(child, body):
+    """No Junior in it: Code, Blocks, a block, a rest that makes main.py, Code."""
+    c = child(body)
+    c.ws.editor_app.grow_junior()
+    c.ws.editor_app.set_tab("code")
+    c.frames(3)
+    c.ws.editor_app.set_tab("blocks")
+    c.frames(3)
+    c.ws.block_ui.blocks_ed.insert_block("cls", {"color": "pink"})
+    c.ws.editor_app.save_current()
+    _rest(c)
+    assert 'col("pink")' in _main(c)
+    c.ws.editor_app.set_tab("code")
+    c.frames(3)
+    assert 'col("pink")' in c.ws.editor.text()
+
+
+@BODIES
+def test_the_code_tab_keeps_its_place_where_nothing_moved(child, body):
+    """A look at another tab gives the same editor back, its caret and its
+    Undo; a line typed a moment ago is never read over."""
+    c = child(body)
+    c.ws.editor_app.grow_junior()
+    c.ws.editor_app.set_tab("code")
+    c.frames(3)
+    ed = c.ws.editor
+    c.ws.editor_app.set_tab("blocks")
+    c.ws.editor_app.set_tab("code")
+    assert c.ws.editor is ed
+    c.ws.history.code_burst_open()
+    ed.goto_row(0, 0)
+    ed.insert("#")
+    c.ws.editor_app.set_tab("paint")
+    c.ws.editor_app.set_tab("code")
+    assert c.ws.editor is ed and ed.text().startswith("#")
+    c.frames(3)
+    c.ws.editor_app.set_tab("paint")
+    c.frames(3)
+    c.ws.editor_app.set_tab("code")
+    assert c.ws.editor is ed
