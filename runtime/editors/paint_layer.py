@@ -295,13 +295,14 @@ class PaintLayer(Layer):
     # -- the page ------------------------------------------------------------
 
     def _page(self):
-        """The page's engine, made and opened at its first use, the grid
-        holding the keys."""
+        """The page's engine, made at its first use and opened at a visit's,
+        the grid holding the keys."""
         if self.page is None:
             self.page = uitree_editor.page(editor_sprite.sprite_page, self._host,
                                            _Damage(self.ws))
             self.page.env = self            # what its handlers reach (`uitree_app.env()`)
             self.page.bare = True           # its ground is the layer's
+        if self.page.gone():
             self.page.open(hook="none")
             self._sync()
             self.run("home")

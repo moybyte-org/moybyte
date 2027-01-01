@@ -235,7 +235,6 @@ class CodeLayer(Layer):
         self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, self._damage)
         self.page.host_arrows = True
         self._journal = _Journal(self)
-        self._opened = False
         self._pop = _array("i", [0, 0, 0, 0])   # a popover's card, as the page's pass drew it
         self._left = 0                # the first column the view drew
         self._sk = [None, None, None, None, None, None]   # what _sync wrote last
@@ -780,8 +779,7 @@ class CodeLayer(Layer):
     def draw(self, dt):
         ws = self.ws
         self._ctx()
-        if not self._opened:
-            self._opened = True
+        if self.page.gone():
             self.page.open(hook="none")
         if ws.code_layout.symbols != self.wants_symbols():
             ws.relayout_code()           # the last input moved between touch and keys

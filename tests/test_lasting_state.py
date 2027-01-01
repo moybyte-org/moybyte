@@ -115,8 +115,8 @@ MADE_AGAIN_FROM = (
     "editor",
 )
 MADE_AGAIN = 26 * 1024
-# On the desk, measured 2027-01-01 over nine runs on a crowded PC: 41,072 to
-# 45,952 B over the whole session. Of 34 runs on 2026-12-30 six were far out,
+# On the desk, measured 2027-01-01 over eleven runs on a crowded PC: 33,488 to
+# 38,016 B over the whole session. Of 34 runs on 2026-12-30 six were far out,
 # 85 to 166 KB: a page chance kept (TRIES).
 DESK_MADE_AGAIN_FROM = (
     # about 61 KiB alone, more than the whole: Music, built again at each
@@ -126,8 +126,8 @@ DESK_MADE_AGAIN_FROM = (
     # painted to stays, and the last closed one, with no holder on the heap
     # (a root the walk does not name)
     "apps",
-    # 21 to 25 KiB: the Editor's head row's engine, made again per visit,
-    # and the Config tab's pictures
+    # about 25 KiB: the open cart's Project, the Config tab's rows and
+    # pictures, and its window's canvas
     "editor",
     # about 17 KiB: Settings' rows, as on the T-Deck
     "settings",
@@ -139,7 +139,7 @@ DESK_MADE_AGAIN_FROM = (
 # A block counts when it stands at an address free after round 2, so the total
 # moves with where a remade canvas lands while the live bytes stay; a context
 # kept each round is SLACK_BYTES' to fail (its buffer counts as live).
-DESK_MADE_AGAIN = 44 * 1024
+DESK_MADE_AGAIN = 36 * 1024
 # ...and what the total may move from run to run: the wall clock's frames (a
 # toast's end, the settle) and the driver's own answers; on the desk also
 # whether a closed window's buffer canvas (5.5 KiB) is still alive.

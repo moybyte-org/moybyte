@@ -1000,12 +1000,13 @@ class MusicEditorUI(_Music):
         return self.musicedit
 
     def _page(self):
-        """The page's engine, made and opened at its first use."""
+        """The page's engine, made at its first use and opened at a visit's."""
         if self.page is None:
             self.page = uitree_editor.page(editor_music.music_page, self._host,
                                            _Damage(self.ws))
             self.page.env = self            # what its handlers reach (`uitree_app.env()`)
             self.page.band = False          # the keys are the host's: no hints band
+        if self.page.gone():
             self.page.open(hook="none")
         return self.page
 
@@ -1768,6 +1769,7 @@ class SoundPane(_Music):
             self.page.env = self
             self.page.band = False          # the pane's keys are the desk's
             self.page.bare = True           # the pane's card is its ground
+        if self.page.gone():
             self.page.open(hook="none")
         return self.page
 

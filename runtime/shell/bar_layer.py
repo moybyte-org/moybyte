@@ -828,7 +828,13 @@ class BarLayer:
         """App `app_id` was let go (`Spine.release_closed`): its zone goes
         with it, or it would keep the app and replay its engine to the one
         built next."""
-        self._app_zones.pop(app_id, None)
+        self.forget_zone(self._app_zones.pop(app_id, None))
+
+    def forget_zone(self, zone):
+        """The page that lent `zone` was left: nothing here keeps it."""
+        for k in (self._zone_held, self._row_k):
+            if k[0] is zone:
+                k[0] = None
 
     def _zone_app(self, where):
         ws = self.ws

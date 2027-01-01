@@ -373,6 +373,10 @@ class CEngine(Engine):
         if self._ui is not None:
             self._ui.let_go()
 
+    def gone(self):
+        """Whether it holds no store: not opened yet, or let go since (`forget`)."""
+        return self._x is None
+
     def _resume(self):
         """A frame or a call on a closed page with no open first: the visit
         goes on from the state as Python holds it, its focus kept, no hook run."""

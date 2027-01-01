@@ -3077,8 +3077,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             ws.procs.close(ws.procs.by_key[kind])
         else:
             self.remove_kind(kind)
-        if kind == "menu" and not ws.text.editing_theme:
-            ws.editor_closed()                # back where it was opened from
+        if kind == "menu":
+            ws.forget_editor_pages()
+            if not ws.text.editing_theme:
+                ws.editor_closed()            # back where it was opened from
         if handed is not None:
             handed[3]()                       # the opener again, in this one's screen
             ow = self.windows.get(handed[2])

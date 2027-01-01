@@ -1538,9 +1538,10 @@ class Workstation:
         keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
         was written as it was left (`leave_surface`), so the next visit
         builds it again over the store, as a reset part rebuilds its editor.
-        The Editor lets go of the workspace and its head row (`EditorApp.release`)."""
+        The Editor lets go of the workspace (`EditorApp.release`)."""
         if self._editor_app is not None:
             self._editor_app.release()
+        self.forget_editor_pages()
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui"):
                 ui = self.built(attr)
@@ -1567,6 +1568,29 @@ class Workstation:
                 host.renew()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
+
+    def forget_editor_pages(self):
+        """The Editor is left, its window's X too, which keeps the workspace:
+        each of its pages lets go of its store till it is drawn again."""
+        if self._editor_app is not None:
+            self._editor_app.forget_head()
+        for page in self._editor_pages():
+            page.forget()
+        if self.built_editor_desk is not None:
+            self.built_editor_desk.pages_gone()
+
+    def _editor_pages(self):
+        """The pages the Editor's tabs and its desk (`EditorDesk.pages`) have made."""
+        out = [getattr(self.built(attr), "page", None)
+               for attr in ("map_ui", "scene_ui", "music_ui", "paint_layer", "cards_layer",
+                            "code_layer", "theme_config_layer")]
+        if self._block_ui is not None:
+            out.append(self._block_ui._page)
+        if self._music_ui is not None and self._music_ui._sound is not None:
+            out.append(self._music_ui._sound.page)
+        if self.built_editor_desk is not None:
+            out.extend(self.built_editor_desk.pages())
+        return [page for page in out if page is not None]
 
     def built(self, attr):
         """The editor surface `attr` names (`block_ui`, `map_ui`, ...) when it
