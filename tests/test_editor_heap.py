@@ -123,7 +123,7 @@ def test_the_first_visit_gives_back_all_but_the_console_s_caches(result):
 
 
 def test_the_visits_settle_at_giving_back_everything(result):
-    assert result["visits"][0]["left"][2] > result["visits"][0]["before"][2]    # the buffers are read
+    assert result["visits"][0]["opened"][2] > result["visits"][0]["before"][2]  # the buffers are read
     v = result["visits"][-1]
     py, c, bufs = (v["left"][i] - v["before"][i] for i in (0, 1, 2))
     assert py <= SLACK and c <= SLACK and bufs == 0, v

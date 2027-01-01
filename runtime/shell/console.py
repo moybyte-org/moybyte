@@ -1548,9 +1548,10 @@ class Workstation:
             self._history.drop_code_history()       # of an editor no visit opens again
         hosts = [page._ui for page in self._editor_pages()]
         hosts.extend(self.kept_hosts[k] for k in self.kept_hosts if k[:7] in ("editor_", "junior_"))
+        hosts = [host for host in hosts if host.keeps_ctx()]
         self.forget_editor_pages()
-        # once the frame that leaves them is painted: they may have drawn the one before
-        self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
+        if hosts:       # once the frame that leaves them is painted: they may have drawn the one before
+            self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
                 ui = self.built(attr)

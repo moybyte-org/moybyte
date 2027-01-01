@@ -204,6 +204,10 @@ class AppHost:
             ui_context_reset(self.ctx)
         self.clear()
 
+    def keeps_ctx(self):
+        """Whether it has a context to `give_back`."""
+        return self._made or self._spare is not None
+
     def give_back(self):
         """Its page is left: its context given back, the focus and the scrolls
         it kept with it, and made again at the page's next frame. Kept where
