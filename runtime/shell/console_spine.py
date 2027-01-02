@@ -746,8 +746,8 @@ class Spine:
     def _project_held(self):
         """Whether the open project is another surface's: a run plays it (in
         a desk window, parked behind console mode, or on a handheld's
-        back-stack) or the Editor has it open or parked. An app opened then
-        leaves it as it is."""
+        back-stack), or the Editor has it open or parked, or keeps it for a
+        change the store refused. An app opened then leaves it as it is."""
         ws = self.ws
         wm = ws.wm
         if ws.procs._front_live():
@@ -756,7 +756,8 @@ class Spine:
         if (wm.is_parked("desktop") and pl.cart_error is None
                 and (pl.update is not None or pl.draw is not None)):
             return True
-        return self.editor_holds()
+        ed = ws.built("editor_app")
+        return self.editor_holds() or ed is not None and ws.run.project in ed.waiting
 
     def is_system_app(self, cart):
         """True when a registered system app's identity claims `cart`, or it

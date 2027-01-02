@@ -743,22 +743,17 @@ class HistoryRouter:
             if fresh.get("main", "main.py") in texts and not moy_carts.owed_code(fresh):
                 self._follow_blocks(fresh)
         elif files is None or "text" in art:
-            old = fresh
-            try:
-                # an asset a lean load leaves out is read from its file by its builder
-                fresh = self.store.call(lambda: moy_catalogue.load(h, files is not None, code=False))
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte reload after undo failed:", _err_text(exc))
+            was = fresh
+            # an asset a lean load leaves out is read from its file by its builder
+            fresh = ws.carts.reload(was, files is not None, [k for k in _ART if k not in art], code=False)
+            if fresh is None:
                 return
-            if not fresh:
-                return
-            for k in _ART:
-                if k in old and k not in art:
-                    fresh[k] = old[k]
+            if fresh is not was:        # the shelf was read again under the Editor (`CartManager.one`)
+                ws.cart = fresh
+                if ws.run.fat_cart is was:
+                    ws.run.fat_cart = fresh
             if not moy_carts.owed_code(fresh):
                 self._follow_blocks(fresh)
-            ws.cart = fresh
-            ws.carts.renamed(fresh)
             p.images = fresh.get("images") or {}
         else:
             for k in art:
@@ -1007,6 +1002,12 @@ class HistoryRouter:
         self._fails += 1
         self._said = self.ws.cart_error
         self.edit_ms = self._again_ms = _ticks_ms()
+
+    def again(self):
+        """A game was opened with a change the store refused before: the tab's
+        next quiet moment tries it."""
+        self._fails = 0
+        self.edit_ms = _ticks_ms()
 
     def _window(self, quiet):
         """The wait before a commit: the tab's own, and for one the store

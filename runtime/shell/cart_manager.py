@@ -189,6 +189,7 @@ class CartManager:
             ws.covers.invalidate(paths)
             _perms().forget_signed(paths)  # a changed folder's native modules are read again
             self.slim(paths)               # #66: bake the new entries' icons, mark them lazy
+            self._editors_stand()
             ws.launcher.set_items(ws.home.launcher_view_items())   # #105: keep an active filter
             if ws.projects_grid is not None:
                 ws.projects_grid.set_items(ws.home.launcher_view_items(ws.projects_grid))
@@ -220,6 +221,9 @@ class CartManager:
         if not self.store.ready():
             return
         ws = self.ws
+        for p in self._edited():
+            if paths is None or p.cart.get("path") in paths:
+                p.saver_wait()          # what it still writes is read with the rest
         # Catalogue entries on every read here: the payloads come back at
         # open, and reading them mid-session is the allocation a fragmented
         # heap refuses (see moy_carts.entry).
@@ -248,7 +252,8 @@ class CartManager:
         """The carts something holds open: the Editor's, each run's, and the
         project whose file the text app or Paint has."""
         ed = self.ws.built("editor_app")
-        projects = [ed.project if ed is not None else None] + [r.project for r in self._runs()]
+        projects = [] if ed is None else [ed.project] + ed.waiting
+        projects += [r.project for r in self._runs()]
         return [c for c in [self.ws.returns_to()] + [p.cart for p in projects if p is not None] if c]
 
     def _runs(self):
@@ -351,6 +356,58 @@ class CartManager:
             return self.store.call(ask)
         except OSError:
             return False
+
+    # -- one game, one dict ----------------------------------------------------
+    #
+    # The Editor edits the shelf's own dict of a game: an opening reads only
+    # what an entry lacks, so what is written into another dict of the same
+    # game is not there when it opens again, and the next save puts that older
+    # text over the newer files. The Editor's doors go through `one`, every
+    # read of an open game's files again through `reload`, and a rescan leaves
+    # the Editor's dict where it is (`_editors_stand`).
+
+    def one(self, cart):
+        """The shelf's dict of the game `cart`, whichever of its dicts that is
+        (a run's may be older, or a copy), or `cart` where the shelf has none:
+        a script's, a deleted game's."""
+        if cart and cart.get("path") and not cart.get("gone"):
+            return self._held(cart["path"]) or cart
+        return cart
+
+    def _edited(self):
+        """The projects the Editor has: the open one and those that wait for a
+        save (`EditorApp.waiting`), but for a deleted game's."""
+        ed = self.ws.built("editor_app")
+        return [] if ed is None else [p for p in [ed.project] + ed.waiting
+                                      if p is not None and p.cart and not p.cart.get("gone")]
+
+    def _editors_stand(self):
+        """The shelf was read again: a game the Editor has keeps its dict,
+        which takes what the manifest says now but where a change of the
+        person's waits for its save. A game whose files something else wrote
+        has the entry just read, and the Editor moves to that one as it takes
+        the files (`EditorApp.files_moved`, `reload`)."""
+        for p in self._edited():
+            self._stands(p)
+
+    def _stands(self, p):
+        cart = p.cart
+        for i, new in enumerate(self.all):
+            if new.get("path") != cart.get("path"):
+                continue
+            moved = p.moved() if new is not cart else ()
+            if new is cart or moved is None or moved:
+                return
+            if cart.get("h") != new["h"]:
+                self.ws.history.rehandled(cart.get("h"), new["h"])
+                cart["h"] = new["h"]
+            if not (p.unsaved or p.meta_owed):
+                if cart.get("title") != new.get("title"):
+                    self.titled += 1
+                cart.pop("broken", None)
+                cart.update((k, v) for k, v in new.items() if k != "lazy")
+            self.all[i] = cart
+            return
 
     def rewritten(self, cart):
         """The manifest of open `cart` was saved. Its entry on the shelf is
@@ -512,43 +569,56 @@ class CartManager:
                 self.titled += 1
         return cart
 
-    def reload(self, cart):
-        """Re-read ONE cart from the store in place, fat or not -- what puts the
-        loader back in the loop after something edited a project's own files
-        (`Workstation._return_to_project`, step 5 of
-        docs/theme_and_shell_2026-11.md §10). `rehydrate` cannot serve: it is a no-op on
-        the fat cart the Editor is holding, which is exactly the case here.
-
-        `broken` is popped first because it is the one key `load()` omits when
-        it has nothing to say, so a repaired manifest must not leave the old
-        note behind. A failed read keeps the cart as it stands."""
-        ws = self.ws
-        if cart is None or not cart.get("path") or ws.carts_store is None:
-            return cart
+    def reload(self, cart, lean=False, keep=(), code=True):
+        """What the folder of open `cart` holds now, all of it, read into the
+        game's one dict (`one`), which is answered: an undo that wrote files
+        or something else did (`HistoryRouter.reload_files`), and the return
+        from a project's own file (`Workstation._return_to_project`).
+        `rehydrate` cannot serve: it is a no-op on the fat cart the Editor is
+        holding. `keep` names what stays as `cart` has it; `lean` and `code`
+        are `moy_catalogue.load`'s. None where the store did not answer, the
+        dict as it stood."""
+        if cart is None or not cart.get("path") or self.ws.carts_store is None:
+            return None
+        one = self.one(cart)
         try:
-            full = self.store.call(lambda: moy_catalogue.load(cart["h"]))
-        except Exception:  # noqa: BLE001 -- SD hiccup: keep what we have
-            full = None
-        if full:
-            cart.pop("broken", None)
-            cart.update(full)
-            cart["lazy"] = False
-        return cart
+            new = self.store.call(lambda: moy_catalogue.load(one["h"], lean, code=code))
+        except Exception as exc:  # noqa: BLE001 -- a card's hiccup, or no room for it
+            print("Moybyte reload failed:", exc)
+            return None
+        if not new:
+            return None
+        for k in keep:
+            if k in cart:
+                new[k] = cart[k]
+        if one.get("title") != new.get("title") or one.get("author") != new.get("author"):
+            self.titled += 1
+        for k in [k for k in one if k not in new]:
+            del one[k]
+        one.update(new)
+        one["lazy"] = False
+        return one
 
-    def renamed(self, cart):
-        """`cart`, read again, may hold another title or author: the roster's
-        entry of it takes them."""
-        for c in self.all:
-            if c.get("path") == cart.get("path") and c is not cart:
-                for k in ("title", "author"):
-                    if c.get(k) != cart.get(k):
-                        c[k] = cart.get(k)
-                        self.titled += 1
+    def borrow(self, cart):
+        """`cart` whole for a moment (a wallpaper compiled, a service's
+        manifest read). What `give_back` takes with it: whether it was slim,
+        as it is then again; one that the Editor or a run has whole stays."""
+        slim = bool(cart.get("lazy"))
+        self.rehydrate(cart)
+        return slim
+
+    def give_back(self, cart, slim):
+        if slim:
+            self.reslim(cart)
 
     def reslim(self, cart):
         # Re-slim a previously-opened cart when the workspace moves on (keeps at
-        # most ~one fat cart live). Only SD-backed carts that slim() managed.
+        # most ~one fat cart live). Only SD-backed carts that slim() managed, and
+        # none with a change the store refused, which is here alone.
         if cart is None or not cart.get("path") or cart.get("lazy") is not False:
+            return
+        ed = self.ws.built("editor_app")
+        if ed is not None and any(p.cart is cart for p in ed.held()):
             return
         for k in _RESLIM_DROPS:
             if k in cart:
@@ -592,6 +662,10 @@ class CartManager:
             sel = None                     # the "+ New" card is not a cart
         if not self.store.writable() or sel is None:
             return None
+        ed = ws.built("editor_app")
+        if ed is not None:                 # the copy has the change just made too
+            if any(p.cart.get("path") == sel["path"] for p in self._edited()):
+                ed.save_waiting() if ed.project is None else ed.keep()
         try:
             made = self.store.call(lambda: moy_catalogue.duplicate(
                 sel["h"], ws.carts_root, ns=self._ns()))
@@ -657,6 +731,10 @@ class CartManager:
         except Exception as exc:  # noqa: BLE001
             print("Moybyte delete failed:", exc)
             self.rescan([path])
+            return
+        ed = ws.built("editor_app")
+        if ed is not None:
+            ed.save_waiting()           # there is room now
 
     def deletable(self, cart):
         """Whether `cart` is a cart a Delete takes: the kid's or an installed

@@ -180,6 +180,10 @@ class EditorApp:
         # Another cart's run came in front of it, and what its saves have
         # still to come is not known to be done (`HistoryRouter.idle_tick`).
         self.owes = False
+        # The projects it let go of with a change the store refused, each
+        # whole in RAM till its save is made, its game is deleted or the
+        # console restarts: what opens the game again opens that one (`held`).
+        self.waiting = []
         # Stage 4 (#46 zoned bar): bumped whenever the active tab ACTUALLY changes --
         # the ONLY thing that varies in the Editor's lent left zone (which icon is
         # highlighted). BarLayer folds this into its cache key so the zoned strip
@@ -256,15 +260,21 @@ class EditorApp:
         reported and where the file that caused it is offered."""
         if project is not self.project:
             self.restart_owed, self.start_owed = False, ()      # the game's before it
+            self._put_aside()
+            self.asked = None
         self.project = project
-        self._tab_was = self.asked = None
-        project.look()
+        self._tab_was = None
+        if not project.unsaved:
+            project.look()
         ws = self.ws
         h = project.cart.get("h") if project.cart else None
         if h and ws.history.store.writable() and not project.read_only:
             project.journal_follow(h)       # here, where the kid waits for the page anyway
         project.open_made_code()
         self._drop_theme()
+        if project.unsaved:             # as it was left, the store's answer and all
+            self.files_moved()
+            ws.history.again()          # the next pause tries it again
         ws.wm.activate("menu")   # Stage 6e: spawn/return the Editor on the back-stack
         # Another cart may ladder differently (a compiled cart without `src/`
         # has no Code tab), so the lent zone repaints whatever tab it lands on.
@@ -1433,7 +1443,7 @@ class EditorApp:
         p.saver_wait()
         if self._tab_was is not None:
             return                      # behind another cart: `come_back` reads them
-        history.reload_files()
+        history.reload_files(moved if p.unsaved else None)      # (a change refused is in RAM alone)
         self.build_tab(self.tab)        # where another window has the keys
         j = self._junior()
         if j is not None:
@@ -1505,12 +1515,13 @@ class EditorApp:
 
     def reopened(self, project):
         """`project` was read from the store behind a `put_by`: where it is the
-        Editor's own cart, and nothing the store refused waits in the one it
-        had, it is the one the Editor goes on with. A parked Editor goes as
+        Editor's own cart, as the shelf has it (a module's run is of a copy,
+        `cart_modules.run_of`), and nothing the store refused waits in the one
+        it had, it is the one the Editor goes on with. A parked Editor goes as
         that cart runs (`Spine.editor_holds`)."""
         was = self.project
         if (was is not None and was.cart and not was.unsaved and not self.ws.wm.is_parked("menu")
-                and was.cart.get("path") == project.cart.get("path")):
+                and project.cart is self.ws.carts.one(was.cart)):
             self.project = project
 
     def own_run(self):
@@ -1579,6 +1590,47 @@ class EditorApp:
         ws.mark_dirty()
         return True
 
+    def _put_aside(self):
+        """The Editor lets go of its project: one with a change the store
+        refused is kept (`waiting`)."""
+        p = self.project
+        if p is not None and p.unsaved and p not in self.waiting:
+            self.waiting.append(p)
+
+    def held(self, cart=None):
+        """The project of the game `cart` that has a change the store refused,
+        the Editor's own or one it let go of, or None; with no `cart`, every
+        such project, in a list."""
+        def owes(p):
+            return p is not None and p.unsaved and p.cart and not p.cart.get("gone")
+        if self.waiting:
+            self.waiting = [p for p in self.waiting if p is not self.project and owes(p)]
+        out = self.waiting + [self.project] if owes(self.project) else self.waiting
+        if cart is None:
+            return out
+        for p in out:
+            if p.cart.get("path") == cart.get("path"):
+                return p
+        return None
+
+    def save_waiting(self):
+        """What the store refused of the games the Editor let go of, tried
+        again: once a cart is deleted, and before a restart. Not while
+        another game is open in it, whose tabs these are, and none whose files
+        something else wrote since, which is asked about as it is opened
+        (`files_moved`). True when nothing waits."""
+        if self.project is None and self.theme is None:
+            for p in self.held():
+                if p.moved() != set():
+                    continue
+                self.project = p
+                try:
+                    self.save_current()
+                finally:
+                    self._put_aside()
+                    self.project = None
+        return not self.held()
+
     def _again(self, tab):
         """The Editor on its project afresh, at `tab`."""
         self.open(self.project)
@@ -1594,6 +1646,7 @@ class EditorApp:
         """The Editor was left with its workspace (`Workstation.release_editor`):
         it lets go of the project, and of Junior with it."""
         self.leave_project()
+        self._put_aside()
         self.project = None
         self._tab_was = self._code_seen = self.asked = None
 

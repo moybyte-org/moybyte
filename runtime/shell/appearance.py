@@ -75,10 +75,6 @@ are the shared DRAW TOOLKIT (doc 4 keeps that on the kernel by decision), and
 bar_layer's own header already says so. `set_icon_sheet` clears it, the one
 kernel field this object writes besides the tokens.
 
-`ws.run.fat_cart` is the OPEN WORKSPACE's cart, not a look setting; `_show_wallpaper`
-reads it to decide whether a compiled wallpaper cart may be
-re-slimmed.
-
 ## Reading late-injected things through `ws`, per call
 
 Same rule the other four collaborators follow (doc 3c). This object is built in
@@ -605,11 +601,10 @@ class Appearance:
             if cart is not None:
                 # #66 live-set diet: a slimmed wallpaper cart rehydrates for the
                 # compile (which bakes src/sheet into the wallpaper's own ns), then
-                # re-slims -- unless it IS the open project's cart (stays fat).
-                ws.carts.rehydrate(cart)
+                # re-slims -- unless something has it open (stays fat).
+                slim = ws.carts.borrow(cart)
                 ws.wallpaper.compile(cart)   # compile into the backdrop component (#28)
-                if cart is not ws.run.fat_cart:
-                    ws.carts.reslim(cart)
+                ws.carts.give_back(cart, slim)
         ws.mark_dirty()
 
     # -- custom: a change to the theme (docs/history/theming_2026-09.md §9 phase 6

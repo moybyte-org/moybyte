@@ -1716,10 +1716,10 @@ def prepared(ws, cart, service=False):
     (a compiled cart's is its module, which its runtime reads). Where
     `service`, an app cart's is its own service's (`as_service`)."""
     carts = getattr(ws, "carts", None)
-    full = carts.rehydrate(cart) if carts is not None else cart
-    run = dict(full)
+    slim = carts.borrow(cart) if carts is not None else False
+    run = dict(cart)
     if carts is not None:
-        carts.reslim(cart)
+        carts.give_back(cart, slim)
     if service and run.get("type") != SERVICE:
         run = as_service(run)
         if run is None:

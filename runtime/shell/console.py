@@ -1987,6 +1987,7 @@ class Workstation:
         the loop over a file JSON mode is allowed to write invalid -- a manifest
         the kid just broke comes back with its banner on the Config tab instead
         of quietly leaving the shelf."""
+        cart = self.carts.one(cart)
         path = (cart or {}).get("path")
         if not path:
             return False
@@ -2012,7 +2013,8 @@ class Workstation:
         if cart.get("gone"):            # deleted meanwhile: nothing to come back to
             self.spine._go_home_or_back()
             return
-        self.carts.reload(cart)
+        if self.editor_app.held(cart) is None:      # (a change the store refused is in RAM alone)
+            cart = self.carts.reload(cart) or cart
         self.open_in_editor(cart)
         if self.run.project is not None and self.run.project.cart is cart:
             self.editor_app.set_tab("cards")
@@ -3072,12 +3074,6 @@ class Workstation:
         _editor_app = self._editor_app
         if _editor_app is not None and _editor_app.project is not None:
             _editor_app.put_by()
-        # A fresh workspace for the cart being opened: the one going home left
-        # (`go_home`'s), where no cart has been opened in it since and the
-        # Editor does not hold it, else a new one.
-        if _old is None or _old.cart is not None or (
-                _editor_app is not None and _editor_app.project is _old):
-            self.run.project = Project(self)
         if cart is None:
             cart = self.launcher.selected()
         # INVARIANT: a workspace only ever opens a REAL cart. The "+ New" pseudo card
@@ -3086,10 +3082,19 @@ class Workstation:
         # cart instead of crashing on a non-cart (path/cfg-less) tile.
         if cart is None or cart.get("path") is None:
             cart = next((c for c in self.launcher.items if c.get("path")), cart)
+        # A fresh workspace for the cart being opened: the one going home left
+        # (`go_home`'s), where no cart has been opened in it since and the
+        # Editor does not hold it, else a new one. A game with a change the
+        # store refused has the one that holds it (`EditorApp.held`).
+        held = (_editor_app.held(cart) if _editor_app is not None and cart is not None
+                and not cart.get("opened") else None)
+        if held is not None:
+            self.run.project, cart = held, held.cart
+        elif _old is None or _old.cart is not None or (
+                _editor_app is not None and _editor_app.project is _old):
+            self.run.project = Project(self)
         prev = self.run.fat_cart
-        held = _editor_app.project if _editor_app is not None else None
-        if prev is not None and prev is not cart and not (
-                held is not None and held.cart is prev and held.unsaved):
+        if prev is not None and prev is not cart:
             self.carts.reslim(prev)            # at most ~one fat cart stays live (#66), and
                                                # one whose last change the store refused
         self.carts.rehydrate(cart)
@@ -3113,7 +3118,8 @@ class Workstation:
         self.cart = cart
         if _editor_app is not None:
             _editor_app.reopened(self.run.project)
-        self.run.project.config = dict(self.cart["cfg"])
+        if held is None:
+            self.run.project.config = dict(self.cart["cfg"])
         cards = self._cards_layer
         if cards is not None:
             cards.reset()             # no file list or dialog carried to the new cart
@@ -3134,9 +3140,10 @@ class Workstation:
         # their first read: a run in C reads its own from the cart's folder
         # (ProjectStore.defer_world), and a Python run's namespace or the
         # Editor's tabs build them through self.run.project.
-        self.run.project.defer_sheet()
-        self.run.project.defer_world()
-        self.run.project.images = self.cart.get("images") or {}   # paint-image assets (#63)
+        if held is None:
+            self.run.project.defer_sheet()
+            self.run.project.defer_world()
+            self.run.project.images = self.cart.get("images") or {}   # paint-image assets (#63)
         self.run.textmode = False     # a fresh cart is a game until textmode(True)
         self.input.cart_quit = False  # clear any prior cart's quit() flag so it can't
                                       # immediately pop the freshly opened cart (make_api)
@@ -3281,8 +3288,8 @@ class Workstation:
         held = [(self.spine.app_title(app.id) or app.id, app.keep) for app in self.app_layers]
         held.append((self.procs.title_of("desktop"), self.run.player.flush_editors))
         held.extend((p.title(), p.player.flush_editors) for p in self.procs.list)
-        if ed is not None and (ed.theme is not None or ed.project is not None):
-            held.append(("Editor", ed.keep))
+        if ed is not None and (ed.theme is not None or ed.project is not None or ed.waiting):
+            held.append(("Editor", lambda: all((ed.keep(), ed.save_waiting()))))
         for title, keep in held:
             try:
                 kept = keep()
@@ -3592,6 +3599,7 @@ class Workstation:
         every door's default, is `looks_inside`'s answer."""
         if cart is None:
             cart = self.launcher.selected()
+        cart = self.carts.one(cart)
         if read_only is None:
             read_only = self.looks_inside(cart)
         if open_guard.refuse(self, cart):
