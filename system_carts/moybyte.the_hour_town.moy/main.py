@@ -11,7 +11,7 @@ MID_X, MID_Y = ((300, 563) if WIDE else (418, 704)) if UPRIGHT else ((800, 262) 
 TILT = -4 if UPRIGHT else -6    # how the town is turned: 256 is once round
 SQUARE, RAILS, EDGE = (236, 321, 450) if UPRIGHT else (200, 280, 398)
 BRIDGE = 79 if UPRIGHT else 83
-CHIMNEYS = {(1024, 600): ((838, 325), (964, 136)), (1280, 800): ((986, 397), (1112, 208)), (800, 1280): ((628, 870), (786, 691)), (600, 1024): ((510, 729), (340, 928))}[(W, H)]
+CHIMNEYS = {(1024, 600): ((838, 325), (964, 136)), (1280, 800): ((986, 397), (1112, 208)), (800, 1280): ((628, 870), (786, 691)), (600, 1024): ((510, 729), (340, 928))}.get((W, H), ())
 
 PEOPLE = 6                      # on the square
 STROLLERS = 3                   # along the water
@@ -275,3 +275,8 @@ def _draw():
                 pal(1, FEATHERS[i // 3][0])
                 pal(2, FEATHERS[i // 3][1])
             pigeon(i, XS[BIRDS + i], YS[BIRDS + i])
+
+
+if moybyte.picture is None:     # Play in the Editor has no picture to move: a still of it
+    def _draw():
+        spr(image("still"), 0, 0)

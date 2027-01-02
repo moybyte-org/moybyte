@@ -1267,7 +1267,10 @@ one's that says so (below).
   said once, in the log and as the Editor's error where the cart is open. It
   is written in Python, and because its code runs it asks before the first
   time and is under the crash guard, as every wallpaper cart is
-  (`runtime/system/living_sprites.py`).
+  (`runtime/system/living_sprites.py`). The Editor's Play runs the cart on the
+  game canvas, 320x240 and without the picture: `moybyte.picture` is `None`
+  there, and the official ones draw `images/still.moyimg`, a still in the
+  console's own colours.
 - **A wallpaper cart runs on its own runtime.** A Python cart's code runs in
   the namespace `make_api` builds for it; a Lua or compiled (`"runtime":
   "wasm"`) cart, or a native one, is started by the factory `ws.runtimes`

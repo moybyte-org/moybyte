@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 1,
+  "version": 2,
   "title": "The Hour Town",
   "id": "moybyte.the_hour_town",
   "runtime": "python",
