@@ -1483,7 +1483,8 @@ class EditorApp:
         p.saver_wait()
         if self._tab_was is not None:
             return                      # behind another cart: `come_back` reads them
-        waits = set(p.unsaved).union(history.owed_files(), *[
+        waits = set(p.unsaved)
+        waits.update(history.owed_files(), *[
             history.tab_files(t) or () for t in self.unsaved() if mine or not self._under(t, moved)])
         read = history.readable(moved, waits) if waits else None
         history.reload_files(read)
