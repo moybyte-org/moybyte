@@ -194,7 +194,8 @@ def in_ram(ws):
         if moy_carts.source_text(p.cart, n) is not None:
             out["code:" + n] = moy_carts.source_text(p.cart, n)
     main = p.cart.get("main", "main.py")
-    if front and main in ws.history.owed_files():           # undone, and not written yet
+    if front and main in ws.history.owed_files() or main in p.unsaved and p.left_blocks():
+        # undone and not written yet, or typed in a game of blocks and refused
         out["code:" + main] = moy_carts.source_text(p.cart, main)
     if ws.editor is not None and not ws.editor.read_only:
         out["code:" + ws.text.code_file_name()] = ws.editor.text()
@@ -553,7 +554,7 @@ class Run:
         """Another writes a file of the game (a cable, the page): after the pause, or while an edit or an undo
         waits for its save. One in the same file is asked about, and either answer is given. On a full card it
         comes with room again: what a refused change kept from being read is read then."""
-        ws, r, full = self.ws, random.Random(seed), self.room.full
+        ws, r, full, late = self.ws, random.Random(seed), self.room.full, False
         settled = r.random() < .5
         if settled:
             ws.editor_app.save_current()
@@ -638,7 +639,9 @@ class Run:
                 ws.confirm.picked(1)
                 if k == "paint":
                     want["flags"] = theirs["flags"]     # the tab's other file
+                late = full
             frames(ws, 3)
+            late = late and ws.run.project.unread
         if full:
             self.room.full = False
             self.pause()
@@ -651,6 +654,8 @@ class Run:
         for t in self.tabs:
             self.tab(t)
         got = on_card(self.path)
+        if late and dict(got, **in_ram(ws)).get(k) == mine.get(k):
+            want = mine         # the new one, picked while another refused change kept it from being read: not yet kept
         differ(want, dict(got, **in_ram(ws)), "the Editor after another wrote %s (%s)" % (name, where), self.made(got))
 
     def pause(self):
