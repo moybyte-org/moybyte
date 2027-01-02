@@ -42,6 +42,11 @@ as they were first, so Redo comes back to them. A step is shown from its texts
 written at the tab's quiet moment or before anything else is (`settle`): a card
 takes longer to write one than a press may.
 
+A change the store refused is in RAM alone, and (2) has no step of it: no walk
+goes past one (`_held_back`), and the arrow is dark till it is saved. What
+something else wrote into a file since the Editor read it is a step of (2)
+before a save goes over it (`_Step._meet`, project_store.py).
+
 ## The walk is SCOPED to the active tab's files
 
 `active_tab_files()` is the #111 owner decision: the journal walk sees only the
