@@ -8,10 +8,19 @@ from pathlib import Path
 import pytest
 
 from runtime import moy_journal
+from runtime.audio import AudioBank
 from tests.junior_child import Child
 from tests.store_room import Room
 from tests.test_editor_unsaved import EDITS, _again, _cart, _desk, _quiet
 from tests.test_undo_everywhere import _boot, _frames, _fresh, _holds, _show
+
+
+def _heard_and_seen(ws):
+    """The drawings, the map, the actors and the sounds in the game's files,
+    one that is not there as the empty one."""
+    now = _holds(ws)
+    return [set(now["sprites"]) <= set("0\n "), set(now["map"].split("\n", 1)[-1]) <= set("0\n "),
+            now["scenes"], now["sounds"] or AudioBank.default().to_dict()]
 
 
 def _home(ws):
@@ -58,6 +67,45 @@ def test_a_refused_change_is_there_when_its_game_is_opened_again(tmp_path, monke
     _frames(ws)
     now = _holds(ws)
     assert [k for k in was if now[k] != was[k] and k != "files"], "the change is gone"
+
+
+@pytest.mark.parametrize("presses", [["undo"], ["undo", "redo"], ["undo", "redo", "undo"]], ids="-".join)
+@pytest.mark.parametrize("saved", [0, 1])
+@pytest.mark.parametrize("tab", ["paint", "map", "scene", "music"])
+def test_the_first_of_a_kind_undone_on_a_full_card_stays_undone(tmp_path, monkeypatch, tab, saved, presses):
+    """A game's first drawing, tile, actor or note, which made its file: undone
+    (and done again), `saved` of the presses before the card is full, the game
+    left, and opened again once there is room."""
+    room = Room(monkeypatch)
+    ws = _fresh(tmp_path, "py")
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    states = [_heard_and_seen(ws)]
+    EDITS[tab](ws)
+    _quiet(ws)
+    states.append(_heard_and_seen(ws))
+    assert states[0] != states[1]
+    _home(ws)                               # the walk is the journal's
+    _frames(ws)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    for n, press in enumerate(presses):
+        if n == saved:
+            _quiet(ws)
+            room.full = True
+        assert getattr(ws.history, press)()
+    _home(ws)
+    _frames(ws)
+    room.full = False
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _quiet(ws)
+    assert not ws.run.project.unsaved
+    _home(ws)
+    _frames(ws)
+    assert _heard_and_seen(ws) == states[presses[-1] == "redo"]
 
 
 @pytest.mark.parametrize("full", ["as it is saved", "since before its tile"])
@@ -196,6 +244,39 @@ def test_undo_in_junior_takes_what_was_refused_alone_once_it_is_saved(tmp_path, 
     c.frames(3)
     c.fresh()
     assert c.differ(second, c.game()) == ""
+
+
+@pytest.mark.parametrize("presses", ["u", "ur", "uru"])
+@pytest.mark.parametrize("saved", [0, 1])
+@pytest.mark.parametrize("what", ["draw", "backdrop", "rule"])
+def test_undo_in_junior_on_a_full_card_is_kept_as_it_was_left(tmp_path, monkeypatch, what, saved, presses):
+    room = Room(monkeypatch)
+    c = Child(tmp_path, "hand", "new")
+    c.ws.keep_everything()
+    states = [c.game()]
+    getattr(c, "do_" + what)(402, 501, 607)
+    c.ws.keep_everything()
+    states.append(c.game())
+    c.ws.home.go_home()
+    c.frames(3)
+    c.reopen()
+    for n, press in enumerate(presses):
+        if n == saved:
+            c.ws.keep_everything()
+            room.full = True
+        assert c.j.undo(press == "r")
+        c.frames(2)
+    c.ws.home.go_home()
+    c.frames(3)
+    room.full = False
+    c.ws.cart_error = None
+    c.reopen()
+    assert c.ws.keep_everything() == [] and not c.ws.run.project.unsaved
+    c.frames(4)
+    c.ws.home.go_home()
+    c.frames(3)
+    c.fresh()
+    assert c.differ(states[presses[-1] == "r"], c.game()) == ""
 
 
 @pytest.fixture

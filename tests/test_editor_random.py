@@ -615,11 +615,16 @@ class Run:
         elif where == "home":
             ws.open_in_editor(cart_of(ws))
         elif where == "beside":
+            asked = ws.editor_app.asked
             ws.wm.move_focus("menu")
             frames(ws, 1)
+            if asked and not ws.editor_app.asked:       # gone back to with no answer: the person's stays
+                want = mine
             if ws.confirm.open:
                 ws.confirm.cancel()
             if r.random() < .5 or ws.editor_app.strayed():      # its window closed, and the game opened again
+                if ws.editor_app.asked:
+                    want = mine
                 ws.wm.close_window_kind("menu")
                 ws.open_in_editor(cart_of(ws))
         frames(ws, 3)
@@ -894,7 +899,8 @@ def _told(mp, wrong):
         if hist.sure():
             path = self.cart["path"]
             for f, text in files:
-                if f not in ("scenes", "manifest.json") and not f.endswith(".pcm"):
+                if f != "manifest.json" and not f.endswith(".pcm") and moy_journal.journal_snap(path, max(
+                        [e["seq"] for e in moy_journal.journal_list(path, f)] or [0])) is not None:
                     was = self._step_text(path, f, step)
                     if not self._same_page(f, text, was):
                         wrong.append("step %s of %s is not the page's" % (step, f))

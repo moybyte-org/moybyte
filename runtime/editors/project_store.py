@@ -1920,10 +1920,10 @@ class ProjectStore:
         """`files`, which something else wrote, as the Editor holds them: a
         step of Undo each (the sprites and their flags one), over what was
         written. One that is new, or not read since the game was opened,
-        stays as it was written."""
+        stays as it was written, but for one the store refused."""
         cart, ws = self.cart, self.ws
         pair = ("blocks.json", cart.get("main", "main.py"))
-        files = files.intersection(self._seen or ())
+        files = files.intersection(set(self._seen or ()).union(self.unsaved))
         if (cart.get("blocks") is not None and not cart.get("graduated")
                 and not files.isdisjoint(pair)):
             self.commit_blocks(cart["blocks"])      # and its code after it
@@ -1932,7 +1932,7 @@ class ProjectStore:
         for f in sorted(files):
             folder, _, name = f.rpartition("/")
             name = name.rpartition(".")[0]
-            text = None
+            text, gone = None, False
             if f == "sprites.moygfx":
                 text = self._sheet.to_hex() if self._sheet is not None else None
             elif f == "flags.moyflags":
@@ -1945,6 +1945,7 @@ class ProjectStore:
                 text = tree_text(self._bank.to_dict()) if self._bank is not None else None
             elif folder == "images":
                 text = (self.images or {}).get(name)
+                gone = text is None and f in self.unsaved       # its first one undone
             elif folder == "scenes":
                 raw = self._scenes.raw(name) if self._scenes is not None else None
                 if raw is not None:
@@ -1956,7 +1957,7 @@ class ProjectStore:
                     self.commit_code(src, f, quiet=True, force=True)
             if text is not None and f in self.PAINT_FILES:
                 art.append((f, text, True))         # ("" a blank one, which is no less the person's)
-            elif text is not None:
+            elif text is not None or gone:
                 self._commit_asset("your changes", [(f, text, True)], None,
                                    self.owe(f, lambda f=f: self.keep_mine({f})))
         if art:
