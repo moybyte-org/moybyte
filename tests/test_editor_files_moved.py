@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime import host_app
+from runtime import host_app, iconsets
 from tests.test_editor_unsaved import _desk, _quiet
 from tests.test_undo_everywhere import (_block, _cards, _cart, _doc, _frames, _fresh, _holds, _idle,
                                         _pitch, _place, _put, _show, _stroke, _type)
@@ -125,6 +125,7 @@ def test_a_change_in_the_pushed_file_is_asked_about(tmp_path, desk, how):
     _type(ws)
     _push(ws, d, main_py=PUSHED)
     assert ws.confirm.open and ws.confirm.verb == "choose"
+    assert None not in map(iconsets.slot_of, ws.confirm.icons), "each answer has its picture"
     _quiet(ws)
     assert (d / "main.py").read_text() == PUSHED, "no save before the answer"
     how(ws)

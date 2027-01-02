@@ -1426,7 +1426,7 @@ class EditorApp:
         if not p.read_only and (moved.intersection(p.unsaved) or moved.intersection(held)
                                 or any(self._under(t, moved) for t in self.unsaved())):
             self.asked = moved
-            ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "file"),
+            ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "doc"),
                               lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
         elif self._tab_was is None:     # (else `come_back` asks again)
             self._take_files(moved, False)
