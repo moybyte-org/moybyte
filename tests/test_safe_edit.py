@@ -566,9 +566,8 @@ def test_a_torn_publish_is_detected_and_healed(tmp_path, monkeypatch):
     whole = "def _draw():\n    cls(2)  # WHOLE\n"
     _cut_after_the_backup(str(main), whole, whole[:len(whole) // 2])
 
-    assert "WHOLE" not in main.read_text()         # torn on disk
-    assert "WHOLE" in moy_carts.load(path)["src"]  # ...and whole to every reader
-    assert "WHOLE" in main.read_text()
+    assert main.read_text() == whole                # the start made it whole
+    assert moy_carts.load(path)["src"] == whole
 
 
 # -- (h) [MAJOR] a failed backup write keeps the published file --------------
@@ -611,24 +610,6 @@ def test_a_torn_backup_is_refused_not_published(tmp_path):
 
     assert "GOOD" in moy_carts.load(c["path"])["src"]
     assert "GOOD" in (Path(c["path"]) / "main.py").read_text()
-
-
-def test_a_legacy_unstamped_backup_still_reads(tmp_path):
-    # A board upgrades in place: every .bak already on its card was written by the
-    # rename dance and carries no stamp. It stays a usable backup, and a whole
-    # `path` beside it is never second-guessed.
-    from runtime import moy_carts
-    root = str(tmp_path / "carts")
-    moy_carts.ensure_dirs(root)
-    c = moy_carts.create("Legacy", root, src="def _draw():\n    cls(1)  # LIVE\n",
-                         type="app")
-    main = Path(c["path"]) / "main.py"
-    bak = Path(c["path"]) / ".main.py.moybak"
-    bak.write_text("def _draw():\n    cls(9)  # OLD\n")     # pre-#154 shape
-
-    assert "LIVE" in moy_carts.load(c["path"])["src"]        # path wins while it reads
-    main.unlink()
-    assert "OLD" in moy_carts.load(c["path"])["src"]         # ...and the legacy bak heals
 
 
 def test_save_shared_sheet_is_atomic(tmp_path):

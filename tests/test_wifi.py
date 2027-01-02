@@ -212,17 +212,15 @@ def _two_saved(tmp_path):
     return carts
 
 
-def test_a_store_lost_in_the_write_window_is_recovered_not_reported_empty(tmp_path):
-    """_write_atomic rotates the good file to its backup and then publishes the new one.
-    A crash between those two renames leaves NO store -- and the previous good copy
-    right beside it. The loader must find it."""
+def test_a_store_that_is_gone_is_recovered_from_its_backup_not_reported_empty(tmp_path):
+    """The file gone and the save's whole copy right beside it: the loader must
+    find it."""
     import os
     from runtime import moy_carts
 
     carts = _two_saved(tmp_path)
     p = moy_carts.wifi_store_path(carts)
-    os.remove(_bak_path(p))
-    os.rename(p, _bak_path(p))            # exactly the state the window leaves
+    os.remove(p)
 
     assert [n["ssid"] for n in moy_carts.load_wifi(carts)] == ["Work", "Home"]
     # ... and the recovery is HEALED back onto disk, not re-derived every read:
@@ -381,8 +379,7 @@ def test_an_unreadable_store_does_not_blank_the_saved_password(tmp_path):
     w.connect("Work", "workpw")
 
     p = moy_carts.wifi_store_path(carts)
-    os.remove(_bak_path(p))
-    os.rename(p, _bak_path(p))             # the write window, mid-session
+    os.remove(p)                         # gone, mid-session
     assert sorted(w.known()) == ["Home", "Work"]
 
     w.connect("Home", "")                # the panel's known-network reconnect

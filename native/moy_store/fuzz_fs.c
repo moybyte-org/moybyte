@@ -556,14 +556,18 @@ static void run_cat(const uint8_t *data, size_t size) {
 #define DEST "/carts/a.moy/.journal/0001.snap"
 #define DEST_HERE "/carts/a.moy/0001.snap"
 
-#define NCASES 36
+#define FILE_C "/carts/a.moy/map.moymap"
+#define FILE_D "/carts/a.moy/config.json"
+
+#define NCASES 40
 #define SAVE_CASE 28                    // a compiled cart's written file (moy_files.h)
 #define MOVE_CASE 29                    // a folder moved into another
 #define AGAIN(c) ((c) <= 6 || (c) == SAVE_CASE) // writes that may run twice
 #define NAMES(c) ((c) == 2 || (c) == SAVE_CASE || (c) == MOVE_CASE) // two names of one file while it lasts
 #define UF_CASE(c) ((c) >= 12 && (c) <= 15)
 #define PM_CASE(c) ((c) >= 16 && (c) <= 21)
-#define JR_CASE(c) (((c) >= 22 && (c) <= 27) || (c) >= 34)
+#define JR_CASE(c) (((c) >= 22 && (c) <= 27) || (c) == 34 || (c) == 35)
+#define TWO_CASE(c) ((c) >= 36)         // two files saved, and read by who never heals
 #define ONE_CASE(c) ((c) >= 30 && (c) <= 33)         // a journal of one file
 
 static char v1[3000], v2[3000];
@@ -1246,6 +1250,99 @@ static void move_verify(void) {
     CHECK(at == 1 || (at == 2 && !SETTLES));
 }
 
+// -- two saves of two files: cases 36 to 39 -------------------------------------------
+//
+// One marker, two files: whatever a cut, a second cut in the start after it or
+// a refused write leaves, the next start makes both whole before anything else
+// under the root is read or saved, for a reader that reads the file alone (the
+// cart loader's), and it writes nothing where both are whole.
+
+// v2 in pieces of 512 bytes, another file saved between two of the live file's.
+typedef struct {
+    moy_fs_src_t s;
+    size_t at;
+    int pass;
+} between_t;
+
+static size_t between_next(moy_fs_src_t *src, const char **p) {
+    between_t *b = (between_t *)src;
+    size_t left = n2 - b->at;
+    left = left < 512u ? left : 512u;
+    if (b->pass == 3 && b->at == 512u) {
+        moy_fs_publish(FILE_C, v2, n2);
+    }
+    *p = v2 + b->at;
+    b->at += left;
+    return left;
+}
+
+static void between_rewind(moy_fs_src_t *src) {
+    between_t *b = (between_t *)src;
+    b->at = 0;
+    b->pass++;
+}
+
+static void two_before(void) {
+    if (scase != 39) {
+        CHECK(moy_fs_publish(FILE_C, v1, n1) == 0);
+    }
+    CHECK(moy_fs_publish(FILE_D, "{}", 2) == 0);
+}
+
+static void two_sequence(void) {
+    if (scase == 38) {
+        between_t b = { { between_next, between_rewind }, 0, 0 };
+        moy_fs_publish_from(FILE_A, &b.s);
+    } else if (scase == 39) {
+        moy_fs_publish(FILE_C, v2, n2);
+        moy_fs_publish(FILE_A, v2, n2);
+    } else {
+        moy_fs_publish(FILE_A, v2, n2);
+        moy_fs_publish(FILE_C, v2, n2);
+    }
+}
+
+// 1 whole, 0 torn, -1 not there.
+static int plain(const char *path) {
+    moy_buf_t b;
+    int rc = moy_fs_read_file(path, (size_t)-1, &b);
+    if (rc != 0) {
+        CHECK(rc == MOY_ENOENT);
+        return -1;
+    }
+    int is = same(&b, v1, n1) || same(&b, v2, n2);
+    moy_buf_free(&b);
+    return is;
+}
+
+// What a start does before it reads a cart.
+static void two_start(void) {
+    moy_fs_root(ROOT);
+    if (scase == 37) {                  // another file read, and one saved
+        moy_buf_t b;
+        if (moy_fs_read(FILE_D, NULL, &b) == 0) {
+            moy_buf_free(&b);
+        }
+        moy_fs_publish(FILE_D, "{}", 2);
+    }
+}
+
+static void two_verify(void) {
+    moy_buf_t b;
+    CHECK(moy_fs_read_file(FILE_D, (size_t)-1, &b) == 0);
+    int is = b.n == 2u && plain(FILE_A) == 1 && plain(FILE_C) == 1;
+    moy_buf_free(&b);
+    long was = writes;
+    moy_fs_root(ROOT);
+    CHECK(!is || writes == was);
+    two_start();
+    CHECK(plain(FILE_A) == 1);
+    CHECK(plain(FILE_C) == 1 || (scase == 39 && plain(FILE_C) == -1));
+    CHECK(moy_fs_publish(FILE_D, "{}", 2) == 0);
+    CHECK(moy_fs_publish(FILE_C, v2, n2) == 0);
+    CHECK(plain(FILE_A) == 1 && plain(FILE_C) == 1);
+}
+
 static void before(int with_v1) {
     format();
     mount();
@@ -1295,6 +1392,9 @@ static void before(int with_v1) {
     if (ONE_CASE(scase)) {
         one_before();
     }
+    if (TWO_CASE(scase)) {
+        two_before();
+    }
     if (scase == SAVE_CASE) {
         save_write(v1, n1);
     }
@@ -1321,6 +1421,8 @@ static void before(int with_v1) {
 //   28 a compiled cart's save over its last  29 a folder moved into another
 //   30 two saves of one file, journaled   31 the two after an undo   32 an undo   33 a redo
 //   34 the save of three files after an undo   35 that by the store's saver, file by file
+//   36 two files saved   37 a third read and saved after the cut   38 the second in the
+//   middle of the first's write   39 the first a new file
 static void sequence(void) {
     if (scase != 1) {
         moy_fs_root(ROOT);
@@ -1335,6 +1437,10 @@ static void sequence(void) {
     }
     if (ONE_CASE(scase)) {
         one_sequence();
+        return;
+    }
+    if (TWO_CASE(scase)) {
+        two_sequence();
         return;
     }
     if (scase == SAVE_CASE) {
@@ -1407,12 +1513,14 @@ static void pads_verify(const char *dir) {
 static void verify(int had_v1) {
     mount();
     sound();
-    if (scase != 1) {
+    if (scase != 1 && !TWO_CASE(scase)) {
         moy_fs_root(ROOT);
     }
     moy_buf_t b;
     if (scase == SAVE_CASE) {
         save_verify();
+    } else if (TWO_CASE(scase)) {
+        two_verify();
     } else if (PM_CASE(scase)) {
         pm_verify();
     } else if (JR_CASE(scase)) {
@@ -1558,6 +1666,9 @@ static void cut_twice(int had_v1) {
         if (scase == SAVE_CASE) {
             moy_files_close(moy_files_open(JCART));
         }
+        if (TWO_CASE(scase)) {
+            two_start();
+        }
         cut_at = -1;
         unmount_cold();
         verify(had_v1);
@@ -1649,7 +1760,7 @@ static long every_cut(void) {
         if (lies != 0) {
             lie();
         }
-        if (CARD && NAMES(scase)) {
+        if (CARD && (NAMES(scase) || TWO_CASE(scase))) {
             cut_twice(had_v1);
         } else {
             verify(had_v1);
@@ -1661,7 +1772,7 @@ static long every_cut(void) {
             verify(had_v1);
         }
     }
-    return total + 1 + (CARD && NAMES(scase) ? every_refusal(had_v1, total) : 0);
+    return total + 1 + (CARD && (NAMES(scase) || TWO_CASE(scase)) ? every_refusal(had_v1, total) : 0);
 }
 
 // A card with a pair of names and no room, then one that takes no write: each

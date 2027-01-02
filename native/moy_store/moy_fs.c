@@ -12,15 +12,20 @@
 #define PUBLISH "/.publish"
 #define HEAD_MAX 1100u      // the longest marker or stamp line read
 
-enum { MARK_UNREAD = 0, MARK_NONE = 1, MARK_SET = 2 };
+// A save the marker names: none while `len` is 0.
+typedef struct {
+    char *path;             // kept, `cap` bytes, NUL-ended
+    size_t len, cap;
+    uint32_t chars, crc;
+    uint8_t whole;          // the file is known to hold it, or nothing can finish it
+    uint8_t busy;           // it is being written (the saver lets the lock go between two pieces)
+} mark_t;
 
 typedef struct {
     char *root;             // keep-allocated, len + 1
     size_t len;
-    uint8_t state;
-    char *mpath;            // the marker's path while MARK_SET: mcap bytes, kept
-    size_t mlen, mcap;
-    uint32_t chars, crc;
+    uint8_t read;           // the marker was read since the boot
+    mark_t m[2];            // its lines: the last save, and an earlier one still owed
 } root_t;
 
 static root_t *roots;       // MOY_FS_ROOTS entries, longest root first
@@ -433,7 +438,7 @@ static int rename2(const char *src, const char *dst, int replace) {
 }
 
 // `name` away where it is a second name of `keep`'s bytes (moy_vol_untwin).
-static void untwin(const char *keep, const char *name) {
+void moy_fs_untwin(const char *keep, const char *name) {
     moy_vol_t a, b;
     const char *ra, *rb;
     if (resolve(keep, &a, &ra) == 0 && resolve(name, &b, &rb) == 0 && a.fs == b.fs) {
@@ -445,22 +450,41 @@ int moy_fs_rename(const char *src, const char *dst) {
     return rename2(src, dst, 0);
 }
 
+static mark_t *mark_of(const char *path);
+
+// `tmp` over `path` in one step.
+static int replace(const char *tmp, const char *path) {
+    int rc = rename2(tmp, path, 1);
+    if (rc != 0) {
+        moy_vol_t v, w;
+        const char *rt, *rp;
+        if (resolve(tmp, &v, &rt) == 0 && resolve(path, &w, &rp) == 0) {
+            moy_vol_give_up(&v, rt, rp);
+        }
+    }
+    return rc;
+}
+
+int moy_fs_replace(const char *tmp, const char *path) {
+    moy_fs_forget_bak(path);            // of the text this one takes the place of
+    return replace(tmp, path);
+}
+
 int moy_fs_write_bytes(const char *path, const void *data, size_t n) {
     size_t tn;
     char *tmp = join(path, strlen(path), ".tmp", &tn);
     if (tmp == NULL) {
         return MOY_ENOMEM;
     }
-    untwin(path, tmp);
+    moy_fs_untwin(path, tmp);
     int rc = moy_fs_write(tmp, data, n);
     if (rc != 0) {
         moy_fs_remove(tmp);         // no staging file outlives a refused write
-    } else if ((rc = rename2(tmp, path, 1)) != 0) {
-        moy_vol_t v, w;
-        const char *rt, *rp;
-        if (resolve(tmp, &v, &rt) == 0 && resolve(path, &w, &rp) == 0) {
-            moy_vol_give_up(&v, rt, rp);
+    } else {
+        if (mark_of(path) != NULL) {
+            moy_fs_forget_bak(path);    // a publish's: what comes may be the start of it
         }
+        rc = replace(tmp, path);
     }
     moy_store_free(tmp, tn);
     return rc;
@@ -468,41 +492,46 @@ int moy_fs_write_bytes(const char *path, const void *data, size_t n) {
 
 // -- the marker -----------------------------------------------------------------
 
-// The marker's path lives in one block made with its root and grown only for
-// a longer path: made again at every save, it was a small block that lasts,
-// made while a batch's buffer was live.
+// The path of the last save lives in one block made with its root and grown
+// only for a longer path: made again at every save, it was a small block that
+// lasts, made while a batch's buffer was live.
 #define MARK_PATH_KEEP 160u
 
-static void drop_mark(root_t *r) {
-    r->mlen = 0;
-}
-
-static void free_mark(root_t *r) {
-    if (r->mpath != NULL) {
-        moy_store_free(r->mpath, r->mcap);
+static void free_marks(root_t *r) {
+    for (int i = 0; i < 2; i++) {
+        if (r->m[i].path != NULL) {
+            moy_store_free(r->m[i].path, r->m[i].cap);
+        }
     }
-    r->mpath = NULL;
-    r->mlen = r->mcap = 0;
+    memset(r->m, 0, sizeof r->m);
 }
 
-static void set_mark(root_t *r, const char *path, size_t plen, uint32_t chars,
-                     uint32_t crc) {
-    if (plen + 1u > r->mcap) {
-        free_mark(r);
-        size_t cap = plen + 1u > MARK_PATH_KEEP ? plen + 1u : MARK_PATH_KEEP;
-        r->mpath = moy_store_keep(cap);
-        if (r->mpath == NULL) {
-            r->state = MARK_NONE;
+static void set_mark(mark_t *m, const char *path, size_t plen, uint32_t chars, uint32_t crc) {
+    m->len = 0;
+    m->whole = m->busy = 0;
+    if (plen + 1u > m->cap) {
+        if (m->path != NULL) {
+            moy_store_free(m->path, m->cap);
+        }
+        m->cap = plen + 1u > MARK_PATH_KEEP ? plen + 1u : MARK_PATH_KEEP;
+        m->path = moy_store_keep(m->cap);
+        if (m->path == NULL) {
+            m->cap = 0;
             return;
         }
-        r->mcap = cap;
     }
-    memcpy(r->mpath, path, plen);
-    r->mlen = plen;
-    r->chars = chars;
-    r->crc = crc;
-    r->state = MARK_SET;
+    memcpy(m->path, path, plen);
+    m->path[plen] = 0;
+    m->len = plen;
+    m->chars = chars;
+    m->crc = crc;
 }
+
+static int names(const mark_t *m, const char *path) {
+    return m->len != 0 && strcmp(m->path, path) == 0;
+}
+
+static void load_mark(root_t *r);
 
 int moy_fs_root(const char *root) {
     size_t len = strlen(root);
@@ -538,8 +567,8 @@ int moy_fs_root(const char *root) {
         }
         memcpy(r.root, root, len);
         r.len = len;
-        r.mpath = moy_store_keep(MARK_PATH_KEEP);   // with the root; a save makes none
-        r.mcap = r.mpath != NULL ? MARK_PATH_KEEP : 0;
+        r.m[0].path = moy_store_keep(MARK_PATH_KEEP);   // with the root; a save makes none
+        r.m[0].cap = r.m[0].path != NULL ? MARK_PATH_KEEP : 0;
     }
     // The newest goes first, then a stable sort by length, longest first: an
     // insertion at the first root no longer than it.
@@ -550,23 +579,24 @@ int moy_fs_root(const char *root) {
     if (nroots == MOY_FS_ROOTS) {           // the shortest falls off
         root_t *last = &roots[nroots - 1];
         if (k == nroots) {
-            free_mark(&r);
+            free_marks(&r);
             moy_store_free(r.root, r.len + 1u);
             return 0;
         }
-        free_mark(last);
+        free_marks(last);
         moy_store_free(last->root, last->len + 1u);
         nroots--;
     }
     memmove(&roots[k + 1], &roots[k], (size_t)(nroots - k) * sizeof(root_t));
     roots[k] = r;
     nroots++;
+    load_mark(&roots[k]);
     return 0;
 }
 
 void moy_fs_roots_clear(void) {
     for (int i = 0; i < nroots; i++) {
-        free_mark(&roots[i]);
+        free_marks(&roots[i]);
         moy_store_free(roots[i].root, roots[i].len + 1u);
     }
     nroots = 0;
@@ -587,36 +617,28 @@ static root_t *root_for(const char *path) {
     return NULL;
 }
 
-static void load_mark(root_t *r) {
-    if (r->state != MARK_UNREAD) {
-        return;
-    }
-    r->state = MARK_NONE;
-    size_t pn;
-    char *p = join(r->root, r->len, PUBLISH, &pn);
-    char *line = moy_store_alloc(HEAD_MAX);
-    size_t n;
-    if (p != NULL && line != NULL && read_head(p, line, &n) == 0) {
-        uint32_t chars, crc;
-        const char *mp;
-        size_t ml;
-        if (parse_mark(line, n, &chars, &crc, &mp, &ml)) {
-            set_mark(r, mp, ml, chars, crc);
+// The mark `path` has under its root, or NULL.
+static mark_t *mark_of(const char *path) {
+    root_t *r = root_for(path);
+    for (int i = 0; r != NULL && i < 2; i++) {
+        if (names(&r->m[i], path)) {
+            return &r->m[i];
         }
     }
-    if (line != NULL) {
-        moy_store_free(line, HEAD_MAX);
-    }
-    if (p != NULL) {
-        moy_store_free(p, pn);
-    }
+    return NULL;
 }
 
 void moy_fs_unmark(const char *path) {
-    root_t *r = root_for(path);
-    if (r != NULL) {
-        drop_mark(r);
-        r->state = MARK_NONE;
+    mark_t *m = mark_of(path);
+    if (m != NULL) {
+        m->len = 0;
+    }
+}
+
+static void set_whole(const char *path, int whole) {
+    mark_t *m = mark_of(path);
+    if (m != NULL) {
+        m->whole = whole != 0;
     }
 }
 
@@ -674,18 +696,21 @@ static int stamp_for(const char *path, uint32_t *chars, uint32_t *crc) {
         return moy_fs_bak_stamp(path, chars, crc);
     }
     load_mark(r);
-    if (r->state != MARK_SET || r->mlen != strlen(path)
-        || memcmp(r->mpath, path, r->mlen) != 0) {
+    const mark_t *m = mark_of(path);
+    if (m == NULL) {
         return 0;
     }
-    *chars = r->chars;
-    *crc = r->crc;
+    *chars = m->chars;
+    *crc = m->crc;
     return 1;
 }
 
 // -- the crash-safe write and its readers ---------------------------------------------
 
-int moy_fs_read_stamped(const char *path, moy_buf_t *out) {
+// The text of the stamped file at `path`: whole, and with `want`'s stamp
+// (NULL: with its own). MOY_FS_NONE otherwise, a file with no whole stamp line
+// among them.
+static int take_bak(const char *path, const uint32_t *want, moy_buf_t *out) {
     moy_buf_t b;
     if (moy_fs_read_file(path, (size_t)-1, &b) != 0) {
         return MOY_FS_NONE;
@@ -693,53 +718,11 @@ int moy_fs_read_stamped(const char *path, moy_buf_t *out) {
     const char *nl = memchr(b.p, '\n', b.n);
     size_t hn = nl ? (size_t)(nl - b.p) + 1u : b.n;
     uint32_t chars, crc;
-    if (!parse_stamp(b.p, hn, &chars, &crc)) {
-        if (b.n == 0) {             // made, and the power went before its stamp
-            moy_buf_free(&b);
-            return MOY_FS_NONE;
-        }
-        *out = b;                   // legacy: unstamped, whole
-        return 0;
-    }
-    if (!fits(b.p + hn, b.n - hn, chars, crc)) {
-        moy_buf_free(&b);
-        return MOY_FS_NONE;         // torn: refused, never published
-    }
-    moy_buf_t r = { moy_store_alloc(b.n - hn + 1u), b.n - hn };
-    if (r.p == NULL) {
-        moy_buf_free(&b);
-        return MOY_ENOMEM;
-    }
-    memcpy(r.p, b.p + hn, r.n);
-    moy_buf_free(&b);
-    *out = r;
-    return 0;
-}
-
-// The backup `bak`'s text as a read takes it: stamped whole with `want`'s
-// stamp (NULL: no stamp is expected), or, for a file that is `gone`, the
-// store's unstamped copy (the sync's rotation, moy_sync_apply.c).
-// MOY_FS_NONE otherwise.
-static int take_bak(const char *bak, const uint32_t *want, int gone, moy_buf_t *out) {
-    moy_buf_t b;
-    if (moy_fs_read_file(bak, (size_t)-1, &b) != 0) {
-        return MOY_FS_NONE;
-    }
-    const char *nl = memchr(b.p, '\n', b.n);
-    size_t hn = nl ? (size_t)(nl - b.p) + 1u : b.n;
-    uint32_t chars, crc;
-    if (!parse_stamp(b.p, hn, &chars, &crc)) {
-        if (!gone || b.n == 0) {
-            moy_buf_free(&b);
-            return MOY_FS_NONE;
-        }
-        *out = b;
-        return 0;
-    }
-    if (want == NULL || chars != want[0] || crc != want[1]
+    if (!parse_stamp(b.p, hn, &chars, &crc)
+        || (want != NULL && (chars != want[0] || crc != want[1]))
         || !fits(b.p + hn, b.n - hn, chars, crc)) {
         moy_buf_free(&b);
-        return MOY_FS_NONE;         // another save's, or torn
+        return MOY_FS_NONE;         // another save's, or torn: refused, never published
     }
     moy_buf_t r = { moy_store_alloc(b.n - hn + 1u), b.n - hn };
     if (r.p == NULL) {
@@ -752,17 +735,22 @@ static int take_bak(const char *bak, const uint32_t *want, int gone, moy_buf_t *
     return 0;
 }
 
-// The save a read of `path` expects (stamp_for), from its backup. `gone`:
-// the file could not be read.
-static int read_bak(const char *path, moy_buf_t *out, int gone) {
+int moy_fs_read_stamped(const char *path, moy_buf_t *out) {
+    return take_bak(path, NULL, out);
+}
+
+// The save a read of `path` expects (stamp_for), from its backup.
+static int read_bak(const char *path, moy_buf_t *out) {
     uint32_t want[2];
-    int known = stamp_for(path, &want[0], &want[1]);
     size_t bn;
+    if (!stamp_for(path, &want[0], &want[1])) {
+        return MOY_FS_NONE;
+    }
     char *bak = moy_fs_bak_path(path, &bn);
     if (bak == NULL) {
         return MOY_ENOMEM;
     }
-    int rc = take_bak(bak, known ? want : NULL, gone, out);
+    int rc = take_bak(bak, want, out);
     moy_store_free(bak, bn);
     return rc;
 }
@@ -776,45 +764,64 @@ void moy_fs_forget_bak(const char *path) {
     }
 }
 
+static int finish(mark_t *m);
+
+static int mark_line(char *at, size_t cap, const char *path, uint32_t chars, uint32_t crc) {
+    return snprintf(at, cap, STAMP "%lu %lu %s\n", (unsigned long)chars, (unsigned long)crc, path);
+}
+
 // The marker naming `path` and its stamp, best effort (a save whose marker
-// cannot be written publishes without detection).
+// cannot be written publishes without detection). The save it named is
+// finished first where it is not known whole, since only the marker says what
+// its backup is for; one that cannot be finished now keeps a line of its own.
 static void mark_publish(const char *path, size_t plen, uint32_t chars, uint32_t crc) {
     root_t *r = root_for(path);
     if (r == NULL) {
         return;
     }
-    if (r->state == MARK_UNREAD) {      // since the boot: the save it names may be cut, and
-        moy_buf_t b;                    // only a read under that name finishes it
-        load_mark(r);
-        if (r->state == MARK_SET && !(r->mlen == plen && memcmp(r->mpath, path, plen) == 0)
-            && moy_fs_read(r->mpath, NULL, &b) == 0) {
-            moy_buf_free(&b);
-        }
+    load_mark(r);
+    mark_t *last = &r->m[0], *owed = &r->m[1];
+    if (finish(owed) || names(owed, path)) {
+        owed->len = 0;
     }
-    size_t mn = r->len + sizeof(PUBLISH);
+    if (!finish(last) && !names(last, path)) {
+        mark_t t = *owed;
+        *owed = *last;
+        *last = t;
+    }
+    size_t mn = r->len + sizeof(PUBLISH), ln = plen + 32u, on = owed->len ? owed->len + 32u : 0u;
     char *mark = moy_store_alloc(mn);
-    char *line = moy_store_alloc(plen + 32u);
+    char *line = moy_store_alloc(ln + on);
     int rc = MOY_ENOMEM;
     if (mark != NULL && line != NULL) {
         memcpy(mark, r->root, r->len);
         memcpy(mark + r->len, PUBLISH, sizeof(PUBLISH));
-        int ln = snprintf(line, plen + 32u, STAMP "%lu %lu ",
-                          (unsigned long)chars, (unsigned long)crc);
-        memcpy(line + ln, path, plen);
-        line[ln + (int)plen] = '\n';
-        rc = moy_fs_write(mark, line, (size_t)ln + plen + 1u);
+        size_t n = (size_t)mark_line(line, ln, path, chars, crc);
+        if (on) {                       // whole or not at all: it has a save to lose
+            n += (size_t)mark_line(line + n, ln + on - n, owed->path, owed->chars, owed->crc);
+        }
+        rc = on ? moy_fs_write_bytes(mark, line, n) : moy_fs_write(mark, line, n);
     }
     if (line != NULL) {
-        moy_store_free(line, plen + 32u);
+        moy_store_free(line, ln + on);
     }
     if (mark != NULL) {
         moy_store_free(mark, mn);
     }
     if (rc == 0) {
-        set_mark(r, path, plen, chars, crc);
+        set_mark(last, path, plen, chars, crc);
+        last->busy = 1;
     } else {
-        drop_mark(r);
-        r->state = MARK_NONE;
+        last->len = 0;
+    }
+}
+
+// The save mark_publish began for `path` ended.
+static void mark_end(const char *path, int rc) {
+    mark_t *m = mark_of(path);
+    if (m != NULL) {
+        m->busy = 0;
+        m->whole = m->whole || rc == 0;
     }
 }
 
@@ -850,6 +857,10 @@ static int publish_bak(const char *path, moy_fs_src_t *src, uint32_t chars, uint
 
 int moy_fs_publish_bak(const char *path, const char *data, size_t n) {
     uint32_t chars, crc;
+    mark_t *m = mark_of(path);
+    if (m != NULL) {
+        finish(m);                      // the backup it may need is about to go
+    }
     moy_fs_stamp(data, n, &chars, &crc);
     flat_t f = flat(data, n);
     return publish_bak(path, &f.s, chars, crc);
@@ -862,7 +873,9 @@ int moy_fs_publish_mark(const char *path, const char *data, size_t n) {
         return moy_fs_publish(path, data, n);
     }
     mark_publish(path, strlen(path), chars, crc);
-    return moy_fs_write(path, data, n);
+    int rc = moy_fs_write(path, data, n);
+    mark_end(path, rc);
+    return rc;
 }
 
 // A save that fails on a file that was not there (a full volume's refusal)
@@ -879,6 +892,7 @@ int moy_fs_publish_from(const char *path, moy_fs_src_t *src) {
     if (rc == 0) {
         rc = write_src(path, NULL, 0, src);
     }
+    mark_end(path, rc);
     if (rc == MOY_EBUSY || (rc != 0 && !was)) {
         if (rc != MOY_EBUSY) {
             moy_fs_remove(path);
@@ -895,7 +909,7 @@ int moy_fs_publish(const char *path, const char *data, size_t n) {
 }
 
 static void heal(const char *path, const moy_buf_t *b) {
-    moy_fs_write(path, b->p, b->n);     // best effort
+    set_whole(path, moy_fs_write(path, b->p, b->n) == 0);   // best effort
 }
 
 static int read_in(const char *path, moy_vol_here_t *here, const char *name,
@@ -925,7 +939,7 @@ static int read_in(const char *path, moy_vol_here_t *here, const char *name,
     }
     moy_buf_t rec;
     if (rc != 0) {
-        if ((strict && rc != MOY_ENOENT) || read_bak(path, &rec, 1) != 0) {
+        if ((strict && rc != MOY_ENOENT) || read_bak(path, &rec) != 0) {
             return rc;              // the original error
         }
         if (rc == MOY_ENOENT) {     // else it is there: never written over unread
@@ -935,10 +949,14 @@ static int read_in(const char *path, moy_vol_here_t *here, const char *name,
         return 0;
     }
     uint32_t chars, crc;
-    if (!stamp_for(path, &chars, &crc) || fits(out->p, out->n, chars, crc)) {
+    if (!stamp_for(path, &chars, &crc)) {
         return 0;
     }
-    if (read_bak(path, &rec, 0) != 0) {
+    if (fits(out->p, out->n, chars, crc)) {
+        set_whole(path, 1);
+        return 0;
+    }
+    if (read_bak(path, &rec) != 0) {
         moy_fs_unmark(path);        // a torn backup: keep the file we can read
         return 0;
     }
@@ -1044,8 +1062,7 @@ static int pour(const char *path, uint32_t skip, moy_fs_sink_t *k, sum_t *s, int
 }
 
 // The backup `bak` as take_bak takes it, read over and never held: 0 and
-// where its text starts (*skip: past its stamp line, or 0 for the store's
-// unstamped copy of a file that is gone, `cmp` NULL), or MOY_FS_NONE. With
+// where its text starts (*skip: past its stamp line), or MOY_FS_NONE. With
 // `cmp`, *same says whether that text starts with the `cmp_n` bytes the file
 // `cmp` holds.
 static int bak_text(const char *bak, const uint32_t *want, uint32_t *skip,
@@ -1059,12 +1076,8 @@ static int bak_text(const char *bak, const uint32_t *want, uint32_t *skip,
     int rc = read_head(bak, line, &hn);
     int stamped = rc == 0 && parse_stamp(line, hn, &chars, &crc);
     moy_store_free(line, HEAD_MAX);
-    if (rc != 0 || hn == 0) {
-        return MOY_FS_NONE;         // none, or made and the power went before its stamp
-    }
     if (!stamped) {
-        *skip = 0;
-        return cmp == NULL ? 0 : MOY_FS_NONE;
+        return MOY_FS_NONE;         // none, or the power went before its stamp was whole
     }
     if (want == NULL || chars != want[0] || crc != want[1]) {
         return MOY_FS_NONE;         // another save's
@@ -1074,7 +1087,7 @@ static int bak_text(const char *bak, const uint32_t *want, uint32_t *skip,
     if (open_at(bak, MOY_VOL_READ, &f) != 0) {
         return MOY_FS_NONE;
     }
-    rc = *skip ? moy_vol_seek(f, *skip) : 0;
+    rc = moy_vol_seek(f, *skip);
     int differs = cmp == NULL || open_at(cmp, MOY_VOL_READ, &g) != 0;
     sum_t s = {0};
     char a[PIECE], b[PIECE];
@@ -1103,21 +1116,127 @@ static int bak_text(const char *bak, const uint32_t *want, uint32_t *skip,
     return 0;
 }
 
-// heal's copy, from the backup's text: best effort.
-static void heal_from(const char *bak, uint32_t skip, const char *path) {
+// heal's copy, from the backup's text: best effort, 0 once it is whole.
+static int heal_from(const char *bak, uint32_t skip, const char *path) {
     moy_vol_file_t *f, *h;
-    if (open_at(bak, MOY_VOL_READ, &f) != 0) {
-        return;
+    int rc = open_at(bak, MOY_VOL_READ, &f);
+    if (rc != 0) {
+        return rc;
     }
-    if ((skip == 0 || moy_vol_seek(f, skip) == 0) && open_at(path, MOY_VOL_WRITE, &h) == 0) {
+    rc = moy_vol_seek(f, skip);
+    if (rc == 0 && (rc = open_at(path, MOY_VOL_WRITE, &h)) == 0) {
         char a[PIECE];
         size_t got = 0;
-        while (moy_vol_read(f, a, sizeof a, &got) == 0 && got > 0
-               && moy_vol_write(h, a, got) == 0) {
+        while ((rc = moy_vol_read(f, a, sizeof a, &got)) == 0 && got > 0
+               && (rc = moy_vol_write(h, a, got)) == 0) {
         }
-        moy_vol_close(h);
+        int shut = moy_vol_close(h);
+        rc = rc ? rc : shut;
     }
     moy_vol_close(f);
+    set_whole(path, rc == 0);
+    return rc;
+}
+
+// The save `m` names, whole in its file: 1 where it is, or was made so from
+// its backup, or nothing can make it so; 0 while it is being written, and
+// where the memory or the medium refused. It holds no file's text. A file
+// that is not there was never begun, or was moved or deleted: it stays away,
+// since a write cut short leaves its file there, however short.
+static int finish(mark_t *m) {
+    if (m->len == 0 || m->whole) {
+        return 1;
+    }
+    if (m->busy) {
+        return 0;
+    }
+    moy_vol_file_t *f;
+    sum_t s = {0};
+    int rc = open_at(m->path, MOY_VOL_READ, &f), same = 0;
+    if (rc == 0) {
+        char a[PIECE];
+        size_t got = 0;
+        while ((rc = moy_vol_read(f, a, sizeof a, &got)) == 0 && got > 0) {
+            sum_add(&s, a, got);
+        }
+        moy_vol_close(f);
+    }
+    if (rc == 0 && (s.chars != m->chars || s.crc != m->crc)) {
+        uint32_t skip = 0, want[2] = { m->chars, m->crc };
+        size_t bn;
+        char *bak = moy_fs_bak_path(m->path, &bn);
+        rc = bak == NULL ? MOY_ENOMEM
+             : bak_text(bak, want, &skip, m->path, s.n, &same);
+        if (rc == 0 && (same || s.n == 0)) {
+            rc = heal_from(bak, skip, m->path);
+        } else if (rc != MOY_ENOMEM) {
+            rc = 0;                     // no backup of this save, or another's file
+        }
+        if (bak != NULL) {
+            moy_store_free(bak, bn);
+        }
+        m->whole = rc == 0;
+        return rc == 0;
+    }
+    m->whole = rc != MOY_ENOMEM;        // (one that will not read is not ours to write)
+    return m->whole;
+}
+
+// Whether the save `m` names may be torn, by two stats: its file as long as
+// its backup's text was written to the end, since a card's folder entry takes
+// the length when the file is closed. By one on littlefs, which replaces a
+// file whole: a new one alone is empty until then.
+static int looks_torn(const mark_t *m) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_stat_t st = {0}, sb;
+    size_t bn;
+    if (m->len == 0 || resolve(m->path, &v, &rest) != 0) {
+        return 0;
+    }
+    int rc = moy_vol_stat(&v, rest, &st);
+    if (v.kind == MOY_VOL_KIND_LFS2) {
+        return rc == 0 && st.size == 0 && m->chars != 0;
+    }
+    char *bak = moy_fs_bak_path(m->path, &bn);
+    int has = bak != NULL && moy_fs_stat(bak, &sb) == 0;
+    if (bak != NULL) {
+        moy_store_free(bak, bn);
+    }
+    int hn = snprintf(NULL, 0, STAMP "%lu %lu\n", (unsigned long)m->chars, (unsigned long)m->crc);
+    return rc == 0 && (bak == NULL || (has && st.size + (uint32_t)hn != sb.size));
+}
+
+// The marker read, once since the boot: as its root is registered, before any
+// file under it is read, so every reader finds the save it names whole.
+static void load_mark(root_t *r) {
+    if (r->read) {
+        return;
+    }
+    size_t pn;
+    char *p = join(r->root, r->len, PUBLISH, &pn);
+    moy_buf_t b = { NULL, 0 };
+    int rc = p == NULL ? MOY_ENOMEM : moy_fs_read_file(p, 2u * HEAD_MAX, &b);
+    r->read = rc != MOY_ENOMEM && rc != MOY_ENODEV;
+    size_t at = 0;
+    for (int i = 0; rc == 0 && i < 2 && at < b.n; i++) {
+        const char *nl = memchr(b.p + at, '\n', b.n - at), *mp;
+        size_t n = nl != NULL ? (size_t)(nl - b.p) + 1u - at : b.n - at, ml;
+        uint32_t chars, crc;
+        if (parse_mark(b.p + at, n, &chars, &crc, &mp, &ml)) {
+            set_mark(&r->m[i], mp, ml, chars, crc);
+        }
+        at += n;
+    }
+    moy_buf_free(&b);
+    if (p != NULL) {
+        moy_store_free(p, pn);
+    }
+    for (int i = 0; i < 2; i++) {
+        if (looks_torn(&r->m[i])) {
+            finish(&r->m[i]);
+        }
+    }
 }
 
 int moy_fs_read_into(const char *path, moy_fs_sink_t *k) {
@@ -1131,6 +1250,9 @@ int moy_fs_read_into(const char *path, moy_fs_sink_t *k) {
     uint32_t want[2];
     int known = stamp_for(path, &want[0], &want[1]);
     if (rc == 0 && (!known || (got.chars == want[0] && got.crc == want[1]))) {
+        if (known) {
+            set_whole(path, 1);
+        }
         return 0;
     }
     size_t bn;
