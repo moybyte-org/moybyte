@@ -1736,12 +1736,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             consented, self._consented = self._consented, None   # the console landed it
             self.cur["cart"]["state"] = "installed"
             self.cur["cart"]["had"] = self.cur["cart"]["version"]
-            self._run(_pkg.consent_steps(self._inst, consented), self._got,
-                      lambda exc: self._fail(_ci.STOPPED))
+            self._run(_pkg.consent_steps(self._inst, consented), self._got, self._got_short)
         elif job.path:
             consented, self._consented = self._consented, None
-            self._run(_pkg.landed(self._inst, job.path, consented), self._got,
-                      lambda exc: self._fail(_ci.STOPPED))
+            self._run(_pkg.landed(self._inst, job.path, consented), self._got, self._got_short)
         elif job.error:
             self._fail(job.error, getattr(job, "detail", None))
         else:
@@ -1774,6 +1772,13 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         else:
             self._say("%s is on your shelf" % self.cur["cart"]["name"])
         self._focus = vid(self._go_verb())
+
+    def _got_short(self, _exc):
+        """A step after the landing failed (the consent's record, the code
+        area's): the cart is on the shelf all the same, and says so."""
+        if self._inst.board() is None:
+            self._inst.rescan(self.job.path)
+        self._got()
 
     def _board_reason(self, folder):
         """Why the installed app's service will run in the page and not on

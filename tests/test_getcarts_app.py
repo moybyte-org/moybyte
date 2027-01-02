@@ -677,6 +677,34 @@ def test_enter_never_cancels_a_download_and_b_does(tmp_path):
     assert not (tmp_path / "carts" / "jet.moy").exists()
 
 
+@pytest.mark.parametrize("what", ["the consent", "a built-in's record"])
+def test_a_cart_that_landed_is_on_the_shelf_whatever_fails_after(tmp_path, monkeypatch, what):
+    """The store full or the card pulled for a step behind the landing: the
+    page tells of the cart, not of a download that stopped."""
+    from runtime.shell import pkg
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    app._tap_row(app.index("jet.moy"))
+    _frames(ws)
+
+    def no(*_a, **_k):
+        raise OSError(28, "no space")
+    if what == "the consent":
+        monkeypatch.setattr(pkg, "consent_steps", no)
+    else:
+        monkeypatch.setattr(pkg._store, "recorded", no)
+    app._press("GET")
+    for _ in range(400):
+        _frames(ws, 1)
+        if app.phase in ("done", "failed"):
+            break
+    assert (tmp_path / "carts" / "jet.moy" / "manifest.json").exists()
+    assert app.phase == "done", app._empty_words()
+    assert app.toast[0] == "Jet Pot is on your shelf" and "PLAY" in app._current_verbs()
+    assert any(c["path"].endswith("jet.moy") for c in ws.carts.all)
+
+
 def test_the_browsers_taps_are_buttons_the_page_draws(tmp_path):
     """The browser suites tap Get and I agree where the page draws them
     (`web_e2e.get_carts_taps`)."""
