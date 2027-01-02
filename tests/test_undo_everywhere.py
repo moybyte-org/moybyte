@@ -430,6 +430,23 @@ def test_an_edit_over_an_undone_step_ends_redo_at_once(tmp_path):
     assert not ws.history.redo()
 
 
+def test_an_eraser_on_an_empty_cell_leaves_redo(tmp_path):
+    ws = _open(tmp_path, "blocks", "map")
+    _put(3, 5)(ws)
+    ws = _then(ws, tmp_path, "map", "restarted")
+    now = _holds(ws)
+    assert ws.history.undo()
+    me = ws.map_ui.mapedit
+    me.begin_edit()
+    me.erase(9, 9)
+    me.end_edit()
+    assert ws.history.can_both() == (False, True)
+    _idle(ws)
+    assert ws.history.redo()
+    _idle(ws)
+    assert _holds(ws) == now
+
+
 def test_the_arrow_of_an_undo_not_saved_yet(tmp_path):
     """All of it taken back in RAM, with the file still holding it: nothing is
     left to undo, and the arrow says so."""
