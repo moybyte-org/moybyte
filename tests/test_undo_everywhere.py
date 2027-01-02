@@ -261,6 +261,34 @@ def test_undo_gives_it_back(tmp_path, kind, when, later):
     assert _holds(ws) != was
 
 
+@pytest.mark.parametrize("when", ["at once", "reopened", "restarted"])
+@pytest.mark.parametrize("text", ["", '{"spd": 3'], ids=["empty", "broken"])
+@pytest.mark.parametrize("kind, file", [("a setting", "config.json"), ("a note", "sounds.json")])
+def test_undo_goes_back_to_a_file_that_was_empty_or_broken(tmp_path, kind, file, text, when):
+    """What the change was made over is a place to go back to, however it reads."""
+    tab, base, change, _ = KINDS[kind]
+    _fresh(tmp_path, base)
+    d = next((tmp_path / "carts").glob("*table*"))
+    (d / file).write_text(text)
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    change(ws)
+    ws = _then(ws, tmp_path, tab, when)
+    steps = 0
+    while ws.history.can_both()[0]:
+        assert ws.history.undo(), "the arrow is lit and does nothing"
+        steps += 1
+        assert steps < 9
+    _save(ws)
+    assert steps and (d / file).read_text() == text
+    for _ in range(steps):
+        assert ws.history.redo()
+    _save(ws)
+    assert (d / file).read_text() != text
+
+
 def test_every_commit_has_a_row(tmp_path, monkeypatch):
     """Every verb that writes a cart's files is reached by a row above."""
     verbs = [n for n in dir(ProjectStore) if n.startswith(("commit_", "drop_"))]

@@ -111,6 +111,16 @@ _ART = {"sprites": "sprites.moygfx", "flags": "flags.moyflags", "map": "map.moym
         "scenes": "scenes", "sounds": "sounds.json"}
 
 
+def _tree(text):
+    """The mapping the file's `text` is, None where it is none: as `moy_carts.load`
+    reads an empty or broken file."""
+    try:
+        tree = json.loads(text or "")
+    except ValueError:
+        return None
+    return tree if isinstance(tree, dict) else None
+
+
 def _art_of(files, main):
     """What the journal's `files` are of the cart: `_ART`'s keys, and "text" for
     the rest, which the cart's load reads. All of it for None."""
@@ -722,13 +732,14 @@ class HistoryRouter:
         if texts is not None:
             for f, text in texts.items():
                 if f == "blocks.json":
-                    fresh["blocks"] = json.loads(text)
-                    fresh["blocks"]["owed"] = 1     # main.py is made of it again
+                    fresh["blocks"] = prog = _tree(text)
+                    if prog is not None:
+                        prog["owed"] = 1            # main.py is made of it again
                 elif f == "config.json":
                     fresh["cfg"] = self.store.call(
                         lambda text=text: moy_carts.read_config(fresh["path"], text))
                 elif f == "sounds.json":
-                    fresh["sounds"] = json.loads(text) if text is not None else None
+                    fresh["sounds"] = _tree(text)
                 elif f == fresh.get("main", "main.py"):
                     fresh["src"] = text
                     fresh["mpy"] = None
