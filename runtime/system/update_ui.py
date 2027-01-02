@@ -461,7 +461,7 @@ class UpdateUI:
             # re-verifying against the exact npl minefield the D-tail mapped.
             if self._upd_at is not None and _ticks_diff(_ticks_ms(), self._upd_at) >= 1500:
                 self._upd_at = None         # asked once, where a save failed
-                self.ws.go_away(self._into_the_update, no=self._update_waits)
+                self._restart()
 
     def _pump_update(self, dt):
         """Advance the install one chunk (called each painted frame on the update
@@ -590,20 +590,23 @@ class UpdateUI:
             # Brief pause so the kid sees "UPDATED!", then reboot into the new image.
             if self._upd_at is not None and _ticks_diff(_ticks_ms(), self._upd_at) >= 1200:
                 self._upd_at = None         # asked once, where a save failed
-                self.ws.go_away(self._into_the_update, no=self._update_waits)
+                self._restart()
+
+    def _restart(self):
+        self.ws.go_away(self._into_the_update, no=self._update_waits)
 
     def _into_the_update(self):
         self._leave_every_surface()
         try:
             self.ws.updater.reset()
         except Exception:
-            self._upd_phase = "error"
-            self._upd_msg = "reset failed"
+            self._update_waits("reset failed")
 
-    def _update_waits(self):
-        self._upd_phase = "error"
-        self._upd_msg = "restart to finish the update"
-        self._again = None
+    def _update_waits(self, why="restart to finish the update"):
+        """The new version is in and the next start is its own, which did not
+        come: a save was refused and the person stayed, or the reset was."""
+        self._upd_phase = "waits"
+        self._upd_msg = why
 
     def _channel(self):
         m = self._online_manifest or {}
@@ -849,6 +852,11 @@ class UpdateUI:
                         "or wait for the next update.",
                         self._upd_msg or ""))
             go, leave = "Try again", "Back"
+        elif phase == "waits":
+            out.extend((MISHAP, "The update is waiting",
+                        "The new version is installed. It starts when your console restarts.",
+                        self._upd_msg or ""))
+            go, leave = "Restart", "Back"
         else:  # error
             # The rollback design leaves the running firmware untouched:
             # "Nothing changed." states that trust.
@@ -939,12 +947,13 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
 
 # The phases that wait on the person with nothing in flight: reaching one lets
 # the radio go (`UpdateUI._rest`).
-_RESTS = ("error", "uptodate", "nopublish", "cable", "c6_uptodate")
+_RESTS = ("error", "waits", "uptodate", "nopublish", "cable", "c6_uptodate")
 # B leaves these; A leaves the last seven too (but where it opens the install page)
 _LEAVE_ANY = ("uptodate", "updated", "nopublish", "handed", "c6_uptodate",
               "cable", "trial")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
-           "c6_checking", "c6_downloading", "c6_flashing", "error", "rolledback") + _LEAVE_ANY
+           "c6_checking", "c6_downloading", "c6_flashing", "error", "waits",
+           "rolledback") + _LEAVE_ANY
 
 
 def show(screen):
@@ -989,6 +998,8 @@ def go():
             u.open_install_page()
         else:
             u._exit_update()
+    elif ph == "waits":
+        u._restart()
     elif ph in ("error", "rolledback") and u._again is not None:
         u._again()
     elif ph in _LEAVE_ANY or ph == "error":

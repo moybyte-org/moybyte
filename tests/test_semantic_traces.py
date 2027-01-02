@@ -840,7 +840,8 @@ say("loaded", sorted(k for k in w if k not in ("path", "h")))
 moy_carts.save_code(w, SRC2)
 say("publish", cat.load(one)["src"] == SRC2)
 main = cat.path(one) + "/" + w["main"]
-moy_carts._write(main, SRC2[:9])
+with open(main, "w") as f:      # what a cut leaves; the store's own write would end the save
+    f.write(SRC2[:9])
 say("recover", cat.load(one)["src"] == SRC2, moy_carts._read(main) == SRC2)
 
 say("journal", J("append", one, "main.py", SRC2), J("append", one, "main.py", SRC2),

@@ -2280,11 +2280,8 @@ class DevChannel:
             if err.startswith("store full") and say is not None:
                 say("Can't add cart", _store_full(), "warn")
             return
-        # The store's stamped backup describes the bytes it sat beside (moy_fs,
-        # #154); left behind, it would "recover" them over what just arrived.
         import moy_store
-        moy_store.forget_bak(dst)
-        os.rename(dst + ".new", dst)
+        moy_store.replace(dst + ".new", dst)
         self._pushed.add(rel.split("/")[0])
         print("moy-ok")
 

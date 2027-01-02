@@ -207,7 +207,7 @@ from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_gone, _sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
                             needs_why, screen_why)  # noqa: F401 -- Get Carts' lines, beside newer_why
-from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
+from moy_fs import (_exists, _mkdir, _read, _read_recover, _remove, _write, _write_atomic, _write_atomic_steps,
                     store_full)
 from moy_store_base import _write_sibling
 import cart_files as _cart_files
@@ -217,6 +217,7 @@ import app_imports as _app_imports
 # The record and the removal are native/moy_store/moy_shelf.h's on every tier
 # (the module `moy_store`).
 import moy_store as _shelf
+from moy_seed import LANDING, record_landed
 
 
 INDEX_VERSION = 1
@@ -306,6 +307,7 @@ NO_WRITE = "Can't write to this console's storage."
 NO_LICENCE = "Its licence wasn't accepted."
 CHANGED = "The copy here has your own changes, so it stays."
 NOT_UPDATED = "It wasn't updated. Yours is safe."
+BACK_LATER = "Can't write to this console's storage. Restart it to get the cart back."
 TOO_BIG_HERE = "Too big for this console's storage."
 OFF_FIRST = "Removes the old version first. Your saves stay."
 OLD_OFF = "The old version is removed. Your saves are still here."
@@ -1367,6 +1369,7 @@ def recover_steps(root):
     `.kept` stays until its cart is here again, by the boot's seed say, and
     then gives it what it holds. A cut anywhere leaves entries the next pass
     finishes."""
+    record_landed(root)
     base = stage_root(root)
     try:
         names = os.listdir(base)
@@ -2938,7 +2941,10 @@ class Install:
                                 yield
                                 left = UNCHANGED_STEP
                             n = f.readinto(buf)
-                    if _hex(h.digest()) != want.pop(fn, None) \
+                    sha = _hex(h.digest())
+                    # (one of the new version's is no change either: a cut before its record)
+                    if sha != want.pop(fn, None) \
+                            and sha != self.plan["files"].get(fn, {}).get("sha256") \
                             and (fn in steps or fn not in (MANIFEST, "cover.png")):
                         raise InstallError(CHANGED, "%s: %s is not the store's" % (self.folder, fn))
         gone = [fn for fn in want if fn in steps]
@@ -2958,7 +2964,8 @@ class Install:
         edited config kept in `.kept`, the saves in the op that takes it (so
         the running cart's last save is there), then its record's entry and
         its files. A cut before the take leaves the copy where it was, one
-        after it the `.kept`."""
+        after it the `.kept`; what the store refuses before its files go puts
+        it back."""
         if self._seen != _stands(self.target):
             yield from self._unchanged()
         self._seen = None
@@ -2966,17 +2973,27 @@ class Install:
         prev = load_record(self.root).get(self.folder)
         yield from rmtree_steps(kept)
         yield
-        os.mkdir(kept)
-        self._carry_config(prev, kept)
-        yield
-        self._carry_saves(kept)
-        gone = _shelf.shelf_take(self.root, self.folder)
-        self.took = True
-        text = _shelf.shelf_without(self.root, self.folder)
-        if text is not None:
+        gone = None
+        try:
+            os.mkdir(kept)
+            self._carry_config(prev, kept)
             yield
-            yield from _record_steps(self.root, text,
-                                     lambda: _shelf.shelf_without(self.root, self.folder))
+            self._carry_saves(kept)
+            gone = _shelf.shelf_take(self.root, self.folder)
+            self.took = True
+            text = _shelf.shelf_without(self.root, self.folder)
+            if text is not None:
+                yield
+                yield from _record_steps(self.root, text,
+                                         lambda: _shelf.shelf_without(self.root, self.folder))
+        except Exception:
+            if gone is None or _shelf.shelf_without(self.root, self.folder) is not None:
+                if gone is not None:
+                    os.rename(gone, self.target)
+                    self.took = False
+                for _ in rmtree_steps(kept):    # settings `recover` would put over later ones
+                    pass
+                raise
         yield
         yield from rmtree_steps(gone)
 
@@ -3162,7 +3179,9 @@ class Install:
         config carried from the copy it replaces, then its saves in the op
         that sets that copy aside (so the running cart's last save goes too), the
         build moved in by one rename, the record, then the old copy deleted
-        an entry at a time (`recover` finishes what a cut leaves). Where the
+        an entry at a time (`recover` finishes what a cut leaves). What the
+        store refuses before the record is written is undone (`_put_back`);
+        what it refuses after is `recover`'s. Where the
         copy before went first, what `.kept` holds is put in, and the record
         goes before the build: one here unrecorded would be offered again and
         have no room beside itself."""
@@ -3180,30 +3199,70 @@ class Install:
             self._carry_saves()           # with the move aside: a save between is never left behind
             os.rename(self.target, aside)
         kept = self.stage + KEPT
+        landing = self.stage + LANDING
+        landed = False
         back = not old and _exists(kept)
 
         def made():
             rec = load_record(self.root)
             rec[self.folder] = entry
             return record_text(rec)
-        if back:                          # the copy before went first (`_take_off`)
-            for fn in (CONFIG, SAVES):
-                if _exists(kept + "/" + fn):
-                    yield
-                    _copy_bytes(kept + "/" + fn, self.stage + "/" + fn)
+        try:
+            if not back:                  # said before it lands, for a cut before its record
+                _write(landing, json.dumps(entry))
+            if back:                      # the copy before went first (`_take_off`)
+                for fn in (CONFIG, SAVES):
+                    if _exists(kept + "/" + fn):
+                        yield
+                        _copy_bytes(kept + "/" + fn, self.stage + "/" + fn)
+                yield
+                yield from _record_steps(self.root, made(), made)
             yield
-            yield from _record_steps(self.root, made(), made)
-        yield
-        _shelf.adopt(self.stage, self.target)
-        if not back:
-            yield
-            yield from _record_steps(self.root, made(), made)
-        if old:
-            yield
-            yield from discard_steps(aside, self.stage + ".gone")
-        if _exists(kept):
-            yield
-            yield from rmtree_steps(kept)
+            _shelf.adopt(self.stage, self.target)
+            landed = True
+            if not back:
+                yield
+                yield from _record_steps(self.root, made(), made)
+                _remove(landing)
+        except Exception as exc:
+            # (a record the store wrote short reads whole from its backup: then it is in)
+            if load_record(self.root).get(self.folder) != entry or not landed:
+                if self._put_back(landed, aside if old else None, exc):
+                    _remove(landing)
+                    raise
+        try:
+            if old:
+                yield
+                yield from discard_steps(aside, self.stage + ".gone")
+            if _exists(kept):
+                yield
+                yield from rmtree_steps(kept)
+        except Exception as exc:  # noqa: BLE001 -- the cart is in: recover() finishes it
+            _log("%s: left for recover: %s" % (self.folder, exc))
+
+    def _put_back(self, landed, aside, why):
+        """The landing that failed of `why` undone by renames, which need no
+        room: the build off the shelf again if it `landed`, the old copy from
+        `aside` (None: there was none) to its place with the newest saves.
+        False where the build stays: it is in, whole, and the next start
+        gives the record its entry (moy_seed.record_landed)."""
+        if landed:
+            try:
+                os.rename(self.target, self.stage)
+            except OSError as exc:
+                _log("%s: %r, and then %r" % (self.folder, why, exc))
+                return False
+        try:
+            if aside is not None:
+                if landed and _exists(self.stage + "/" + SAVES):
+                    try:
+                        _shelf.replace(self.stage + "/" + SAVES, aside + "/" + SAVES)
+                    except OSError:
+                        pass                  # its own, as they were set aside
+                os.rename(aside, self.target)
+        except Exception as exc:  # noqa: BLE001 -- the next start puts it back (settle_install)
+            raise InstallError(BACK_LATER, "%s: %r, and then %r" % (self.folder, why, exc))
+        return True
 
     def _swap(self, entry):
         """The keeper's build into the carts folder by one rename (the old
@@ -3211,7 +3270,10 @@ class Install:
         rec = load_record(self.root)
         _shelf.adopt(self.stage, self.target)
         rec[self.folder] = entry
-        save_record(self.root, rec)
+        try:
+            save_record(self.root, rec)
+        except Exception as exc:  # noqa: BLE001 -- the cart is in, and the keeper has its record
+            _log("%s: the record: %r" % (self.folder, exc))
 
     def _landed(self):
         self.path = self.target
@@ -3225,6 +3287,7 @@ class Install:
 
     def _carry_saves(self, to=None):
         prev = self.target + "/" + SAVES
+        _shelf.pmem_settle(self.target)       # a save just made may be in the flash's log yet
         if _exists(prev):
             _copy_bytes(prev, (to or self.stage) + "/" + SAVES)
 

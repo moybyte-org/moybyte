@@ -111,9 +111,13 @@
 # and the start of a stamp line, all that a cut in a file's first save can
 # leave, is nobody's text.
 #
-# `_forget_bak` is the same drop, done by the writer rather than the next reader:
-# a foreign writer that calls it leaves nothing stale behind at all, and the
-# shell's `rm` and `mv` call it for the file they take.
+# The reader cannot tell one foreign write: a text that is the START of the one
+# the backup holds is what a cut save leaves. So whatever goes through the
+# store's C ends the save first (moy_fs.h's A FILE PUT, TAKEN OR WRITTEN BY
+# ANYONE ELSE), Python puts a file in place by `moy_store.replace`, never
+# os.rename, and a card that goes to a computer is let go of before
+# (`moy_store.let_go`). `_forget_bak` is the drop alone, for a file the marker
+# does not name.
 #
 # A SAVE THAT GIVES A FRAME BACK between store ops (`_write_atomic_steps`: an
 # install's record, the install prompt's consent) makes the same three writes

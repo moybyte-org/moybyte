@@ -133,6 +133,18 @@ int moy_fs_bak_stamp(const char *path, uint32_t *chars, uint32_t *crc);
 int moy_fs_claim(const char *path, const char *dest, uint32_t chars,
                  uint32_t crc);                  // 1 taken, 0 not
 void moy_fs_forget_bak(const char *path);
+// A FILE PUT, TAKEN OR WRITTEN BY ANYONE ELSE ends the save the marker names
+// there: its backup goes first, since a new text that is the start of the saved
+// one is what a cut save leaves, and the next start would put the save back.
+// moy_vol.c calls it with the volume and the path in it ahead of every rename
+// (both names), replace, remove and opening to write, so nothing that goes
+// through the store's C has it to remember; Python puts a file in place by
+// moy_store.replace, never os.rename. The store's own writing of the save
+// is told apart by its mark.
+void moy_fs_foreign(const moy_vol_t *v, const char *rest);
+// That of every save a marker names: the files go where the store sees no
+// write (a computer that takes the card over USB).
+void moy_fs_let_go(void);
 #define MOY_FS_BAK_EXT ".moybak"
 // The backup's path for `path`, n bytes allocated (moy_store_free), or NULL;
 // moy_fs_bak_into writes it into `out` where its bytes and NUL fit `cap`, and

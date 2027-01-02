@@ -84,6 +84,7 @@ peer that missed every DONE or NO hears it at its next frame.
 import json
 
 import moy_carts as _carts
+import moy_store
 from moy_store_base import _is_dir, _rmtree, _sibling_path, files_root, store_path
 from moy_fs import _exists, _mkdir, _remove
 
@@ -908,7 +909,7 @@ class Beam:
                     folder += "/" + part
                     _mkdir(folder)
                 name = free_name(folder, want)
-                os.rename(tmp, folder + "/" + name)
+                moy_store.replace(tmp, folder + "/" + name)
                 return name
             name = _op(ws, _keep)
             if name is None:

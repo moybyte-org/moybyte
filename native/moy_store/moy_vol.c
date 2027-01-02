@@ -1387,6 +1387,15 @@ uint32_t moy_vol_changes(void) {
     return __atomic_load_n(&s_changes, __ATOMIC_RELAXED);
 }
 
+#pragma weak moy_fs_foreign
+void moy_fs_foreign(const moy_vol_t *v, const char *rest);      // moy_fs.h
+
+static void foreign(const moy_vol_t *v, const char *path) {
+    if (moy_fs_foreign != NULL) {
+        moy_fs_foreign(v, path);
+    }
+}
+
 // What the volumes' operations took, the store's lock waited for not in it.
 enum { OP_OPEN, OP_READ, OP_WRITE, OP_SEEK, OP_CLOSE, OP_STAT, OP_LIST, OP_MKDIR, OP_REMOVE,
        OP_ROOM, OP_RENAME, OPS };
@@ -1421,6 +1430,9 @@ size_t moy_vol_ops(moy_vol_op_t *out, int reset) {
 
 int moy_vol_open(const moy_vol_t *v, const char *path, int mode, moy_vol_file_t **out) {
     uint32_t op = op_in();
+    if ((mode & ~MOY_VOL_HELD) == MOY_VOL_WRITE) {
+        foreign(v, path);
+    }
     int rc = vol_open(v, path, mode, out);
     if (rc == 0) {
         (*out)->news = (uint8_t)news(path);
@@ -1510,6 +1522,7 @@ int moy_vol_mkdir(const moy_vol_t *v, const char *path) {
 
 int moy_vol_remove(const moy_vol_t *v, const char *path) {
     uint32_t op = op_in();
+    foreign(v, path);
     int rc = vol_remove(v, path);
     op_out(OP_REMOVE, op);
     return changed(rc, path);
@@ -1657,6 +1670,8 @@ static void noted(const moy_vol_t *v) {
 
 int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     uint32_t op = op_in();
+    foreign(v, src);
+    foreign(v, dst);
     int rc = vol_rename(v, src, dst);
     noted(v);
     op_out(OP_RENAME, op);
@@ -1681,6 +1696,8 @@ int moy_vol_give_up(const moy_vol_t *v, const char *stage, const char *path) {
 
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
     uint32_t op = op_in();
+    foreign(v, src);
+    foreign(v, dst);
     int rc = vol_replace(v, src, dst);
     noted(v);
     op_out(OP_RENAME, op);

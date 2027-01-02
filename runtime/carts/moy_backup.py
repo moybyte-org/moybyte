@@ -306,7 +306,7 @@ def land(part, dest, unread):
         dest = (dest[:-4] if dest.endswith(".zip") else dest) + "-partial.zip"
         _write(dest[:-4] + ".txt", PARTIAL % (
             dest.rsplit("/", 1)[-1], "\n".join("  " + n[len(TOP) + 1:] for n in unread)))
-    os.rename(part, dest)
+    _store.replace(part, dest)
     return dest
 
 

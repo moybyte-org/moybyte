@@ -842,7 +842,7 @@ class Pkg:
             def end():
                 f[0].close()
                 if done:
-                    os.rename(part, path)
+                    moy_store.replace(part, path)
                 else:
                     moy_store.remove(part)
             self.inst.op(end)
