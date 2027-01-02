@@ -986,23 +986,21 @@ def test_a_recording_a_cut_left_in_the_journal_comes_back(tmp_path):
     assert mc.journal_redo(path, ("clip_00.pcm",)) and live.read_bytes() == two
 
 
-def test_files_of_a_document_stand_at_one_step(tmp_path):
-    """One undone and the other saved since: the newest step of the two held
-    what was undone, which a save of the document leaves behind."""
+def test_files_no_one_step_left_so_stand_at_none(tmp_path):
+    """One undone and the other saved since: the newest step of the two holds
+    what was undone."""
     from runtime import moy_journal as j
     mc, path = _cart(tmp_path)
     for name, text in (("a.txt", "1"), ("a.txt", "2"), ("b.txt", "1")):
         _save(path, {name: text})
     both = ("a.txt", "b.txt")
+    assert j.journal_base(path, both) > 0
     assert mc.journal_undo(path, ("a.txt",)) and _reads(path, *both) == ["1", "1"]
-    assert mc.journal_can_redo(path, ("a.txt",))
-    j.journal_base(path, ("a.txt",))
-    assert mc.journal_can_redo(path, ("a.txt",))        # (one file stands at its own step)
     _save(path, {"b.txt": "2"})
-    at = j.journal_base(path, ("a.txt",), walk=both)
-    assert at == max(e.get("step", e["seq"]) for e in mc.journal_list(path))
+    assert j.journal_base(path, both) == 0 and j.journal_base(path, ("a.txt",), walk=both) == 0
+    assert j.journal_base(path, ("b.txt",)) > j.journal_base(path, ("a.txt",)) > 0
     _save(path, {"a.txt": "3"})
-    assert j.journal_go(path, both, at) and _reads(path, *both) == ["1", "2"]
+    assert j.journal_base(path, both) == j.journal_base(path, ("a.txt",))
 
 
 def test_a_document_of_two_files_stands_at_the_newer_ones_step(tmp_path):

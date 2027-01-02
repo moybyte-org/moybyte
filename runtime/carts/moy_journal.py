@@ -159,9 +159,8 @@ def journal_base(cart_dir, files, sounds=(), mark=False, walk=None, what=None):
     more than one file, so a cut in it is taken back as the cart next opens
     (`journal_recover`) unless `journal_done` said it was whole. The newest
     step they stand at, and the files `walk` with them: all the document is
-    made of, whichever of them the save writes. With `walk`, as its first save
-    asks, that step left them all so: what was undone in one of them, with
-    another saved since, goes. `what`: what each
+    made of, whichever of them the save writes. 0 where no one step left them
+    all so (one undone, another saved since). `what`: what each
     becomes, the files and then the recordings (None: removed), by which a
     cut save is told from one somebody saved over."""
     return _native.journal_base(cart_dir, list(files) + list(sounds), len(sounds),

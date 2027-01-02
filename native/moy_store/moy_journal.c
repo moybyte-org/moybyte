@@ -2015,11 +2015,9 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
             }
         }
     }
-    // what was undone in one of them before that step is a branch the save leaves
-    for (size_t i = 0; set != NULL && i < nfiles + nset && rc == 0; i++) {
-        const char *f = i < nfiles ? files[i] : set[i - nfiles];
-        if (!as_step(&j, f, *step) && cut_ahead(&j, f, NULL, 0)) {
-            rc = settle(&j);
+    for (size_t i = 0; i < nfiles + nset && *step != 0; i++) {
+        if (!as_step(&j, i < nfiles ? files[i] : set[i - nfiles], *step)) {
+            *step = 0;
         }
     }
     if (rc == 0 && !mark) {
@@ -2156,10 +2154,8 @@ int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
             }
             names[k++] = f[i].file;
         }
-        // (a save over a step of its own leaves what it has undone where it is)
-        int first = (how & MOY_JSAVE_BASE) && st->at < 0;
-        moy_journal_base(cart, names, k, 0, !first ? NULL : st->set != NULL ? st->set : names,
-                         first ? st->nset : 0, (how & MOY_JSAVE_MARK) != 0, what, st->ts, opened);
+        moy_journal_base(cart, names, k, 0, st->set, st->nset, (how & MOY_JSAVE_MARK) != 0, what,
+                         st->ts, opened);
         moy_store_yield();
     }
     if (!(how & MOY_JSAVE_MARK)) {
