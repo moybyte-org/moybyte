@@ -97,10 +97,15 @@ class Text:
         """Appearance's Edit theme… (`Appearance.edit_file`, which makes `custom`
         first): the theme opened in the Editor's theme mode, on its Config tab;
         `made` names the theme a copy was just made from, which Config's status
-        line names once. Done comes back to the surface it was opened from."""
+        line names once. A text its store refused is opened as it was left.
+        Done comes back to the surface it was opened from."""
         ws = self.ws
         from theme_editor import ThemeDoc
-        doc = ThemeDoc(ws, made)
+        doc = ws.editor_app.refused_theme()
+        if doc is not None:
+            doc.again()
+        else:
+            doc = ThemeDoc(ws, made)
         ws.editor_app.open_theme(doc, ws.wm.top_kind())
         doc.ask()
         return True

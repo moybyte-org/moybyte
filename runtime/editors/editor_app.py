@@ -52,6 +52,7 @@ tab's first build, so the shell's start does not load the paint/map cores.
 from editors_code import CodeEditor
 from bar_layer import ZoneLook
 import ui_draw as _ui_draw
+from project_store import errno_of, store_why
 
 # The hint Junior's Play shows over the game full screen, by the input in use
 # (`ui_draw.input_kind`), for JUNIOR_BACK_HINT_MS. A pad's way out is the
@@ -205,6 +206,7 @@ class EditorApp:
         # place of a cart (a ThemeDoc, else None), where Done returns to, and
         # the tab the Editor held before it.
         self.theme = None
+        self.theme_left = None      # the theme mode's text the store refused, as it was left (`waiting`'s like)
         self._theme_back = None
         self._theme_was = None
         # A tab the last zone tap opened (the ladder's or the theme mode's):
@@ -680,9 +682,7 @@ class EditorApp:
             if self.project is not None and self.project is ws.run.project:
                 self.save_current()
             self._theme_was = self.tab
-        else:
-            self.theme.commit()
-        self.theme = doc
+        self.theme, self.theme_left = doc, None
         self._theme_back = back
         ws.editor = doc.ed
         ws.history.drop_code_history()
@@ -692,6 +692,18 @@ class EditorApp:
             desk.theme_shown(True)
         self.zone_gen += 1
         self.theme_tab("theme_config")
+        if not doc.clean():
+            ws.history.again()          # refused before: the next pause tries it again
+
+    def refused_theme(self):
+        """The theme's text the store refused, the open one's (written first)
+        or the one the theme mode was left with, else None."""
+        doc = self.theme
+        if doc is not None:
+            doc.commit()
+        else:
+            doc = self.theme_left
+        return None if doc is None or doc.clean() else doc
 
     def theme_tab(self, tab):
         """The theme mode's tab `tab` shown, the keyboard in text mode."""
@@ -724,13 +736,18 @@ class EditorApp:
             ws.home.land()
 
     def _drop_theme(self):
-        """Leave the theme mode where it is open: its text hard-committed, the
-        Editor's buffer and tab its own again."""
+        """Leave the theme mode where it is open: its text hard-committed (one
+        the store refused is kept, `theme_left`), the Editor's buffer and tab
+        its own again."""
         doc = self.theme
         if doc is None:
             return
         ws = self.ws
         doc.commit()
+        if not doc.clean():
+            self.say_unsaved()
+            doc.draft = True            # beside the theme, which may change before it is opened again
+            self.theme_left = doc
         self.theme = None
         if ws.editor is doc.ed:
             ws.editor = None
@@ -1639,7 +1656,8 @@ class EditorApp:
         again: once a cart is deleted, and before a restart. Not while
         another game is open in it, whose tabs these are, and none whose files
         something else wrote since, which is asked about as it is opened
-        (`files_moved`). True when nothing waits."""
+        (`files_moved`). A theme's text (`theme_left`) goes with its theme.
+        True when nothing waits."""
         if self.project is None and self.theme is None:
             for p in self.held():
                 if p.moved() != set():
@@ -1650,7 +1668,14 @@ class EditorApp:
                 finally:
                     self._put_aside()
                     self.project = None
-        return not self.held()
+        doc = self.theme_left
+        if doc is not None:
+            there = self.ws.look.has_custom()
+            if there:
+                doc.commit()
+            if doc.clean() or not there:
+                self.theme_left = None
+        return not self.held() and self.theme_left is None
 
     def _again(self, tab):
         """The Editor on its project afresh, at `tab`."""
@@ -1686,6 +1711,7 @@ class EditorApp:
         self._junior_hush()
         if self.theme is not None:
             self.ws.look.save_theme()
+            self.say_unsaved()
         else:
             if self.project is not None:
                 self.ws.history.keep_step(self.project)
@@ -1695,9 +1721,13 @@ class EditorApp:
     def say_unsaved(self):
         """The person told where the store refused what the Editor holds, or
         where a sync or a card took the game's folder from under it."""
-        p = self.project
-        if p is not None and (p.unsaved or self._lost()):
-            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values() or (5,))), "warn")
+        doc, p = self.theme, self.project
+        if doc is not None:
+            why = None if doc.clean() else store_why(errno_of(doc.refused) or 12)
+        else:
+            why = p.why(max(p.unsaved.values() or (5,))) if p is not None and (p.unsaved or self._lost()) else None
+        if why is not None:
+            self.ws.notices.notice("Your last change isn't saved", why, "warn")
 
     def _lost(self):
         """Whether a change is made in a game whose folder is gone from under it."""

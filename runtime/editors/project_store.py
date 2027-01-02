@@ -76,6 +76,21 @@ _OUT = []
 _GROUP = [0]
 
 
+def errno_of(exc):
+    """The errno of a save that raised `exc`, None for a fault with none."""
+    rc = getattr(exc, "errno", None)
+    if rc is None and isinstance(exc, OSError) and exc.args and isinstance(exc.args[0], int):
+        rc = exc.args[0]
+    return rc
+
+
+def store_why(rc):
+    """What the store's errno `rc` says to a kid."""
+    if moy_carts.store_full(OSError(rc)):
+        return _ui_draw.s("notice.store_full")
+    return "The store refused it (error %d)" % rc
+
+
 def _group():
     _GROUP[0] += 1
     return _GROUP[0]
@@ -1068,15 +1083,11 @@ class ProjectStore:
         """What the store's errno `rc` says to a kid."""
         if self.cart is not None and self.cart.get("gone"):
             return GONE
-        if moy_carts.store_full(OSError(rc)):
-            return _ui_draw.s("notice.store_full")
-        return "The store refused it (error %d)" % rc
+        return store_why(rc)
 
     def refusal(self, exc):
         """The errno of a save that raised `exc`, and what it says to a kid."""
-        rc = getattr(exc, "errno", None)
-        if rc is None and isinstance(exc, OSError) and exc.args and isinstance(exc.args[0], int):
-            rc = exc.args[0]
+        rc = errno_of(exc)
         return rc or 12, self.why(rc) if rc or self.cart.get("gone") else _err_text(exc)
 
     def _stats(self, files=None):
