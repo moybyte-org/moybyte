@@ -57,7 +57,7 @@ EIO, ECONNRESET = 5, 104
 @needs("console", "http")
 def test_an_answer_cut_short_is_a_failure_on_every_road(board, tmp_path):
     plain, sealed = CutServer(_lan_ip()), CutServer(_lan_ip(), certificate(tmp_path))
-    board.pyexec("ws.spine.wifi_hold('dev')", timeout=20, strict=True)
+    board.pyexec("ws.spine.wifi_hold('sh')", timeout=20, strict=True)     # a hold that dials
     try:
         on_glass.station_joined(board)
         board.pyexec(READERS, strict=True)
@@ -85,6 +85,6 @@ def test_an_answer_cut_short_is_a_failure_on_every_road(board, tmp_path):
         assert not wrong, wrong
     finally:
         board.pyexec("ws._cut = None\n__import__('moy_net').ota_cancel()")
-        board.pyexec("ws.spine.wifi_release('dev')")
+        board.pyexec("ws.spine.wifi_release('sh')")
         plain.stop()
         sealed.stop()
