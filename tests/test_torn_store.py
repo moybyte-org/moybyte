@@ -122,3 +122,23 @@ def test_a_save_the_power_cut_reads_whole(tmp_path, what, first):
         assert moy_fs._read_recover(third) == "third"
         moy_fs._write_atomic(third, "more")
     assert read(root) == was
+
+
+@pytest.mark.parametrize("n", [4, 12, 20])
+def test_a_first_save_cut_in_its_backup_s_stamp_makes_no_file(tmp_path, n):
+    """Nothing of it is there but the start of the backup's own first line,
+    which is no file's text."""
+    root = str(tmp_path / "moybyte" / "carts").replace("\\", "/")
+    _start(root)
+    path = root + "/map.moymap"
+    moy_fs._write_atomic(path, TEXT)
+    with open(root + "/.map.moymap.moybak", "rb") as f:
+        stub = f.read()[:n]
+    (tmp_path / "moybyte" / "carts" / "map.moymap").unlink()
+    (tmp_path / "moybyte" / ".publish").unlink()
+    with open(root + "/.map.moymap.moybak", "wb") as f:
+        f.write(stub)
+    _start(root)
+    with pytest.raises(OSError):
+        print(repr(moy_fs._read_recover(path)))
+    assert not moy_fs._exists(path)
