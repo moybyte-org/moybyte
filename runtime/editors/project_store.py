@@ -1807,7 +1807,8 @@ class ProjectStore:
 
     def commit_sprites(self):
         """The Paint tab's document: the sheet, and the sprites' flags where
-        one was toggled (they are the sprites' own data)."""
+        one was toggled, or an undo of one waits for room (they are the
+        sprites' own data)."""
         ws = self.ws
         cart = self.cart
         sheet = self.sheet
@@ -1815,7 +1816,7 @@ class ProjectStore:
             return
         cart["sprites"] = sheet.to_hex()
         rows = [("sprites.moygfx", cart["sprites"], True)]
-        flags = self.flags_dirty and self.flags is not None
+        flags = (self.flags_dirty or "flags.moyflags" in self.unsaved) and self.flags is not None
         if flags:
             rows.append(self._flags_row())
 

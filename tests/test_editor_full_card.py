@@ -12,7 +12,7 @@ from runtime.audio import AudioBank
 from tests.junior_child import Child
 from tests.store_room import Room
 from tests.test_editor_unsaved import EDITS, _again, _cart, _desk, _quiet
-from tests.test_undo_everywhere import _boot, _frames, _fresh, _holds, _show
+from tests.test_undo_everywhere import _boot, _flag, _frames, _fresh, _holds, _show
 
 
 def _heard_and_seen(ws):
@@ -106,6 +106,36 @@ def test_the_first_of_a_kind_undone_on_a_full_card_stays_undone(tmp_path, monkey
     _home(ws)
     _frames(ws)
     assert _heard_and_seen(ws) == states[presses[-1] == "redo"]
+
+
+def test_a_flag_undone_and_then_a_drawing_are_saved_together(tmp_path, monkeypatch):
+    """Both on a full card, the game left between the two: a restart with room
+    again saves them, and asks nothing."""
+    room = Room(monkeypatch)
+    ws = _fresh(tmp_path, "blocks")
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "paint")
+    before = _holds(ws)["flags"]
+    _flag(ws)
+    _quiet(ws)
+    assert _holds(ws)["flags"] != before
+    for full in (True, True):               # the undo is the journal's, and then the project's own
+        _home(ws)
+        _frames(ws)
+        ws.open_in_editor(_cart(ws))
+        _frames(ws)
+        _show(ws, "paint")
+        if not room.full:
+            room.full = full
+            assert ws.history.undo()
+    EDITS["paint"](ws)
+    _frames(ws)
+    drawn = ws.paint.sheet.to_hex()
+    room.full = False
+    assert ws.keep_everything() == []
+    now = _holds(ws)
+    assert now["flags"] == before and now["sprites"] == drawn.strip()
 
 
 @pytest.mark.parametrize("full", ["as it is saved", "since before its tile"])
