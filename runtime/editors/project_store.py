@@ -1121,6 +1121,15 @@ class ProjectStore:
             self._refused[file] = fn
         return again
 
+    def owe_held(self, file, rc):
+        """`file` as the Editor holds it, which the store refused with `rc`,
+        owed to the next save."""
+        def once_more():
+            self.unsaved.pop(file, None)        # refused again, it is back there
+            self.keep_mine({file})
+        self.unsaved[file] = rc
+        self.owe(file, once_more)()
+
     def save_again(self):
         owed, self._refused = self._refused, {}
         for fn in owed.values():

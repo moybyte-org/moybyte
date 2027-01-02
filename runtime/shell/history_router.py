@@ -170,7 +170,8 @@ class HistoryRouter:
         self._burst_ed = None               # the editor the open code burst began on
         self._new = None                    # the newest step, till another (`stepped`)
         self._going = False                 # ...is on its way to its files
-        self._stand = None                  # (cart, its files, the step they stand at) not written
+        self._stand = None                  # (cart, its files, the step they stand at, those it changed) not written
+        self._why = 0                       # ...the errno the store refused it with
         self._jb = [None, None, -1, None, None]     # _journal_both's: cart, files, journal_gen,
                                                     # step, answer
         # The idle-typing debounce (Stage 7 of
@@ -609,7 +610,11 @@ class HistoryRouter:
                 lambda: moy_catalogue.journal_look(h, redo, files, at))
             if moved is not None and self._in_ram(moved["texts"]):
                 self.reload_files(moved["files"], moved["texts"])
-                self._stand = (h, files, moved["at"])
+                was = self._stand
+                if was is not None and was[1] != files:
+                    self.keep_step(self.ws.run.project)     # another tab's, which the store refused
+                    was = None
+                self._stand = (h, files, moved["at"], set(moved["files"]).union(was[3] if was else ()))
                 self.edit_ms = _ticks_ms()
                 return moved
             self.settle()
@@ -669,6 +674,7 @@ class HistoryRouter:
                 if not rc:
                     self._stand = None
                 elif (self.ws.cart or {}).get("h") == s[0]:
+                    self._why = rc
                     p.refused("Can't write the undone step", rc)
                 else:
                     self._stand = None
@@ -681,6 +687,16 @@ class HistoryRouter:
         if wait:
             p.saver_wait()
         return self._stand is None or self._going
+
+    def keep_step(self, p):
+        """Before project `p`, or the tab, is left: a step taken in RAM that
+        the store refuses waits with the project, as its edits do."""
+        if p.cart is not None:
+            self.settle()
+        s, self._stand = self._stand, None
+        if s is not None and not p.read_only and (p.cart or {}).get("h") == s[0]:
+            for f in s[3]:
+                p.owe_held(f, self._why)
 
     def _in_ram(self, texts):
         """Whether `reload_files` can take all of `texts`, {file: its text or

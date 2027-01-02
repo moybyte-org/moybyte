@@ -311,6 +311,47 @@ def test_a_change_with_no_room_for_it_is_there_when_the_game_is_opened_again(gam
 
 
 @both
+@pytest.mark.parametrize("way", ["home", "other", "tab"])
+@pytest.mark.parametrize("kind, tab", [("multi", "paint"), ("multi", "map"), ("multi", "scene"),
+                                       ("multi", "code"), ("multi", "music"), ("blocks", "blocks"),
+                                       ("blocks", "cards")])
+def test_a_step_undone_with_no_room_for_it_stays_undone(game, desk, kind, tab, way):
+    """The card is full by the time of an Undo: the game is without that step
+    when it is opened again, and its files once there is room."""
+    r = game(desk, kind)
+    r.tab(tab)
+    was = r.seen()
+    _refused(r, tab)
+    r.room.full = False
+    r.pause()
+    assert not r.ws.run.project.unsaved and T.on_card(r.path) != was
+    r.leave("home")                     # (a new console)
+    ws = r.ws
+    r.tab(tab)
+    r.room.full = True
+    assert r.press("undo")
+    T.frames(ws, 3, 3000)
+    T.differ(was, r.seen(), "undone", r.made(was))
+    if way == "tab":
+        other = "music" if tab != "music" else "map"
+        r.tab(other)
+        _make(ws, other, 5)
+        T.frames(ws, 3, 3000)
+        was = dict(was, **{other: r.seen()[other]})
+    elif way == "other":
+        ws.open_in_editor(T.cart_of(ws, "Other"))
+        T.frames(ws, 3)
+    ws.home.go_home()
+    T.frames(ws, 3)
+    r.open()
+    _is(r, was)
+    r.room.full = False
+    r.pause()
+    T.differ(was, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
+    assert not ws.editor_app.held() and ws.keep_everything() == []
+
+
+@both
 def test_two_games_wait_for_room_and_a_deleted_cart_makes_it(game, desk):
     """A restart asks while they wait; nothing of either is pushed out."""
     r = game(desk, "multi")

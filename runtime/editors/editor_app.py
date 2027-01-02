@@ -1526,6 +1526,7 @@ class EditorApp:
         cart's files may be newer than what it holds
         (`Workstation._return_to_project`)."""
         if self._tab_was is None or self.project.unsaved:
+            self.ws.history.keep_step(self.project)
             self.save_current()
         if not self.project.unsaved:
             self.project.bank_afresh()  # a game in front has the room its recordings take
@@ -1686,6 +1687,8 @@ class EditorApp:
         if self.theme is not None:
             self.ws.look.save_theme()
         else:
+            if self.project is not None:
+                self.ws.history.keep_step(self.project)
             self.save_current()
             self.say_unsaved()
 
