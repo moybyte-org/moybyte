@@ -1,8 +1,10 @@
 """A game opened again in the console it was left in. The shelf holds one dict
 of each game, and the Editor edits that one (`CartManager.one`): what was made
 after an undo, or after something else wrote the game's files, is there at the
-next opening and stays there under the next key. And what a full store refused
-stays with its game while the console runs (`EditorApp.held`)."""
+next opening and stays there under the next key. What a full store refused
+stays with its game while the console runs (`EditorApp.held`). And the
+pause's save, which every one of those openings counts on, comes whoever has
+the keys."""
 import json
 import os
 import random
@@ -96,6 +98,42 @@ def test_work_after_a_name_is_undone_is_there_when_the_game_is_opened_again(game
         assert r.seen()["blocks"] != was
     r.leave(way, "shelf")               # holds what was seen against the files and the tabs
     _one_dict(r.ws)
+
+
+@pytest.mark.parametrize("tab", ["paint", "code"])
+@pytest.mark.parametrize("how", ["settings", "projects", "game"])
+def test_a_change_is_saved_while_another_window_has_the_keys(game, tab, how):
+    r = game(True, "lua")
+    ws = r.ws
+    r.tab(tab)
+    if how == "game":
+        ws.editor_app.leave()
+        T.frames(ws, 5)
+        ws.wm.move_focus("menu")
+        T.frames(ws, 2)
+    k = "paint" if tab == "paint" else "code:main.lua"
+    was = T.on_card(r.path)[k]
+    if tab == "paint":
+        ws.paint.n, ws.paint.color = 40, 9
+        ws.paint.begin_stroke()
+        ws.paint.paint(2, 2)
+        ws.paint.end_stroke()
+    else:
+        ws.history.code_burst_open()
+        for ch in "-- hi":
+            ws.editor.key(ord(ch))
+    T._touch(ws, tab)
+    T.frames(ws, 1)
+    if how == "settings":
+        ws.open_settings()
+    elif how == "projects":
+        ws.home.open_projects()
+    else:
+        ws.wm.move_focus("desktop")
+    T.frames(ws, 1)
+    assert ws.wm.input_kind() != "menu" and T.on_card(r.path)[k] == was
+    r.pause()
+    assert T.on_card(r.path)[k] == r.seen()[k] != was
 
 
 @both

@@ -2520,11 +2520,14 @@ def test_a_commit_beside_the_playtest_with_auto_reload_off_leaves_it_running(des
     assert ws.editor_app.playing() and ws.wm.input_kind() == "menu"
 
 
-def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
-    """The idle commit is the Editor's while it holds the keys: a game
-    beside it that has them leaves the edit waiting."""
+def test_a_commit_comes_while_the_playtest_holds_the_keys(desk):
+    """The pause saves whoever has the keys, and the game being played is not
+    run again under the hands of who plays it."""
     ws, drv = desk
     _beside_the_game(ws, drv)
+    ws.editor_desk.reloads = True
+    runs = []
+    ws.editor_app.reload = lambda: runs.append(1)
     ws.editor.goto_row(0, 0)
     for ch in "# hi\r":
         _tap(drv, ord(ch))
@@ -2533,11 +2536,9 @@ def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
     ws.wm.move_focus("desktop")
     ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
     drv.frame(DT)
-    assert ws.editor.dirty
-    ws.wm.move_focus("menu")                            # ...and is written once they come back
-    ws.history.edit_ms -= ws.history.edit_debounce_ms + 1
-    drv.frame(DT)
     assert not ws.editor.dirty and ws.cart["src"].startswith("# hi\n")
+    drv.frame(DT)
+    assert not runs and ws.editor_app.restart_owed
 
 
 def test_a_restart_one_game_owes_is_not_the_next_ones(desk):

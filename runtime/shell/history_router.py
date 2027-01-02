@@ -931,11 +931,9 @@ class HistoryRouter:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
         self.settle(wait=False)
-        if ro or self.ws.wm.input_kind() != "menu":
-            if not ro and app is not None and app.project is p and app.unsaved():
-                self.edit_ms = _ticks_ms()      # a playtest has the keys: asked again, a window on
-            return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()
+        if ro or doc is None and self.ws.wm.input_kind() != "menu" and (app is None or app.project is not p):
+            return                        # nothing to commit, or no Editor open
         out = doc if doc is not None else self.ws.run.project
         out.save_failed = False
         if doc is not None:

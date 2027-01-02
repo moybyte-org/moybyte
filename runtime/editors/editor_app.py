@@ -1275,9 +1275,11 @@ class EditorApp:
     def code_committed(self):
         """A code commit that passed the compile check (the idle autosave):
         with the Run slot's auto-reload on, the playtest beside the Editor
-        runs again on it (`reload`)."""
+        runs again on it (`reload`), but where the game has the keys: it goes
+        on under the hands that play it, Restart lit."""
         desk = self._desk()
-        if desk is not None and desk.reloads and self.playing():
+        if (desk is not None and desk.reloads and self.playing()
+                and self.ws.wm.input_kind() == "menu"):
             self.ws.defer(self.reload)
 
     def reload(self):
