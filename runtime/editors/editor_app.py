@@ -358,6 +358,13 @@ class EditorApp:
             return False
         return self._editor_field(path, fresh=True) == "junior" and path not in self._full
 
+    def forget(self, path):
+        """The cart at `path` goes: the next one made has its folder, and
+        opens as a new one does."""
+        self._full.discard(path)
+        if self._editor[0] == path:
+            self._editor = (None, None)
+
     def _junior_takes(self):
         """Whether Junior can take the open cart: its blocks are Python, are
         there where its code is, and have not graduated, it is the user's to

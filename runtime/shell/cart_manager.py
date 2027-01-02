@@ -817,6 +817,18 @@ class CartManager:
         ws.system.set("favorites", favs)
         ws.mark_dirty()
 
+    def forget(self, path):
+        """The cart at `path` goes, its star and its play record with it: the
+        next one made has its folder."""
+        rows = self.ws.system
+        favs = rows.get("favorites", [])
+        if path in favs:
+            rows.set("favorites", [p for p in favs if p != path], persist=False)
+        recs = self._plays_rows()
+        if path in recs:
+            rows.set("plays", {p: recs[p] for p in recs if p != path}, persist=False)
+        self.flush_recent()
+
     def note_recent(self, cart):
         """Count a run of `cart` (`_note_play`). Called from every
         launcher-driven run/open (open/open_app) -- a pseudo tile (no path) is
