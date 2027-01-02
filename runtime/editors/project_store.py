@@ -256,7 +256,7 @@ class _Step:
             if step is not None:
                 known.update(names)
                 self.marked = self.marked or mark
-                if opened and step:
+                if opened:
                     hist.opened(step)
         self.hist = hist
         at = hist.undone() if hist is not None else None

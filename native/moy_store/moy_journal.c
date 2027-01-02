@@ -2015,9 +2015,11 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
             }
         }
     }
-    for (size_t i = 0; i < nfiles + nset && *step != 0; i++) {
-        if (!as_step(&j, i < nfiles ? files[i] : set[i - nfiles], *step)) {
-            *step = 0;
+    // what was undone in one of them before that step is a branch the save leaves
+    for (size_t i = 0; i < nfiles + nset && rc == 0; i++) {
+        const char *f = i < nfiles ? files[i] : set[i - nfiles];
+        if (!as_step(&j, f, *step) && cut_ahead(&j, f, NULL, 0)) {
+            rc = settle(&j);
         }
     }
     if (rc == 0 && !mark) {
