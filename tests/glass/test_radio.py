@@ -392,8 +392,11 @@ def test_a_requests_radio_rests_and_goes_by_itself(board):
     task_ends(board, "moy_fetch", rest + 5.0)       # one that lives has had its rest ended
     pkg_update(board)
     t0 = time.monotonic()
-    while board.pyval("sorted(ws.leases.holders())", strict=True) == ["http"]:
-        assert station_up(board) is True, "held, and the station is down"
+    while True:
+        up = station_up(board)          # read first: the rest may end between the two
+        if board.pyval("sorted(ws.leases.holders())", strict=True) != ["http"]:
+            break
+        assert up is True, "held, and the station is down"
         assert time.monotonic() - t0 < rest + 5.0, "the radio did not go after its rest"
         board.drain(1.0)
     assert time.monotonic() - t0 > rest - 5.0, "the radio did not rest"

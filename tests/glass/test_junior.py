@@ -30,7 +30,7 @@ ROUNDS = 10
 # What a round may keep, a middle one to the last, of the Python heap: a page
 # made at its first visit and a picture's cache settle in the first rounds.
 KEPT_KB = 24
-# ... and of the PSRAM free: a native block a round leaves shows here alone.
+# ... and of the PSRAM and the heap free together: a native block a round leaves shows here alone.
 KEPT_PSRAM_KB = 8
 # A tap's first picture of what it opened.
 FIRST_MS = 250
@@ -248,7 +248,8 @@ def test_junior_opens_plays_and_gives_its_memory_back(board):
     kept = (left[-1][0] - left[2][0]) // 1024
     assert kept <= KEPT_KB, "Junior keeps %d KB over %d rounds" % (kept, ROUNDS - 3)
     assert left[-1][2] >= left[2][2] - 2048, "internal SRAM not given back"
-    kept = (left[2][4] - left[-1][4]) // 1024
+    # the heap's free bytes with them: a page the heap grew by left PSRAM and is free there
+    kept = (left[2][1] + left[2][4] - left[-1][1] - left[-1][4]) // 1024
     assert kept <= KEPT_PSRAM_KB, "Junior keeps %d KB of PSRAM over %d rounds" % (kept, ROUNDS - 3)
 
 
