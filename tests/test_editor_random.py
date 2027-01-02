@@ -563,6 +563,8 @@ class Run:
             self.press("undo")
             frames(ws, 1)
         want, d = self.seen(), Path(self.path)
+        if self.named and not settled:      # the person's own title taken back: the one another gave is there
+            want.pop("title", None)
         names = [n for n in ("sprites.moygfx", "map.moymap", "main.lua") if (d / n).exists()]
         if self.kind == "py":
             names.append("main.py")
@@ -605,6 +607,7 @@ class Run:
         frames(ws, 2)
         theirs, mine = on_card(self.path), want
         if k == "title" and ws.run.project.meta_owed:
+            self.named = True
             return
         want = dict(want)
         want[k] = theirs[k]
