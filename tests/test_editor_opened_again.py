@@ -8,8 +8,10 @@ the keys."""
 import json
 import os
 import random
+import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 import pytest
 
@@ -328,6 +330,28 @@ def test_two_games_wait_for_room_and_a_deleted_cart_makes_it(game, desk):
     assert not ws.editor_app.held() and ws.keep_everything() == []
     T.differ(one, T.on_card(r.path), "the files")
     assert T.on_card(T.cart_of(ws, "Other")["path"])["title"] == ("Other one", "me")
+
+
+def test_a_game_that_needs_the_memory_a_change_waits_in_says_so(game, monkeypatch):
+    """A compiled game with no room beside the console takes its memory, the
+    games that wait with it: it does not start, and says why."""
+    r = game(False, "multi")
+    ws = r.ws
+    want = _refused(r, "paint")
+    ws.home.go_home()
+    T.frames(ws, 3)
+    gone = []
+    monkeypatch.setitem(sys.modules, "moy_kernel", NS(stop=lambda: gone.append(1), resume=lambda rec: None))
+    stops = [None] * 11 + ["stops", None]
+    big = {"title": "Big", "path": "/x/big.moy"}
+    assert not ws.run.player.pace.stop_for(1, big, stops) and not gone
+    assert ws.notice_up[:2] == ("Can't save Editor", "This game needs the memory it is in")
+    r.open()
+    _is(r, want)
+    ws.home.go_home()
+    r.room.full = False
+    assert ws.run.player.pace.stop_for(1, big, stops) and gone
+    T.differ(want, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
 
 
 def test_a_game_deleted_with_a_change_that_waits_is_not_written_again(game):
