@@ -562,7 +562,7 @@ class Run:
         if self.kind == "py":
             names.append("main.py")
         name = r.choice(names + ["manifest.json"])
-        f, k = d / name, None
+        f, k, before = d / name, None, on_card(self.path)
         if name == "manifest.json":
             man = json.loads(f.read_text())
             man["title"] = "Table %d" % r.randrange(90, 99)
@@ -622,7 +622,8 @@ class Run:
                 raise Bad("asked about another's %s with nothing unsaved (%s)" % (name, where))
             if r.random() < .5:
                 ws.confirm.picked(0)
-                want = mine
+                if mine[k] != before[k]:        # (asked for another file of the tab, theirs stands)
+                    want = mine
             else:
                 ws.confirm.picked(1)
                 if k == "paint":

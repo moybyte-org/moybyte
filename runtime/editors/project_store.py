@@ -906,6 +906,8 @@ class ProjectStore:
         for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
+        if ws.run.player.owner is None:
+            return              # a run that plays nothing (`Procs.idle_run`)
         cart = self.cart
         data = cart.get("sounds") if cart else None
         # a lean load's bank stays in its folder, where the kernel reads it

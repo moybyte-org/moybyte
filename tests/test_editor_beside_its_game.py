@@ -182,3 +182,12 @@ def test_a_matchs_settings_are_the_runs_alone(desk, monkeypatch):
         ws.netplay = ws.run.player.netplay = None
     assert said and said[-1]["spd"] == 9
     assert ws.run.project.config["spd"] == 4 and ws.editor_app.unsaved() == []
+
+
+def test_a_picture_pushed_behind_another_game_is_taken(desk):
+    """The Editor's own run plays nothing then: the files are read again and
+    no sound is opened."""
+    r = desk()
+    r.step(("beside", 0))
+    r.push(820480886)
+    assert r.ws.wm.input_kind() == "menu"
