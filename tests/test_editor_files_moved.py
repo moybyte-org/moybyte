@@ -178,6 +178,37 @@ def test_replace_it_with_mine_puts_back_what_was_saved_before(tmp_path, file):
     assert ws.history.undo(), "what was pushed is an undo away"
 
 
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize("file", list(MADE))
+def test_a_step_undone_just_before_the_push_stays_undone_over_theirs(tmp_path, file, saved):
+    """Undo, and before the pause the same file is written: "mine" is the game
+    without that step, as the page shows it."""
+    ws, d = _opened(tmp_path, False, "code", "py" if file in ("main.py", "config.json") else "blocks")
+    tab, change = MADE[file]
+    _show(ws, tab)
+    f = d / file
+    was, start = f.read_text(), _holds(ws)
+    change(ws)
+    ws.history._seal_active_local()
+    if saved:
+        _quiet(ws)
+        ws.run.project.finish_code()
+    assert ws.history.undo()
+    theirs = {"main.py": PUSHED, "config.json": '{"spd": 9}', "map.moymap": "2 1\n0101\n"}.get(
+        file, was.replace("1", "2", 3))
+    _push(ws, d, **{file.replace(".", "_") if "/" not in file else file: theirs})
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    end = _holds(ws)
+    for h in (start, end):
+        h.pop("files")
+        h["cfg"] = dict({"spd": 3}, **h["cfg"])     # what a field says with no line of its own
+    assert end == start
+
+
 @pytest.mark.parametrize("unsaved", [True, False])
 def test_mine_with_no_room_for_it_stays_on_the_page_till_there_is(tmp_path, monkeypatch, unsaved):
     ws, d = _opened(tmp_path, False, "code", "blocks")

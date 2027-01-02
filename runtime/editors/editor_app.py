@@ -1437,6 +1437,10 @@ class EditorApp:
         j = self._junior()
         p.based_anew()
         if mine:
+            for t in self.unsaved():
+                h = p.history_for(t)
+                if h is not None and self._under(t, moved):
+                    h.afresh()          # what was undone in it goes over theirs as an edit does
             rest = moved.difference(*[history.tab_files(t) or () for t in self.unsaved()])
             if p.read_only or not history.settle(wait=False):
                 pass
