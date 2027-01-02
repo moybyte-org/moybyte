@@ -261,23 +261,28 @@ def test_what_waits_for_its_save_stands_when_another_file_is_pushed(game, desk, 
     assert got[k] == now and got["code:main.py"].endswith("# theirs\n")
 
 
-def _refused(r, tab):
-    """An edit in `tab` with no room left on the store; what the game is with it."""
-    r.tab(tab)
-    r.room.full = r.was_full = True
+def _edit(r, tab, seed=0):
+    """An edit in `tab` that the game did not have; what it is with it."""
     was = r.seen()
     if tab == "code":
-        _type(r, "--mine\n")
+        _type(r, "--%d\n" % seed)
     elif tab == "blocks":
-        for seed in range(9):
-            T.edit_blocks(r.ws, random.Random(seed))
+        for n in range(seed, seed + 20):
+            T.edit_blocks(r.ws, random.Random(n))
             if r.seen()["blocks"] != was["blocks"]:
                 break
     else:
-        _make(r.ws, tab, 7)
+        _make(r.ws, tab, 4 + seed % 4)
     now = r.seen()
     assert now != was
     return now
+
+
+def _refused(r, tab, seed=3):
+    """An edit in `tab` with no room left on the store; what the game is with it."""
+    r.tab(tab)
+    r.room.full = r.was_full = True
+    return _edit(r, tab, seed)
 
 
 def _is(r, want):
@@ -373,16 +378,7 @@ def test_undo_back_to_a_refused_change_keeps_it(game, desk, late, kind, tab, sav
     r.leave("home", "shelf")
     ws = r.ws
     r.tab(tab)
-    if tab == "code":
-        _type(r, "--more\n")
-    elif tab == "blocks":
-        for seed in range(9, 20):
-            T.edit_blocks(ws, random.Random(seed))
-            if r.seen()["blocks"] != want["blocks"]:
-                break
-    else:
-        _make(ws, tab, 4)
-    assert r.seen() != want
+    _edit(r, tab, 20)
     for undo in ((False, True) if saved else (True, False)):
         if undo:
             assert r.press("undo")
@@ -395,21 +391,50 @@ def test_undo_back_to_a_refused_change_keeps_it(game, desk, late, kind, tab, sav
     T.differ(want, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
 
 
-def _edit(r, tab, seed=0):
-    """An edit in `tab` that the game did not have; what it is with it."""
-    was = r.seen()
-    if tab == "code":
-        _type(r, "--%d\n" % seed)
-    elif tab == "blocks":
-        for n in range(seed, seed + 20):
-            T.edit_blocks(r.ws, random.Random(n))
-            if r.seen()["blocks"] != was["blocks"]:
-                break
-    else:
-        _make(r.ws, tab, 4 + seed % 4)
-    now = r.seen()
-    assert now != was
-    return now
+@pytest.mark.parametrize("desk, late", [(False, False), (False, True), (True, True)],
+                         ids=["handheld", "handheld-late", "desk-late"])
+@pytest.mark.parametrize("way", ["home", "other", "stay"])
+@full_tabs
+def test_undo_goes_past_a_refused_change_once_it_is_saved(game, desk, late, kind, tab, way):
+    """One change saved and the next refused. Till there is room Undo is dark
+    where it would go past it, and then it is a step like any other: taken
+    back alone, and brought back."""
+    r = game(desk, kind, late)
+    r.tab(tab)
+    saved = _edit(r, tab, 30)
+    r.pause()
+    want = _refused(r, tab, 60)
+    if way == "other":
+        r.leave("other", "shelf")
+    elif way == "home":
+        r.leave("home", "shelf")
+    ws = r.ws
+    r.tab(tab)
+    hist = ws.history
+    while hist.active_history() is not None and hist.active_history().can_undo():
+        assert hist.can_undo() and r.press("undo")       # what the open tab still has in RAM
+        T.frames(ws, 1)
+    at = r.seen()
+    for _ in range(3):
+        assert not hist.can_undo() and not r.press("undo")
+        T.frames(ws, 3, 3000)
+        T.differ(at, r.seen(), "undone", r.made(T.on_card(r.path)))
+    while hist.can_redo():
+        assert r.press("redo")
+        T.frames(ws, 1)
+    T.differ(want, r.seen(), "redone", r.made(T.on_card(r.path)))
+    r.room.full = False
+    r.pause()
+    T.differ(want, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
+    assert hist.can_undo() and r.press("undo")
+    T.frames(ws, 1)
+    T.differ(saved, r.seen(), "undone with room", r.made(T.on_card(r.path)))
+    r.pause()
+    assert hist.can_redo() and r.press("redo")
+    r.pause()
+    T.differ(want, r.seen(), "redone with room", r.made(T.on_card(r.path)))
+    r.leave("home")
+    T.differ(want, T.on_card(r.path), "the next day", r.made(T.on_card(r.path)))
 
 
 @both

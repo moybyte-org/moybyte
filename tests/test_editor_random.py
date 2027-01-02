@@ -481,8 +481,7 @@ class Run:
                 EDITS[t](ws, random.Random(s[1]))
                 frames(ws, 1)
         elif op in ("undo", "redo"):
-            if not self.room.full:          # (an undo past what the store refused loses it)
-                self.walk(op, s[1])
+            self.walk(op, s[1])
         elif op == "wait":
             frames(ws, 2, 3000)
             frames(ws, 3, 400)
@@ -697,7 +696,15 @@ class Run:
         """The bar's Undo or Redo: its press arms the idle save, as the routers do."""
         ws = self.ws
         ws.history.edit_ms = CLOCK.t
-        return getattr(ws.history, verb)()
+        p = ws.run.project
+        lit, owed, busy = getattr(ws.history, "can_" + verb)(), dict(p.unsaved), p.saver_busy()
+        took = getattr(ws.history, verb)()
+        if p.unsaved == owed and not busy:      # (a save refused just now darkens it)
+            if lit and not took:
+                raise Bad("%s is lit and does nothing" % verb)
+            if took and not lit and owed:
+                raise Bad("%s is dark and moves" % verb)
+        return took
 
     def leave(self, way, again=None):
         """Left by `way`, and open again in a fresh console (but for play and other), or where `again` names

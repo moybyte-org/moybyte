@@ -1149,6 +1149,12 @@ class ProjectStore:
         was = self._seen
         return set(f for f in set(now) | set(was) if now.get(f) != was.get(f))
 
+    def waits(self, files):
+        """Whether the store refused a change of one of `files` (None: of any
+        file), which is in RAM alone: the journal's steps are older, and none
+        is taken from under it."""
+        return bool(self.unsaved) and (files is None or any(f in self.unsaved for f in files))
+
     def stands_at(self, hist, step, files):
         """Whether the journal's `step` left `files`, rows of (name, text), as
         a page holds them that has gone back to it, so that the step's own

@@ -152,3 +152,47 @@ def test_what_landed_of_a_refused_step_stays_as_the_rest_lands_later(tmp_path, m
     c.frames(3)
     c.fresh()
     assert c.differ(was, c.game()) == ""
+
+
+@pytest.mark.usefixtures("held_saver")
+@pytest.mark.parametrize("body", ["hand", "desk"])
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("what", ["draw", "new", "level", "rule"])
+@pytest.mark.parametrize("left", [False, True])
+def test_undo_in_junior_takes_what_was_refused_alone_once_it_is_saved(tmp_path, monkeypatch, body, late, what, left):
+    """A drawing saved, and the next thing made with the card full: Undo is
+    dark, and with room again it takes the two one by one."""
+    room = Room(monkeypatch)
+    c = Child(tmp_path, body, "new", late)
+    c.ws.keep_everything()
+    start = c.game()
+    c.do_draw(100, 200, 300)
+    c.ws.keep_everything()
+    c.frames(4)
+    first = c.game()
+    room.full = True
+    getattr(c, "do_" + what)(400, 500, 600)
+    c.ws.keep_everything()
+    second = c.game()
+    assert first != second and c.ws.run.project.unsaved
+    if left:
+        c.ws.home.go_home()
+        c.frames(3)
+        c.reopen()
+        assert c.differ(second, c.game()) == ""
+    for redo in (False, True):
+        assert not c.j.can_undo(redo) and not c.j.undo(redo)
+        c.frames(2)
+        assert c.differ(second, c.game()) == ""
+    room.full = False
+    c.ws.cart_error = None
+    assert c.ws.keep_everything() == []
+    c.frames(4)
+    for redo, want in ((False, first), (False, start), (True, first), (True, second)):
+        assert c.j.can_undo(redo) and c.j.undo(redo)
+        c.frames(2)
+        assert c.differ(want, c.game()) == ""
+    c.ws.home.go_home()
+    c.frames(3)
+    c.fresh()
+    assert c.differ(second, c.game()) == ""
