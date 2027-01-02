@@ -68,6 +68,7 @@ def hold_closed(mount_point=MOUNT):
     mounted in its place."""
     import moy_store
     vfs = _vfs()
+    moy_store.let_go()          # no save's backup comes back over what the computer writes
     vfs.umount(mount_point)
     try:
         moy_store.card_hold(True)

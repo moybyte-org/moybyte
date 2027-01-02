@@ -576,7 +576,7 @@ class Restore:
                 self._folders(self.base, target)
                 if target.endswith("/" + _mb._SAVES):
                     _store.pmem_settle(target)
-                os.rename(at, target)
+                _store.replace(at, target)
                 if target.endswith("/" + PREFS_NAME):
                     self.prefs.append(u.rel.split("/")[1])
             self._at = None
@@ -865,7 +865,7 @@ class Incoming:
         f, self._f = self._f, None
         f.close()
         name = self._free()             # another may have come by that name since
-        os.rename(self.part, _mb.backups_dir(self.root) + "/" + name)
+        _store.replace(self.part, _mb.backups_dir(self.root) + "/" + name)
         WRITING.remove(self.part)
         self.part = None
         return name

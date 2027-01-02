@@ -4,6 +4,7 @@
 #include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "moy_fs.h"
 
@@ -450,8 +451,6 @@ int moy_fs_rename(const char *src, const char *dst) {
     return rename2(src, dst, 0);
 }
 
-static mark_t *mark_of(const char *path);
-
 // `tmp` over `path` in one step.
 static int replace(const char *tmp, const char *path) {
     int rc = rename2(tmp, path, 1);
@@ -481,9 +480,6 @@ int moy_fs_write_bytes(const char *path, const void *data, size_t n) {
     if (rc != 0) {
         moy_fs_remove(tmp);         // no staging file outlives a refused write
     } else {
-        if (mark_of(path) != NULL) {
-            moy_fs_forget_bak(path);    // a publish's: what comes may be the start of it
-        }
         rc = replace(tmp, path);
     }
     moy_store_free(tmp, tn);
@@ -635,6 +631,15 @@ void moy_fs_unmark(const char *path) {
     }
 }
 
+// The store writes the save `path` has a mark for itself, or has ended
+// (moy_fs_foreign).
+static void set_busy(const char *path, int busy) {
+    mark_t *m = mark_of(path);
+    if (m != NULL) {
+        m->busy = busy != 0;
+    }
+}
+
 static void set_whole(const char *path, int whole) {
     mark_t *m = mark_of(path);
     if (m != NULL) {
@@ -766,6 +771,40 @@ void moy_fs_forget_bak(const char *path) {
 
 static int finish(mark_t *m);
 
+// `m`'s save made whole, and then no save to come back to. One the memory or
+// the medium refuses stays: its backup is the only copy, and what was to take
+// its place may be refused too.
+static void let_go(mark_t *m) {
+    if (finish(m)) {
+        m->len = 0;
+        moy_fs_forget_bak(m->path);
+    }
+}
+
+void moy_fs_foreign(const moy_vol_t *v, const char *rest) {
+    size_t rn = strlen(rest);
+    for (int i = 0; i < 2 * nroots; i++) {
+        mark_t *m = &roots[i / 2].m[i % 2];
+        moy_vol_t w;
+        const char *at;
+        // (a card's names are the same in either case)
+        if (m->len >= rn && !m->busy && strcasecmp(m->path + m->len - rn, rest) == 0
+            && resolve(m->path, &w, &at) == 0 && w.kind == v->kind && w.fs == v->fs
+            && (strcmp(at, rest) == 0 || (v->kind == MOY_VOL_KIND_FAT && strlen(at) == rn))) {
+            let_go(m);
+        }
+    }
+}
+
+void moy_fs_let_go(void) {
+    for (int i = 0; i < 2 * nroots; i++) {
+        mark_t *m = &roots[i / 2].m[i % 2];
+        if (m->len != 0 && !m->busy) {
+            let_go(m);
+        }
+    }
+}
+
 static int mark_line(char *at, size_t cap, const char *path, uint32_t chars, uint32_t crc) {
     return snprintf(at, cap, STAMP "%lu %lu %s\n", (unsigned long)chars, (unsigned long)crc, path);
 }
@@ -894,11 +933,11 @@ int moy_fs_publish_from(const char *path, moy_fs_src_t *src) {
     }
     mark_end(path, rc);
     if (rc == MOY_EBUSY || (rc != 0 && !was)) {
+        moy_fs_unmark(path);
         if (rc != MOY_EBUSY) {
             moy_fs_remove(path);
         }
         moy_fs_forget_bak(path);
-        moy_fs_unmark(path);
     }
     return rc;
 }
@@ -909,7 +948,9 @@ int moy_fs_publish(const char *path, const char *data, size_t n) {
 }
 
 static void heal(const char *path, const moy_buf_t *b) {
+    set_busy(path, 1);
     set_whole(path, moy_fs_write(path, b->p, b->n) == 0);   // best effort
+    set_busy(path, 0);
 }
 
 static int read_in(const char *path, moy_vol_here_t *here, const char *name,
@@ -1124,6 +1165,7 @@ static int heal_from(const char *bak, uint32_t skip, const char *path) {
         return rc;
     }
     rc = moy_vol_seek(f, skip);
+    set_busy(path, 1);
     if (rc == 0 && (rc = open_at(path, MOY_VOL_WRITE, &h)) == 0) {
         char a[PIECE];
         size_t got = 0;
@@ -1134,6 +1176,7 @@ static int heal_from(const char *bak, uint32_t skip, const char *path) {
         rc = rc ? rc : shut;
     }
     moy_vol_close(f);
+    set_busy(path, 0);
     set_whole(path, rc == 0);
     return rc;
 }

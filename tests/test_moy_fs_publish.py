@@ -261,3 +261,72 @@ def test_a_start_writes_only_where_a_save_was_cut(rooted):
     _put(p, NEW[:5])
     start()
     assert _get(p) == NEW
+
+@pytest.mark.parametrize("how", ["replace", "write", "removed and written", "let_go", "renamed away"])
+def test_whoever_else_writes_a_file_ends_its_last_save(rooted, how):
+    """The new text is the start of the saved one, which is what a cut save
+    leaves: its backup goes with the save, or the next start puts it back."""
+    p = rooted + "/a.txt"
+    moy_fs._write_atomic(p, NEW)
+    if how == "replace":
+        _put(p + ".part", NEW[:9])
+        moy_store.replace(p + ".part", p)
+    elif how == "write":
+        moy_fs._write(p, NEW[:9])
+    elif how == "removed and written":
+        moy_fs._remove(p)
+        _put(p, NEW[:9])
+    elif how == "renamed away":
+        moy_store.replace(p, rooted + "/b.txt")
+        _put(p, NEW[:9])
+    else:                               # the card goes to a computer
+        moy_store.let_go()
+        _put(p, NEW[:9])
+    assert not os.path.exists(moy_store.bak_path(p))
+    moy_store._roots_clear()
+    moy_fs.set_publish_root(rooted)
+    assert _get(p) == NEW[:9] and moy_fs._read_recover(p) == NEW[:9]
+
+
+def test_a_save_cut_short_is_whole_before_a_write_that_is_refused(rooted):
+    """The start could not finish it (no memory, a card that would not read):
+    a replace that then fails leaves the save, not half of it."""
+    p = rooted + "/a.txt"
+    moy_fs._write_atomic(p, NEW)
+    _put(p, NEW[:9])
+    moy_store._reboot()
+    with pytest.raises(OSError):
+        moy_store.replace(rooted + "/none.part", p)
+    assert _get(p) == NEW
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root writes every file")
+def test_a_save_that_cannot_be_finished_keeps_its_backup(rooted):
+    """A full card: the file is cut short and its backup the only copy, and
+    the write that comes is refused too."""
+    p = rooted + "/a.txt"
+    moy_fs._write_atomic(p, NEW)
+    _put(p, "")
+    moy_store._reboot()
+    os.chmod(p, 0o444)
+    with pytest.raises(OSError):
+        moy_fs._write(p, "x")
+    os.chmod(p, 0o644)
+    assert moy_fs._read_recover(p) == NEW
+
+
+def test_python_puts_no_file_in_place_by_os_rename():
+    """os.rename leaves the last save's backup (moy_fs_foreign): a file goes
+    in place by moy_store.replace. These move folders, or the store's own
+    staged names."""
+    import re
+    from pathlib import Path
+    may = {"carts/cart_index.py": 3, "carts/moy_seed.py": 4, "carts/moy_pack.py": 1}
+    root = Path(__file__).resolve().parent.parent / "runtime"
+    found = {}
+    for f in root.rglob("*.py"):
+        rel = str(f.relative_to(root))
+        n = len(re.findall(r"\bos\.(?:rename|replace)\(", f.read_text()))
+        if n and not rel.startswith("host/"):
+            found[rel] = n
+    assert found == may

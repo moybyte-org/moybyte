@@ -697,6 +697,28 @@ static mp_obj_t mod_remove(mp_obj_t path) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_remove_obj, mod_remove);
 
+// replace(tmp, path): a file staged whole put in its place (moy_fs_replace).
+static mp_obj_t mod_replace(mp_obj_t tmp, mp_obj_t path) {
+    const char *t = path_arg(tmp), *p = path_arg(path);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_fs_replace(t, p);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_replace_obj, mod_replace);
+
+static mp_obj_t mod_let_go(void) {
+    GUARD_BEGIN
+    moy_fs_let_go();
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_let_go_obj, mod_let_go);
+
 static mp_obj_t mod_mkdir(mp_obj_t path) {
     const char *p = path_arg(path);
     GUARD_BEGIN
@@ -2753,6 +2775,8 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_publish_mark), MP_ROM_PTR(&mod_publish_mark_obj) },
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&mod_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_write_bytes), MP_ROM_PTR(&mod_write_bytes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_replace), MP_ROM_PTR(&mod_replace_obj) },
+    { MP_ROM_QSTR(MP_QSTR_let_go), MP_ROM_PTR(&mod_let_go_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_recover), MP_ROM_PTR(&mod_read_recover_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_strict), MP_ROM_PTR(&mod_read_strict_obj) },
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&mod_read_obj) },

@@ -92,6 +92,8 @@ _SIGS = (
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
     ("moy_fs_forget_bak", [_P], None),
     ("moy_fs_unmark", [_P], None),
+    ("moy_fs_replace", [_P, _P], c.c_int),
+    ("moy_fs_let_go", [], None),
     ("moy_fs_remove", [_P], c.c_int),
     ("moy_fs_mkdir", [_P], c.c_int),
     ("moy_fs_exists", [_P], c.c_int),
@@ -598,6 +600,12 @@ def binding():
 
     def unmark(path):
         _lib().moy_fs_unmark(_path(path))
+
+    def replace(tmp, path):
+        _ok(_lib().moy_fs_replace(_path(tmp), _path(path)))
+
+    def let_go():
+        _lib().moy_fs_let_go()
 
     def remove(path):
         _lib().moy_fs_remove(_path(path))
