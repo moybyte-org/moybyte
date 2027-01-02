@@ -267,9 +267,8 @@ def test_with_no_digest_it_goes_on_only_by_an_etag(way):
             assert k == 0 and nb.ota_dl_finish() and nb._slot()[0] == blob
         elif ok is False:
             assert k == -1 and nb._ota_err() == CHANGED
-        else:                               # as a download always ended
-            assert k == 0 and not nb.ota_dl_finish()
-            assert nb._ota_err() == "size 20000/30000" and srv.starts == [0]
+        else:
+            assert k == -1 and nb._ota_err() == "read failed (errno 5)" and srv.starts == [0]
 
 
 def test_a_file_served_whole_and_short_is_no_broken_connection(way):

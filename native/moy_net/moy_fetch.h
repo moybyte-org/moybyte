@@ -43,7 +43,7 @@ enum {
     MOY_FETCH_QUEUED,
     MOY_FETCH_RUNNING,
     MOY_FETCH_DONE,                     // a response: its status and body
-    MOY_FETCH_FAILED,                   // no response: the errno
+    MOY_FETCH_FAILED,                   // no response, or not all of its body: the errno
     MOY_FETCH_STREAM,                   // a stream's head is in: its status, its body coming
     MOY_FETCH_FILLING,                  // a request whose headers or body are still being put
 };
@@ -65,7 +65,8 @@ int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h);
 // its body has all come, taken as it comes with moy_fetch_take. The worker
 // fills the window and waits while it is full; a server that sends nothing for
 // MOY_HTTPC_IO_MS with room in it, and has not ended, has it FAILED with
-// ETIMEDOUT. As moy_fetch_open's errors.
+// ETIMEDOUT, and one that ends short of what it promised (moy_httpc_read) with
+// EIO; what its window holds may still be taken. As moy_fetch_open's errors.
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h);
 // The same stream from byte `start` of the body on (moy_httpc_open_from): a
 // server that honours it answers 206 and sends the rest, one that does not
