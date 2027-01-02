@@ -473,6 +473,7 @@ class ProjectStore:
         self._made_for = None         # the cart `open_made_code` last checked
         self._made_base = None        # ...and its main.py, when that is what
                                       # an older compiler made of its blocks
+        self._made_by = True          # ...or may be somebody's: nothing says who made it
         self.read_only = False        # a shipped app looked inside: no commit writes
 
     @property
@@ -1248,12 +1249,14 @@ class ProjectStore:
         """What the Editor makes of a Blocks cart's main.py as it opens it,
         writing nothing over it (spec Section 8). Code today's compiler makes
         is the usual case. Code that is not today's compile is either what an
-        older compiler made -- blocks.json's "made" digest matches it, or the
-        cart predates that record -- and is made again where it is from before
-        the event world (`_made_for_world`), else becomes the cart's BASELINE: code
+        older compiler made -- blocks.json's "made" digest matches it -- or of
+        a cart with no such record, whose code may be somebody's own. Both are
+        made again where they are the blocks' from before the event world
+        (`_made_for_world`), else become the cart's BASELINE: code
         commits that only restyle it graduate nothing, and the next blocks
-        save makes main.py again; or it was changed outside the Editor (no
-        record matches), and the
+        save makes main.py again, a step past it where it may be somebody's
+        (`_keep_code`); or it was changed outside the Editor (the record is of
+        other code), and the
         cart graduates now, journaled as a code commit is, so an Undo past it
         gives the blocks back. A graduated cart is left as it is. Checked
         once per cart the workspace opens."""
@@ -1262,6 +1265,7 @@ class ProjectStore:
             return
         self._made_for = cart
         self._made_base = None
+        self._made_by = True
         prog = cart.get("blocks")
         src = moy_carts.src_of(cart)
         mainf = cart.get("main", "main.py")
@@ -1273,19 +1277,34 @@ class ProjectStore:
             return
         made = prog.get("made")
         if made is None or made == _blocks_mod.made_digest(src):
-            if not self._made_for_world(cart, prog):
+            if not self._made_for_world(cart, prog, src):
                 self._made_base = src
+                self._made_by = made is not None
             return
         try:
             made = _blocks_mod.compile_blocks(prog)
         except Exception as exc:  # noqa: BLE001 -- the code stands, with no way back
             print("Moybyte graduation baseline failed:", _err_text(exc))
             made = None
-        for text, grad in ((made, 0), (src, 1)):
+        self._code_steps((made, 0), (src, 1))
+        cart["graduated"] = True
+
+    def _code_steps(self, *texts):
+        """main.py as each of `texts`, (its text, whether the cart is graduated
+        there), a step of Undo each, and none of them written."""
+        outer, self._step = self._step, None
+        for text, grad in texts:
             if text is not None:
                 with self.step() as st:
-                    st.append(mainf, text, grad=grad)
-        cart["graduated"] = True
+                    st.append("main.py", text, grad=grad)
+        self._step = outer
+
+    def _keep_code(self, cart, prog, src):
+        """Before main.py is made of the blocks over `src`, which may be
+        somebody's own: an Undo past it gives `src` back, and with it a
+        graduated cart."""
+        import blocks as _blocks_mod
+        self._code_steps((src, 1), (_blocks_mod.compile_blocks(prog), 0))
 
     def code_strayed(self, cart):
         """Whether main.py, brought back by an undo, is of other blocks than
@@ -1297,11 +1316,12 @@ class ProjectStore:
                 and src != self._made_base and prog.get("made") != _blocks_mod.made_digest(src)
                 and not _blocks_mod.source_roundtrips(prog, src))
 
-    def _made_for_world(self, cart, prog):
-        """Whether main.py was made again: code from before the event world
-        moves its things with verbs no cart has, so it is not kept."""
+    def _made_for_world(self, cart, prog, src):
+        """Whether main.py, `src`, was made again: the blocks' code from before
+        the event world moves its things with verbs no cart has, so it is not
+        kept."""
         import blocks as _blocks_mod
-        if _blocks_mod.in_world(cart["src"]):
+        if _blocks_mod.in_world(src) or not _blocks_mod.is_block_authored_source(src):
             return False
         try:
             if not _blocks_mod.in_world(_blocks_mod.compile_blocks(prog)):
@@ -1309,13 +1329,19 @@ class ProjectStore:
         except Exception as exc:  # noqa: BLE001 -- the code stays; its run says what it lacks
             print("Moybyte blocks remake failed:", _err_text(exc))
             return False
+        if prog.get("made") is None and self._may_make(cart):
+            self._keep_code(cart, prog, src)
         return self._make_again(cart, prog)
+
+    def _may_make(self, cart):
+        ws = self.ws
+        return bool(not self.read_only and cart.get("path") and ws.can_manage
+                    and ws.carts_store is not None and ws.carts.writable(cart))
 
     def _make_again(self, cart, prog):
         """Whether main.py was made again from the blocks `prog`."""
         ws = self.ws
-        if (self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None
-                or not ws.carts.writable(cart)):
+        if not self._may_make(cart):
             return False
         try:
             return ws.with_sd(lambda: ws.carts_store.save_blocks(cart, prog))[0] == ws.carts_store.SAVE_OK
@@ -1709,6 +1735,9 @@ class ProjectStore:
             be = getattr(self.ws.built("block_ui"), "blocks_ed", None)
             if be is not None:
                 be.dirty = True
+        if not self._made_by:
+            self._made_by = True
+            self._keep_code(cart, cart["blocks"], self._made_base)
         with self.step(self.code_walk(cart.get("main", "main.py"))) as st:
             st.save("the blocks", [("blocks.json", text, True)], self._blocks_history(), again)
         prog = tree_clone(program)
