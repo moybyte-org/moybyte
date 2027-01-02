@@ -7,3 +7,7 @@ HOLD_SECONDS = 8        # they hold your drawing, then they let go
 
 # The one rule: every firefly has a place it wants to be, and each picture it
 # flies a little way there.
+
+
+def _draw():
+    spr(image("still"), 0, 0)       # Play in the Editor: a still of it

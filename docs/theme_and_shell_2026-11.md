@@ -1208,9 +1208,9 @@ mode switch; an accent change keeps it, `Wallpaper._draw_backdrop`): the
 desk draws `backdrop.desk`, the home and the handheld's every screen
 `backdrop.home`.
 
-A picture is at most 1024x640, or as large as the glass it is drawn on where
-that is larger: its size is read from the file's first bytes, before memory is
-taken for it. It is read from its file a row at a time straight into
+A picture is at most 1024x640, or as large as the glass it is drawn on, or as
+the size a cart's manifest names it for, where that is larger: its size is read
+from the file's first bytes, before memory is taken for it. It is read from its file a row at a time straight into
 one screen-sized buffer, cropped about its centre to the glass's aspect and
 sampled nearest as it comes: no raster of the picture and no copy of its file
 (`Wallpaper._read_picture`, `native/moy_store/moy_img.h`'s streamed reader).
@@ -1267,7 +1267,10 @@ one's that says so (below).
   said once, in the log and as the Editor's error where the cart is open. It
   is written in Python, and because its code runs it asks before the first
   time and is under the crash guard, as every wallpaper cart is
-  (`runtime/system/living_sprites.py`).
+  (`runtime/system/living_sprites.py`). The Editor's Play runs the cart on the
+  game canvas, 320x240 and without the picture: `moybyte.picture` is `None`
+  there, and the official ones draw `images/still.moyimg`, a still in the
+  console's own colours.
 - **A wallpaper cart runs on its own runtime.** A Python cart's code runs in
   the namespace `make_api` builds for it; a Lua or compiled (`"runtime":
   "wasm"`) cart, or a native one, is started by the factory `ws.runtimes`
