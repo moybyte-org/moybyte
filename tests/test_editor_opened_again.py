@@ -480,6 +480,31 @@ def test_a_step_told_wrong_is_not_written_for_what_the_page_shows(game, tab):
     T.differ(was, T.on_card(r.path), "on the card", ("grad", "code:main.py") if tab == "blocks" else ())
 
 
+def _title(r, text):
+    r.tab("cards")
+    r.ws.cards_layer.commit_meta(text, "me")
+    T._touch(r.ws, "cards")
+    T.frames(r.ws, 3, 3000)
+
+
+@both
+@pytest.mark.parametrize("undo", [False, True])
+def test_a_title_taken_back_on_a_full_card_leaves_nothing_unsaved(game, desk, undo):
+    """...so a sleep or a restart once there is room says nothing of it."""
+    r = game(desk, "lua", late=True)
+    r.room.full = r.was_full = True
+    was = json.loads((Path(r.path) / "manifest.json").read_text())["title"]
+    _title(r, "Mine")
+    assert r.ws.run.project.unsaved
+    if undo:
+        assert r.press("undo")
+    else:
+        _title(r, was)
+    r.room.full = False
+    r.pause()
+    assert not r.ws.run.project.unsaved and r.ws.keep_everything() == []
+
+
 @both
 @pytest.mark.parametrize("forgotten", [False, True])
 @pytest.mark.parametrize("tab", ["paint", "map", "scene", "code", "music", "cards"])

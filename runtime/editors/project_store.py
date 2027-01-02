@@ -1557,6 +1557,8 @@ class ProjectStore:
                 cart["path"], title=cart.get("title"), author=cart.get("author")))
             if text is not None:
                 rows.append(("manifest.json", text, True))
+            else:                       # it has them: nothing of theirs waits
+                self.forget(("manifest.json",))
 
         def again():
             self.config_owed = True
