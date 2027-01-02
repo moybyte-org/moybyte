@@ -292,14 +292,12 @@ class JuniorMusic(_ClipHost):
     # -- the bank -----------------------------------------------------------------
 
     def editor(self):
-        au = self.ws.run.audio
-        if au is None:
+        bank, me = self.ws.run.project.bank, self._me
+        if bank is None:
             return None
-        me = self._me
         if me is None:
-            me = self._me = MusicEditor(au.bank, sfx_factory=SFX, track_factory=MusicTrack)
-        elif me.bank is not au.bank:
-            me.bank = au.bank       # a run's start reads the bank afresh from what was saved
+            me = self._me = MusicEditor(bank, sfx_factory=SFX, track_factory=MusicTrack)
+        me.bank = bank              # Undo's, where it read the song again
         return me
 
     clip_editor = editor

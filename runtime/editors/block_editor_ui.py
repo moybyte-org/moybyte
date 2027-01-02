@@ -512,7 +512,11 @@ class BlockEditorUI:
         blocks carries blocks.json (cart["blocks"]); a code-only cart starts a
         fresh empty program -- saving it makes the cart block-authored from then
         on. The Part-1 `blocks` module is injected so the editor core stays
-        dependency-free."""
+        dependency-free. A redraw of the Editor's window behind another game
+        builds it too: the program is the Editor's cart's."""
+        self.ws.editor_app.served(self._build)
+
+    def _build(self):
         ws = self.ws
         if self.blocks_ed is not None or ws.run.project.cart is None:
             return

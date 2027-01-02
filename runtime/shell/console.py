@@ -3117,18 +3117,13 @@ class Workstation:
         cards = self._cards_layer
         if cards is not None:
             cards.reset()             # no file list or dialog carried to the new cart
-        self.editor = None
+        self.drop_tab_editors()
         self.code_file = None         # a new cart opens on ITS main file, never on
                                       # the name the last one was left showing
         self.code_err = None          # ...and with none of the last one's error:
         self.code_err_row = None      # its mark, its See why popover and the stop
         self.crash_popup = None       # card its run left go with that run
         self.pause.dismiss()
-        self.paint = None
-        for _ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
-            _ui = self.built(_ui)        # one never built is fresh already
-            if _ui is not None:
-                _ui.reset()
         self.cart_error = None
         # The sheet, the map, the flags, the scenes and the pmem are built at
         # their first read: a run in C reads its own from the cart's folder
@@ -3146,6 +3141,15 @@ class Workstation:
         # cart's path or title, the identity the launcher uses.
         self.ach.played(self.cart.get("path") or self.cart.get("title"))
         return True
+
+    def drop_tab_editors(self):
+        """Every Editor tab's editor let go: the next one is built over the
+        cart the Editor has open then (`EditorApp.build_tab`)."""
+        self.editor = self.paint = None
+        for name in ("map_ui", "scene_ui", "music_ui", "block_ui"):
+            ui = self.built(name)       # one never built is fresh already
+            if ui is not None:
+                ui.reset()
 
     def app_context(self, app_id, needs=(), prefs_ns=None, run=False, kind=None,
                     owner=0):

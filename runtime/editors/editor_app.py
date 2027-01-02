@@ -1553,6 +1553,7 @@ class EditorApp:
         if not self.strayed():
             tab, self._tab_was = self._tab_was, None
             if tab is not None and self.project is not None and self.project.cart:
+                ws.drop_tab_editors()       # a window's redraw may have made one over the other cart
                 self.files_moved()
                 self._again(tab)
             return True
@@ -1569,11 +1570,8 @@ class EditorApp:
         tab, self._tab_was = self._tab_was, None
         if gone:
             ws.start(playtest=True)     # as `open_in_editor` does: ready for PLAY
-            if tab is None:
-                ws.music_ui.reset()     # its sounds are the run's
-                if self.tab == "music":
-                    self.build_tab("music")
         if tab is not None:
+            ws.drop_tab_editors()
             self.files_moved()
             self._again(tab)
         ws.mark_dirty()

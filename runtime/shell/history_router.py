@@ -788,6 +788,7 @@ class HistoryRouter:
                         p.scenes.put(name, text)
             p.scenes.order(ws.cart.get("scene_names") or ())
         if "sounds" in art:
+            p.bank_afresh()
             ws.build_audio()
         if texts is not None:           # built from: a lean cart holds them no longer
             for k in ("sprites", "flags", "map"):

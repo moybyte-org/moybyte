@@ -456,6 +456,7 @@ class ProjectStore:
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
+        self._bank = None             # the AudioBank its editors hold: `bank`
         self._pmem = None             # Pmem (persistent cart store): `pmem`
         self._pmem_later = False      # built at its first read (`defer_world`)
         self._pmem_run = None         # the run in C holding the cells (`run_pmem`)
@@ -861,21 +862,41 @@ class ProjectStore:
                 seen[n] = fl[n]
         return True
 
+    @property
+    def bank(self):
+        """The cart's one AudioBank: every editor of its notes holds it, and
+        each run started from then on plays it (`_build_audio`), so a note is
+        heard at once and no start parts the two. Made at the first read, the
+        run's where it has one, and made again only where the files were read
+        again (`bank_afresh`)."""
+        if self._bank is None and self.cart:
+            run = self.ws.run
+            if run.project is self and run.audio is not None:
+                self._bank = run.audio.bank
+            else:
+                data = self.sounds_data()
+                self._bank = self._clip_bank(data) if data else AudioBank.default()
+        return self._bank
+
+    def bank_afresh(self):
+        """The cart's sounds were read again: the bank is theirs."""
+        self._bank = None
+
     def _build_audio(self):
         """Open the run's audio session (#16, owner "cart"; focused where the
         run is heard, `InputPolicy.heard`) over the
         cart's sound bank (sounds.json), closing the run before it. A cart with
         no bank gets the friendly default so beep() and the Music editor still
-        work. The bank model is built when the Music editor asks the session
-        for it, but for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
+        work. The bank model is built when an editor asks for it (`bank`), but
+        for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
         cart = self.cart
         data = cart.get("sounds") if cart else None
         # a lean load's bank stays in its folder, where the kernel reads it
         folder = cart.get("path") if cart and "sounds" not in cart else None
-        bank = None             # the session builds it when it is asked for
-        if data and cart.get("path") and _has_clips(data):
+        bank = self._bank       # an editor's; None: the session builds it when it is asked for
+        if bank is None and data and cart.get("path") and _has_clips(data):
             bank = self._clip_bank(data)
         if ws.run.audio is not None:
             ws.run.audio.close()
@@ -1688,7 +1709,7 @@ class ProjectStore:
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
-        edits the LIVE bank (ws.run.audio.bank), so a save just serializes
+        edits the LIVE one (`bank`), so a save just serializes
         what the cart already plays through. `me` is an editor of the bank
         other than the Music tab's (Editor Junior's), whose undo stays its own."""
         ws = self.ws

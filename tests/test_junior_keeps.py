@@ -545,6 +545,36 @@ def test_a_note_changed_in_the_music_tab_after_a_play_stays(child, body):
 
 
 @BODIES
+def test_a_note_changed_in_the_music_tab_after_an_undo_there_stays(child, body):
+    """Undo in the full Editor's Music tab reads the song again and starts the
+    game beside it: the note changed next is the game's and Junior's too, and
+    a ready sound picked in Junior saves the song with it."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.do_beat(0, 1, 0)
+    c.take(("tab_full", "music"))
+    c.frames(2)
+    assert c.ws.history.undo()
+    c.frames(1)
+    me = c.ws.music_ui.musicedit
+    me.view, me.sfx_idx = me.SFX_VIEW, 0
+    me.select_cursor(0)
+    me.set_pitch(41)
+    c.ws.history.edit_ms = ticks._ticks_ms()
+    c.ws.mark_dirty()
+    c.frames(1)
+    assert c.ws.editor_app.back_to_junior()
+    c.frames(4)
+    assert c.ws.run.audio.bank.sfx[0].steps[0][0] == 41
+    assert c.j.musicview().editor().bank is c.ws.run.audio.bank
+    c.take(("tab", "rules"))
+    c.do_ready(0, 0, 3)
+    _home(c)
+    c.fresh()
+    assert c.ws.run.audio.bank.sfx[0].steps[0][0] == 41
+
+
+@BODIES
 def test_a_look_at_the_full_editor_is_no_step(child, body):
     """Each of its tabs looked at after an edit in Junior: nothing is written,
     and Junior's Undo takes the edit."""
