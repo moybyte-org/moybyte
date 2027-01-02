@@ -5,6 +5,7 @@ an edit stands whatever started, ended or came in front meanwhile."""
 import json
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -139,3 +140,24 @@ def test_the_notes_an_undo_brings_back_are_everyones(desk):
     _note(ws, 1, 45)
     ws.editor_app.save_current()
     assert _pitches(r)[1] == 45 and _pitches(r)[0] != 41
+
+
+def test_a_matchs_settings_are_the_runs_alone(desk, monkeypatch):
+    """The other console's settings hold for the match: the game reads them,
+    and the Editor saves none of them as the person's own."""
+    r = desk("py")
+    ws = r.ws
+    r.tab("cards")
+    ws.cards_layer.set_int("spd", 4)
+    ws.editor_app.save_current()
+    said = []
+    real = ws.make_api
+    monkeypatch.setattr(ws, "make_api", lambda cv, i, cfg, *a, **k: (said.append(dict(cfg)), real(cv, i, cfg, *a, **k))[1])
+    monkeypatch.setattr(ws, "cart_has_perm", lambda p, *a: p == "multiplayer")
+    ws.netplay = SimpleNamespace(config={"spd": 9}, dead=False)
+    try:
+        ws.start()
+    finally:
+        ws.netplay = ws.run.player.netplay = None
+    assert said and said[-1]["spd"] == 9
+    assert ws.run.project.config["spd"] == 4 and ws.editor_app.unsaved() == []

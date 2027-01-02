@@ -1427,11 +1427,11 @@ class Player(PlayerDiag):
         except Exception:  # noqa: BLE001 -- a bare test stub need not carry it
             pass
         if self.netplay is not None and self.netplay.config:
-            # The host's tuning wins for the duration of the match. Applied to
-            # the LIVE dict rather than written to the card: it is a property of
-            # this match, not a change to the kid's own copy of the cart.
+            # The host's tuning wins for the duration of the match: this run's
+            # alone, never the project's, which the Editor saves as the kid's own.
             try:
-                project.config.update(self.netplay.config)
+                over = dict(over or ())
+                over.update(self.netplay.config)
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte link config failed:", exc)
         t2 = _ticks_ms()
