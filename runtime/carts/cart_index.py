@@ -2919,7 +2919,8 @@ class Install:
             for name in os.listdir(self.target + "/" + base if base else self.target):
                 yield
                 fn = base + name
-                if fn == "journal" or _shelf.skip(name, True):
+                passed = fn == "journal" or _shelf.skip(name, True)
+                if passed:
                     continue
                 path = self.target + "/" + fn
                 if _is_dir(path):
