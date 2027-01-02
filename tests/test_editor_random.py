@@ -212,6 +212,8 @@ def in_ram(ws):
         out["music"] = json.loads(json.dumps(me.bank.to_dict()))
     elif "sounds.json" in p.unsaved and p._bank is not None:       # a full card's, its tab closed by another game
         out["music"] = json.loads(json.dumps(p._bank.to_dict()))
+    if p.left_blocks():                 # with code the store refused, which has yet to say so
+        out["grad"] = True
     be = getattr(ws.built("block_ui"), "blocks_ed", None)
     if be is not None and not ws.block_ui.blk_graduated and not ws.block_ui.blk_protect:
         out["blocks"] = _prog(be.program)
@@ -759,10 +761,6 @@ class Run:
         held = [] if waits or way in ("cut", "run") else ws.editor_app.unsaved()
         if way == "play" and ws.cart_error and held == ["cards"]:
             held = []       # what a game that stopped at its start was given is saved as the Editor is left
-        if held == ["blocks"] and self.was_full and on_card(self.path)["grad"]:
-            held = []       # code that waited for room took the game out of the blocks edited meanwhile
-            want.pop("blocks", None)
-            want.pop("code:main.py", None)
         if held:
             raise Bad("left by %s, the Editor still holds %s" % (way, held))
         if way == "play":
