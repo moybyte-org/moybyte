@@ -1736,15 +1736,18 @@ class EditorApp:
         if self.theme is not None:
             self.theme.commit()
             return
-        if p is not None:
-            p.save_again()
         j = self._junior()
         if j is not None and not p.read_only:
             if self.ws.history.settle(wait=False):      # refused: no save goes before the undone step
                 with j.step():          # one step of its Undo, whatever files it is in
+                    p.save_again()
                     self._save_tabs(soft)
         else:
+            if p is not None:
+                p.save_again()
             self._save_tabs(soft)
+        if p is not None:
+            p.step_over()
         if finish and p is not None:
             p.finish_code()
 

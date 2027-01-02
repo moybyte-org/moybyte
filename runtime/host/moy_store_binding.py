@@ -115,7 +115,8 @@ _SIGS = (
     ("moy_json_ws", [c.c_void_p, c.c_void_p], c.c_void_p),
     ("moy_json_value", [c.c_void_p, c.c_void_p, _U32], c.c_void_p),
     ("moy_json_canon", [c.c_void_p, c.c_void_p, c.c_void_p, _S], _S),
-    ("moy_journal_base", [_P, c.POINTER(_P), _S, _S, c.POINTER(_P), _S, c.c_int, c.c_int64, _PU32], c.c_int),
+    ("moy_journal_base", [_P, c.POINTER(_P), _S, _S, c.POINTER(_P), _S, c.c_int, c.POINTER(_JFile), c.c_int64,
+                          _PU32], c.c_int),
     ("moy_journal_follow", [_P, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_gen", [], c.c_uint32),
     ("moy_journal_done", [_P], c.c_int),
@@ -787,11 +788,14 @@ def binding():
         buf, s, e = _scanned(text)
         return json.loads(c.string_at(s, e - s).decode("utf-8"))
 
-    def journal_base(cart, files, sounds, mark, ts, more):
+    def journal_base(cart, files, sounds, mark, ts, more, what):
         arr, n = _names(files)
         also, k = _names(more or ())
-        step = c.c_uint32()
-        _ok(_lib().moy_journal_base(_path(cart), arr, n, int(sounds), also, k, 1 if mark else 0,
+        step, told = c.c_uint32(), None
+        if what is not None:
+            texts = [None if t is None else _data(t) for t in what]
+            told = (_JFile * (n + 1))(*[_JFile(f.encode(), t, len(t or b""), 0) for f, t in zip(files, texts)])
+        _ok(_lib().moy_journal_base(_path(cart), arr, n, int(sounds), also, k, 1 if mark else 0, told,
                                     int(ts), c.byref(step)))
         return step.value
 

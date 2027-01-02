@@ -581,8 +581,10 @@ class CartManager:
         if cart is None or not cart.get("path") or self.ws.carts_store is None:
             return None
         one = self.one(cart)
+        ed = self.ws.built("editor_app")
+        mend = ed is None or ed.held(one) is None
         try:
-            new = self.store.call(lambda: moy_catalogue.load(one["h"], lean, code=code))
+            new = self.store.call(lambda: moy_catalogue.load(one["h"], lean, code=code, mend=mend))
         except Exception as exc:  # noqa: BLE001 -- a card's hiccup, or no room for it
             print("Moybyte reload failed:", exc)
             return None

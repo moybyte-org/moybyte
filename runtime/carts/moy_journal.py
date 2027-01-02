@@ -153,15 +153,17 @@ def journal_moved():
     _GEN[0] += 1
 
 
-def journal_base(cart_dir, files, sounds=(), mark=False, walk=None):
+def journal_base(cart_dir, files, sounds=(), mark=False, walk=None, what=None):
     """Before a save writes `files` and the recordings `sounds`: each one's
     state now, where the journal does not stand at it. `mark`: the save moves
     more than one file, so a cut in it is taken back as the cart next opens
     (`journal_recover`) unless `journal_done` said it was whole. The newest
     step they stand at, 0 for none, and the files `walk` with them: all the
-    document is made of, whichever of them the save writes."""
+    document is made of, whichever of them the save writes. `what`: what each
+    becomes, the files and then the recordings (None: removed), by which a
+    cut save is told from one somebody saved over."""
     return _native.journal_base(cart_dir, list(files) + list(sounds), len(sounds),
-                    mark, _journal_ts(), _files(walk))
+                    mark, _journal_ts(), _files(walk), what)
 
 
 def journal_follow(cart_dir, files=None):

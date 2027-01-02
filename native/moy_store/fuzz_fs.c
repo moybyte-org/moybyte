@@ -892,10 +892,16 @@ static int jr_save(const char *v, size_t n, int64_t ts) {
     moy_jstep_t st = { .ts = ts, .at = -1, .set = fs, .nset = nf };
     uint32_t was;
     char p[64];
-    int rc = scase == 22 ? 0 : moy_journal_base(JCART, fs, nf, JREC ? 1u : 0u, NULL, 0, 1, ts, &was);
+    moy_jfile_t what[3];
+    for (size_t i = 0; i < nf; i++) {
+        what[i] = (moy_jfile_t){ .file = fs[i], .data = v, .n = n };
+    }
+    int rc = scase == 22 ? 0
+             : moy_journal_base(JCART, fs, nf, JREC ? 1u : 0u, NULL, 0, 1, what, ts, &was);
     for (size_t i = nf; i-- > 0 && rc == 0;) {
         jr_path(p, fs[i]);
-        if (scase == 22 && (rc = moy_journal_base(JCART, fs + i, 1, 0, NULL, 0, 1, ts, &was)) != 0) {
+        if (scase == 22
+            && (rc = moy_journal_base(JCART, fs + i, 1, 0, NULL, 0, 1, what + i, ts, &was)) != 0) {
             break;                      // a save that names its files as it goes
         }
         if (JREC && i == 1u) {

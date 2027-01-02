@@ -442,7 +442,7 @@ static void journal_base(op_t *o) {
     const char *file = o->rel + o->seg[1];
     uint32_t step;
     if (cart != NULL) {
-        moy_journal_base(cart, &file, 1, 0, NULL, 0, 0, o->s->ts, &step);
+        moy_journal_base(cart, &file, 1, 0, NULL, 0, 0, NULL, o->s->ts, &step);
     }
 }
 

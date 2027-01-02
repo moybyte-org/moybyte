@@ -143,7 +143,7 @@
       {"py": "pack_paths(base, rels, folder, dest, history, unread=None)", "hand": true},
       {"py": "unpack(archive, dest, history=False)", "hand": true},
       {"py": "adopt(stage, target)", "hand": true},
-      {"py": "journal_base(cart, files, sounds, mark, ts, more)", "hand": true},
+      {"py": "journal_base(cart, files, sounds, mark, ts, more, what)", "hand": true},
       {"py": "journal_follow(cart, files, ts)", "hand": true},
       {"py": "journal_gen()", "hand": true},
       {"py": "journal_done(cart)", "hand": true},

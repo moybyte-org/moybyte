@@ -220,15 +220,16 @@ def entry(h):
     return e
 
 
-def load(h, lean=False, into=None, code=True):
+def load(h, lean=False, into=None, code=True, mend=True):
     """The cart whole, a save or an undo of it the power cut put right first
     (moy_journal.journal_recover), and its code where its blocks are newer
     (moy_carts.owed_code), but for a caller that makes it itself (`code`
-    False). With no room left to put it right the cart loads as its files
+    False). Not `mend`: what was cut is a save this console was refused and
+    makes again. With no room left to put it right the cart loads as its files
     stand, each of them whole, and the next load tries again."""
     p = path(h)
     try:
-        if moy_journal.journal_recover(p) is not None:
+        if mend and moy_journal.journal_recover(p) is not None:
             moy_journal.journal_done(p)
     except OSError as exc:
         if not moy_carts.store_full(exc):
@@ -380,9 +381,9 @@ def delete(h):
     moy_journal.journal_moved()         # its journal went with it, and `h` may come back
 
 
-def journal_base(h, files, sounds=(), mark=False, walk=None):
+def journal_base(h, files, sounds=(), mark=False, walk=None, what=None):
     p = path(h)
-    return moy_journal.journal_base(p, files, sounds, mark, walk)
+    return moy_journal.journal_base(p, files, sounds, mark, walk, what)
 
 
 def journal_follow(h, files=None):
