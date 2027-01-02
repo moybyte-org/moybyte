@@ -189,8 +189,10 @@ class Person:
         _home_back(self.board)
 
     def rest(self):
-        """The pause in which an edit is saved, or refused."""
+        """The pause in which an edit is saved, or refused: on a full card the
+        search for room takes longer than any save."""
         self.do("ws._fc.soon()", 2.0)
+        _until(self.board, "ws.run.project is None or not ws.run.project.saver_busy()", "heard from the card")
 
     def edit(self, tab, n):
         self.do("ws._fc.edit(%r, %d)" % (tab, n), 0.3)
