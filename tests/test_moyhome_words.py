@@ -13,7 +13,7 @@ import pytest
 
 import fake_home
 
-from runtime.toolkit import layout_base
+from runtime.toolkit import layout_base, ui_draw
 from test_moyhome_source import App
 from ws_helpers import no_unlock_banner
 
@@ -177,7 +177,7 @@ class Pages(App):
             down = texts != seen            # at its end once back, which moves whatever scrolls
             seen = texts
             for x in xs:
-                for y in (self.h * 5 // 9, self.h * 9 // 10):
+                for y in (self.h * 5 // 9, self.h * 3 // 5, self.h * 9 // 10)[0 if self.h < 300 else 1:]:
                     self.drv.hover(int(self.w * x), y)
                     self.drv.wheel(0, 1 if down else -1)
                     self.frames(8)
@@ -318,6 +318,11 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
         p.run("ACTS.ask_try(2)")
         p.until("%ssaid ~= 'wait'" % shown)
         p.page("ask, answered")
+        for k, says in enumerate(("No answer. It may still happen.", "No connection to your home.", "This console has no Wi-Fi.",
+                                  "This screen's account may not do that",
+                                  "Your home no longer takes this screen's token. Open Setup and sign in.")):
+            p.run("%sanswer = \"%s\"; ui.pop(); ui.push('ask')" % (shown, says))
+            p.page("ask, no answer %d" % k)
         p.run("ui.pop()")
         p.run("ACTS.timer_open(); home_now().shown.rung_is, home_now().shown.timer_says = 'up', \"Time's up\"")
         p.page("rung")
@@ -358,7 +363,14 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
         p.frames(20)
         p.page("warning")
         p.run("ACTS.warn_seen()")
+        for _ in range(4):
+            if ui_draw.page_title(ui_draw.RUN_UI) != "Home":
+                p.run("ui.pop()")
+        assert ui_draw.page_title(ui_draw.RUN_UI) == "Home"
+        p.until("%sover == 'yes'" % shown)
         p.page("home, warned")
+        p.run("%swarned = 'Carbon monoxide: Living room, and 2 more warnings'" % shown)
+        p.page("home, warned more")
         for id_ in ("kitchen_sink", "hall_smoke"):
             p.home.states["binary_sensor." + id_]["state"] = "off"
         p.until("%swarned == ''" % shown, 40)

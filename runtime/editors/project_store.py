@@ -76,6 +76,21 @@ _OUT = []
 _GROUP = [0]
 
 
+def errno_of(exc):
+    """The errno of a save that raised `exc`, None for a fault with none."""
+    rc = getattr(exc, "errno", None)
+    if rc is None and isinstance(exc, OSError) and exc.args and isinstance(exc.args[0], int):
+        rc = exc.args[0]
+    return rc
+
+
+def store_why(rc):
+    """What the store's errno `rc` says to a kid."""
+    if moy_carts.store_full(OSError(rc)):
+        return _ui_draw.s("notice.store_full")
+    return "This console's storage refused it (error %d)" % rc
+
+
 def _group():
     _GROUP[0] += 1
     return _GROUP[0]
@@ -1050,7 +1065,7 @@ class ProjectStore:
         quiet moment."""
         self.save_failed = True
         if self.ws.run.project is self:
-            self.ws.cart_error = what + ": " + self.why(rc)
+            self.ws.cart_error = what + ". " + self.why(rc)
         else:                       # another game is in front: no error of its
             self.ws.notices.notice("Your last change isn't saved", self.why(rc), "warn")
             ed = self.ws.built("editor_app")
@@ -1069,15 +1084,11 @@ class ProjectStore:
         """What the store's errno `rc` says to a kid."""
         if self.cart is not None and self.cart.get("gone"):
             return GONE
-        if moy_carts.store_full(OSError(rc)):
-            return _ui_draw.s("notice.store_full")
-        return "The store refused it (error %d)" % rc
+        return store_why(rc)
 
     def refusal(self, exc):
         """The errno of a save that raised `exc`, and what it says to a kid."""
-        rc = getattr(exc, "errno", None)
-        if rc is None and isinstance(exc, OSError) and exc.args and isinstance(exc.args[0], int):
-            rc = exc.args[0]
+        rc = errno_of(exc)
         return rc or 12, self.why(rc) if rc or self.cart.get("gone") else _err_text(exc)
 
     def _stats(self, files=None):
@@ -1547,7 +1558,7 @@ class ProjectStore:
                     lambda: ws.carts_store.save_code(self.cart, src, force, name))
                 _t_write = _ticks_diff(_ticks_ms(), _t0) - _t_base
                 if status == ws.carts_store.SAVE_BAD_SYNTAX:
-                    ws.cart_error = "Can't save: " + str(smsg)
+                    ws.cart_error = "Can't save your changes. " + str(smsg)
                     return False
                 grad = self._code_grad(src, name, at is not None)
                 st.append(name, src, at, grad=grad)
@@ -1594,7 +1605,7 @@ class ProjectStore:
             moy_carts.set_source(self.cart, name, src)      # the script, when it is opened again
             self.owe(name, lambda: name in self.unsaved
                      and self.commit_code(src, name, quiet, force, True))()
-            ws.cart_error = "Can't save: " + txt
+            ws.cart_error = "Can't save your changes. " + txt
             print("Moybyte save code failed:", txt)
             ws.history.retry()
             return False
@@ -1630,7 +1641,7 @@ class ProjectStore:
             self.unsaved.update((f[0], rc) for f in rows)
             self.based(self.cart.get("h")).difference_update(f[0] for f in rows)
             self.save_failed = True
-            ws.cart_error = "Can't save " + what + ": " + txt
+            ws.cart_error = "Can't save " + what + ". " + txt
             print("Moybyte save " + what + " failed:", txt)
             again()
             ws.history.retry()

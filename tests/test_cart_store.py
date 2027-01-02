@@ -1264,10 +1264,11 @@ def test_a_copy_with_a_person_s_changes_stays_and_says_so(tmp_path, how, room):
 
 
 @pytest.mark.parametrize("room", ["tight", "room"])
-@pytest.mark.parametrize("how", ["settings", "junior", "cover", "damaged", "an old history"])
+@pytest.mark.parametrize("how", ["settings", "junior", "cover", "preview", "cut save", "damaged", "an old history"])
 def test_a_copy_nobody_changed_still_updates(tmp_path, how, room):
-    """Played, given settings in Config, opened in Junior, given its cover by
-    the console, cut short by a bad card, or changed and put back."""
+    """Played, given settings in Config, opened in Junior, given its cover or
+    its wallpaper's preview by the console, a save of it cut off, cut short by
+    a bad card, or changed and put back."""
     root, repo, cart, p = _tight(tmp_path)
     folder = Path(root) / "many.moy"
     f = str(folder).replace("\\", "/")
@@ -1280,6 +1281,13 @@ def test_a_copy_nobody_changed_still_updates(tmp_path, how, room):
         moy_carts.set_junior({"path": f}, moy_carts.junior_field())
     elif how == "cover":
         (folder / "cover.png").write_bytes(b"Level 1")
+    elif how == "preview":
+        from runtime.carts import moy_image
+        moy_image.save_wallpaper_preview(f, 32, 24, 7, bytes(32 * 24))
+        moy_image.save_picture_bake(f, 32, 24, 7, bytes(32 * 24))
+        assert len(list((folder / "thumbs").iterdir())) == 2
+    elif how == "cut save":
+        (folder / "zz.txt.tmp").write_bytes(b"half")
     elif how == "damaged":
         (folder / "zz.txt").unlink()
     else:

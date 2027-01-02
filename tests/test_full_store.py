@@ -89,3 +89,28 @@ def test_junior_is_quiet_again_once_the_change_is_written(tmp_path, monkeypatch)
     ws.notice_up = None
     ws.home.go_home()
     assert ws.notice_up is None or "saved" not in ws.notice_up[0]
+
+
+@pytest.mark.parametrize("font", [None, "petme128"])
+@pytest.mark.parametrize("rc", [28, 5])
+def test_junior_s_bubble_holds_its_words_on_a_desk(tmp_path, monkeypatch, font, rc):
+    from runtime import junior, ui_draw
+    from tests.test_kids_desk import DT, _ws
+    ws, drv = _ws(tmp_path, "p4")
+    if font is not None:
+        assert ws.look.change("font", ws.look.preset("font", font)) == 0
+    ws.home.new_kind("junior")
+    for _ in range(6):
+        drv.frame(DT)
+    drew, label = {}, junior._ui.label
+
+    def told(cv, rect, text, *a, **k):
+        drew[text] = rect[2]
+        return label(cv, rect, text, *a, **k)
+    monkeypatch.setattr(junior._ui, "label", told)
+    ws.run.project.unsaved["x"] = rc
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    for line in ("Your last change isn't saved", ws.run.project.why(rc)):
+        assert ui_draw.text_width(line, 1, "ui") <= drew[line], line

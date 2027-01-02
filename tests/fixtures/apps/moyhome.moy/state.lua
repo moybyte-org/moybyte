@@ -20,11 +20,12 @@ have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = 
 names, off = {}, {}           -- a thing's name by its id; the things not to show
 
 ui.app("Moy Home", { icon = "moyhome" })
-ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
-                     lost = "No connection to your home. Trying again.",
-                     wifi = "This console has no Wi-Fi. Trying again.",
-                     refused = "Your home no longer takes this screen's token. Open Setup and sign in.",
-                     out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
+LINKS = { setup = "", start = "Looking for your home", ok = "",
+          lost = "No connection to your home. Trying again.",
+          wifi = "This console has no Wi-Fi. Trying again.",
+          refused = "Your home no longer takes this screen's token. Open Setup and sign in.",
+          out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." }
+ui.labels("LINKS", LINKS)
 local STATE = {
     time = "", date = "", date_short = "", none = "",
     sky_now = "", sky_look = "", sky_today = "", words = "", sky_icon = "",
@@ -343,7 +344,7 @@ function heard(it)
     end
     if it.kind == "warns" or it.kind == "guard" then
         if it.kind == "warns" then s.warners:put({ id = it.id, name = it.name or names[it.id], word = warns.word(it) }) end
-        s.warned = #warns.on > 0 and warns.line(warns.on[1]) .. (#warns.on > 1 and (" and %d more"):format(#warns.on - 1) or "") or ""
+        s.warned = #warns.on > 0 and warns.line(warns.on[1]) .. (#warns.on > 1 and (", and %d more warning%s"):format(#warns.on - 1, #warns.on > 2 and "s" or "") or "") or ""
         return
     end
     if it.kind == "lamp" then return lights.heard(it) end

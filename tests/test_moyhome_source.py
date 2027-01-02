@@ -378,6 +378,37 @@ def test_a_helper_that_thinks_for_a_minute_is_waited_for(app):
     assert app.value("D").startswith("It is ")
 
 
+@pytest.mark.parametrize("line, how, why", [
+    ("whole", "hangs", "no answer"), ("whole", "no", "no_valid_agent"), ("whole", "gone", "lost"),
+    (None, "hangs", "no answer"), (None, "no", "answered 400"), (None, "garbage", "no answer"), (None, "gone", "lost")])
+def test_a_question_says_whether_it_went_out_and_what_came_of_it(app, line, how, why):
+    """"It may still happen" is for one that was sent and never answered, no other."""
+    app.home.line = line
+    app.lua("A:close() A = HomeAssistant({ address = A.address, secret = 'home', talker = 'conversation.kitchen_helper' })"
+            " A:watch({ 'sensor.kitchen_temperature' })")
+    app.tick(until="A.line.up" if line else "A.link == 'ok'")
+    went = []
+
+    def instead(handler, method, path, *more):
+        msg = path if method == "LINE" else {}
+        if msg.get("type") != "conversation/process" and "/conversation/" not in str(path):
+            return False
+        went.append(path)
+        if how == "no" and msg:
+            more[0](id=msg["id"], type="result", success=False, error={"code": why, "message": ""})
+        elif how == "hangs":
+            handler._hang_up()
+        else:
+            handler._say(*((400, {"message": "no"}) if how == "no" else (200, b"{")))
+        return True
+    app.home.instead = instead
+    if how == "gone":
+        app.lua("A.next = function() end if A.line then A.line:down() A.line.at = 1e12 end")
+    app.lua("D = nil A:say('pause the music', function(text, w) D = tostring(w) end)")
+    app.tick(until="D")
+    assert app.value("D") == why and bool(went) == (how != "gone")
+
+
 @pytest.mark.parametrize("line", ["whole", None])
 def test_a_source_that_is_closed_tells_who_still_waits(app, line):
     """The service makes one anew by itself, as a sign-in is renewed."""
