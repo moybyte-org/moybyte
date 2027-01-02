@@ -591,6 +591,8 @@ class Run:
         if ws.confirm.open:                 # no room for one more game
             ws.confirm.cancel()
             frames(ws, 1)
+        if k == "title":                    # the rest of it as it stands by now
+            new = json.dumps(dict(json.loads(f.read_text()), title=man["title"]))
         f.write_text(new)
         t = _time.time_ns() + 2 * 10 ** 9 + seed
         os.utime(f, ns=(t, t))
