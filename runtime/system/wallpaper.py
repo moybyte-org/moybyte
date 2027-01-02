@@ -512,6 +512,9 @@ class Wallpaper:
         and kept. One that is no picture or too large takes no memory."""
         cover = self.ws.carts_store.cover_image
         most = max(self.PIC_MAX_W, cw), max(self.PIC_MAX_H, ch)
+        if self._wp_pics is not None:       # a cart's is as large as its manifest says
+            w, h, _name = picked(self._wp_pics, cw, ch)
+            most = max(most[0], w), max(most[1], h)
         if cover(f, None, cw, ch, most[0], most[1]) is None:
             return False
         sig = file_sig(f)

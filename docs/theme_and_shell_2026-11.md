@@ -1208,9 +1208,9 @@ mode switch; an accent change keeps it, `Wallpaper._draw_backdrop`): the
 desk draws `backdrop.desk`, the home and the handheld's every screen
 `backdrop.home`.
 
-A picture is at most 1024x640, or as large as the glass it is drawn on where
-that is larger: its size is read from the file's first bytes, before memory is
-taken for it. It is read from its file a row at a time straight into
+A picture is at most 1024x640, or as large as the glass it is drawn on, or as
+the size a cart's manifest names it for, where that is larger: its size is read
+from the file's first bytes, before memory is taken for it. It is read from its file a row at a time straight into
 one screen-sized buffer, cropped about its centre to the glass's aspect and
 sampled nearest as it comes: no raster of the picture and no copy of its file
 (`Wallpaper._read_picture`, `native/moy_store/moy_img.h`'s streamed reader).

@@ -323,6 +323,19 @@ def test_a_picture_of_an_upright_glass_is_drawn_there_alone(tmp_path, monkeypatc
             assert bytes(ws.wallpaper._pic_pix) == bytes(pix)
 
 
+@pytest.mark.parametrize("size", [(1113, 707), (1920, 790)])
+def test_a_carts_picture_of_a_larger_glass_shows_on_a_browser_windows(tmp_path, size):
+    """A picture its manifest names for 1280x800, on a desk short of it."""
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path, sys_size=size)
+    w = ws.wallpaper
+    d = tmp_path / "far.moy"
+    (d / "images").mkdir(parents=True)
+    (d / "images" / "wide.moyimg").write_text(moyimg.encode_moyimg(1280, 800, _art(1280, 800, 5)))
+    w._compile({"path": str(d), "id": "a.far", "pictures": {"1280x800": "wide"}})
+    assert bytes(w._picture(*size)[2]) == bytes(cover_indices(_art(1280, 800, 5), 1280, 800, *size))
+
+
 def test_a_package_file_is_read_at_its_own_size(tmp_path):
     """read(cap + 1) asks MicroPython for the cap whatever the file holds."""
     ws = host_app.build_workstation(str(tmp_path / "carts"))
