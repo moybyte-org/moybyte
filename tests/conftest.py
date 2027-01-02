@@ -588,6 +588,7 @@ def pytest_configure(config):
 
 
 from apart import pytest_runtest_protocol, pytest_sessionfinish  # noqa: E402,F401 -- its hooks
+from red_now import pytest_runtest_logreport, pytest_sessionstart  # noqa: E402,F401 -- its hooks
 
 
 def pytest_runtest_setup(item):

@@ -145,7 +145,13 @@ step() {                        # step "name" cmd...
   local t ms
   printf '== %s\n' "${name}"
   t="$(now_ms)"
-  if "$@" > /tmp/preflight.$$ 2>&1; then
+  : > /tmp/preflight.$$              # a red test's reason while the step runs (tests/red_now.py)
+  tail -n +1 -f /tmp/preflight.$$ 2>/dev/null | sed -un 's/^RED | /   ! /p' &
+  local reader=$! rc=0
+  "$@" > /tmp/preflight.$$ 2>&1 || rc=$?
+  kill "${reader}" 2>/dev/null || true       # (and tail ends with its pipe)
+  wait "${reader}" 2>/dev/null || true
+  if [ "${rc}" = 0 ]; then
     ms=$(( $(now_ms) - t ))
     printf '   ok  %s\n' "$(dur "${ms}")"
   else
