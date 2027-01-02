@@ -35,7 +35,7 @@ import ui_draw as _ui_draw
 import text_modes as _modes
 import layout_base as _lb
 from code_layer import CodeLayer
-from chrome import CodeLayout
+from chrome import CodeLayout, _err_text
 from editors_code import CodeEditor
 
 TAB_CONFIG = "theme_config"
@@ -61,6 +61,7 @@ class ThemeDoc:
         self.name = look.theme_name
         self.note = None
         self.save_failed = False        # its storage refused it (`HistoryRouter.idle_tick`)
+        self.refused = None             # ...and what it raised
         if made is not None:
             how = "is built in" if made in _builtin_names() else "stays as it is"
             self.note = "%s %s: this is your copy, %s" % (
@@ -86,11 +87,19 @@ class ThemeDoc:
 
     # -- a theme that changed beside the text left ---------------------------------
 
+    def again(self):
+        """Opened once more after its storage refused it: the theme may be
+        another by now."""
+        look = self.ws.look
+        if self.base != look.text_sum(look.file_text()):
+            self.stale = True
+            self.note = CHANGED + "."
+
     def ask(self):
         """Where the theme changed since the text was left: which of the two
         goes on. Unanswered, the text stays a draft and the theme as it is."""
         if self.stale and self.ws.editor_app.theme is self:
-            self.ws.confirm.choose("Which one?", CHANGED, ("Replace it with my text", "Keep the theme, drop my text"),
+            self.ws.confirm.choose("Which one?", CHANGED, ("Keep my text", "Keep the theme, lose my text"),
                                    ("edit", "palette"), self._answered)
 
     def _compare(self):
@@ -179,8 +188,9 @@ class ThemeDoc:
             return (False, self.badge)
         err = look.file_write(out, draft=not good, base=self.base)
         if err is not None:
-            self.save_failed = True
-            return (False, str(err))
+            self.save_failed, self.refused = True, err
+            return (False, _err_text(err))
+        self.refused = None
         self.ed.dirty = False
         self.saved = True
         open_guard.wrote()

@@ -1956,15 +1956,13 @@ static int copy_file(const char *src, const char *dst) {
 
 static int skip(const char *name, size_t n, const char *main) {
     static const char *const names[] = { "manifest.json", "config.json", "pmem.bin",
-                                         "thumbs", "journal", "journal.jsonl",
                                          "cursor.json", "s" };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         if (strcmp(name, names[i]) == 0) {
             return 1;
         }
     }
-    return strcmp(name, main) == 0 || strncmp(name, "journal", 7) == 0
-           || moy_fs_bak_name(name, n) || (n >= 4 && memcmp(name + n - 4, ".tmp", 4) == 0);
+    return strcmp(name, main) == 0 || strncmp(name, "journal", 7) == 0 || moy_store_skip(name, n, 1);
 }
 
 int moy_cat_copy(const char *src, const char *dst, const char *main) {

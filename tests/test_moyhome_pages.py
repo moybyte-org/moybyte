@@ -150,12 +150,37 @@ def test_a_timer_that_ends_says_so_until_it_is_answered(hand):
 
 
 def test_an_answer_that_never_comes_is_said(hand):
+    def breaks_off(handler, method, path, *more):
+        if "conversation/process" in json.dumps(path):
+            return handler._hang_up() or True
+    hand.home.instead = breaks_off
     hand.tap(*ASK)
-    hand.home.up = False
     hand.frames(12)
     hand.tap(200, 314)
     hand.until(lambda w: w[2] == "told", 20)
     assert hand.where()[1] == 1
+    assert hand.value("home_now().shown.answer") == "No answer. It may still happen."
+
+
+@pytest.mark.parametrize("why, says", [
+    ("'no answer'", "No answer. It may still happen."), ("'lost'", "No connection to your home."),
+    ("'refused'", "This screen's account may not do that"), ("'no_valid_agent'", "Home Assistant said no")])
+def test_a_question_that_was_refused_or_never_went_out_is_not_said_to_happen(hand, why, says):
+    hand.tap(*ASK)
+    hand.lua("function src:say(q, done) done(nil, %s) end" % why)
+    hand.frames(12)
+    hand.tap(200, 314)
+    hand.until(lambda w: w[2] == "told", 20)
+    assert hand.value("home_now().shown.answer") == says
+
+
+def test_a_question_to_a_home_that_is_gone_says_there_is_no_connection(hand):
+    hand.tap(*ASK)
+    hand.home.up = False
+    hand.until(lambda _: hand.value("home_now().shown.link") == "lost", 20)
+    hand.tap(200, 314)
+    hand.until(lambda w: w[2] == "told", 20)
+    assert hand.value("home_now().shown.answer") == "No connection to your home."
 
 
 def test_the_consoles_back_goes_by_home_and_then_out(hand):

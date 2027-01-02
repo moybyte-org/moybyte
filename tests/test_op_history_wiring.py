@@ -339,7 +339,7 @@ def test_graduated_blocks_tab_has_no_history(tmp_path):
 
     # Graduated: the Blocks tab is a frozen read-only render, so its History is
     # ABSENT -- the registry returns None and the bar never routes into it.
-    ws.block_ui.blk_graduated = True
+    ws.cart["graduated"] = True
     assert ws.run.project.history_for("blocks") is None
     assert ws.history.active_history() is None
     # can_undo now consults only the journal (no in-RAM block history to report).

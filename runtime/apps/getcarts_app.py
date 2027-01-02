@@ -746,7 +746,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._tail = None             # (steps, then, failed): a landing's or a removal's, a frame a step
         self._sweep = None            # what install/ holds going, a store op a frame, no key held
         self.why = ""                 # the CAN'T GET THIS CART page's reason
-        self._copied = False          # the person's copy is a cart of its own by now (`Keep both`)
+        self._both = False            # the person's copy becomes a cart of its own (`Keep both`)
         self.why_detail = None        # ...and its cause exact, under it
         self.toast = None             # (text, icon, until ms): a passing message
         self.thumbs = {}              # cover sha256 -> True once the engine holds it, False: failed
@@ -1492,22 +1492,16 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         elif ph in _AWAY:
             self._check()
         elif verb == "KEEP BOTH":
-            try:
-                _pkg.keep_copy(self._inst, self.cur["cart"]["folder"])
-            except Exception as exc:  # noqa: BLE001 -- no copy, and both stay as they were
-                _ci._log("no copy: %r" % (exc,))
-                self._fail(_ci.FULL if _ci.store_full(exc) else _ci.NO_WRITE)
-                return
-            self._start(copied=True)
+            self._start(both=True)
         elif ph == "failed":
             self._go("cart" if self.cur is not None else "list")
             if self.cur is not None:
                 self._focus_go()
 
-    def _start(self, copied=False):
+    def _start(self, both=False):
         if self.blocker(self.cur) is not None:
             return
-        self._copied = copied
+        self._both = both
         self.job = None
         self.accepted = []
         self.supplied = {}
@@ -1690,11 +1684,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         mem = self._inst.memory()
         keep = "store" if (arc and mem is not None
                            and mem[1] < ARCHIVE_RAM_SHARE * arc) else "ram"
+        folder = row["cart"]["folder"]
         self.job = _ci.Install(row["cart"], row["plan"], self._inst.net(),
                                self._inst.root(), self._inst.op, self.accepted,
                                archive=keep, supplied=self.supplied,
                                keep=self._inst.keep(), ask=self._ask, vouch=_pkg.vouch,
-                               copied=self._copied)
+                               copy=(lambda: _pkg.keep_copy(self._inst, folder)) if self._both else None)
         self._go("getting")
         self.armed = True
 
@@ -1736,12 +1731,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             consented, self._consented = self._consented, None   # the console landed it
             self.cur["cart"]["state"] = "installed"
             self.cur["cart"]["had"] = self.cur["cart"]["version"]
-            self._run(_pkg.consent_steps(self._inst, consented), self._got,
-                      lambda exc: self._fail(_ci.STOPPED))
+            self._run(_pkg.consent_steps(self._inst, consented), self._got, self._got_short)
         elif job.path:
             consented, self._consented = self._consented, None
-            self._run(_pkg.landed(self._inst, job.path, consented), self._got,
-                      lambda exc: self._fail(_ci.STOPPED))
+            self._run(_pkg.landed(self._inst, job.path, consented), self._got, self._got_short)
         elif job.error:
             self._fail(job.error, getattr(job, "detail", None))
         else:
@@ -1774,6 +1767,13 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         else:
             self._say("%s is on your shelf" % self.cur["cart"]["name"])
         self._focus = vid(self._go_verb())
+
+    def _got_short(self, _exc):
+        """A step after the landing failed (the consent's record, the code
+        area's): the cart is on the shelf all the same, and says so."""
+        if self._inst.board() is None:
+            self._inst.rescan(self.job.path)
+        self._got()
 
     def _board_reason(self, folder):
         """Why the installed app's service will run in the page and not on
@@ -2282,8 +2282,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("moy", "Can't download now", [_ci.NET_MEMORY])
         if ph == "failed" and self._keeps():
             return ("moy", "You changed this cart", [
-                "Your copy stays as it is.",
-                "Keep both makes a copy of yours and gets the new one."])
+                "It wasn't updated. Yours is safe.",
+                "Keep both saves yours as a copy and gets the new one."])
         if ph == "failed":
             lines = [self.why]
             if not self.why.endswith(_ci.OLD_OFF):

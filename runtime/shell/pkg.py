@@ -588,8 +588,8 @@ def old_off(inst, job):
 
 def keep_copy(inst, folder):
     """The cart in `folder`, which a person changed, as a cart of their own
-    beside it, so the update may take its place (Get Carts' Keep both). Raises
-    where the store has no room for it."""
+    beside it, so the update may take its place (Get Carts' Keep both, an
+    install's `copy`). Raises where the store has no room for it."""
     import moy_catalogue
     cart, consent = inst.find(folder), inst.consent()
     moy_catalogue.save_wait(cart["h"])      # the Editor's last, still on its way

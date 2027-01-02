@@ -880,7 +880,8 @@ class Child:
         """Every step taken back, and the game is as it began, or as it was
         later where its history gave up its oldest steps (moy_journal.h, THE
         BUDGET)."""
-        long = min((e["seq"] for e in moy_journal.journal_list(self.path)), default=1) > 1
+        # (32 programs are its bytes)
+        long = max((e["seq"] for e in moy_journal.journal_list(self.path)), default=0) > 32
         while self.j.can_undo():
             self.undo(False)
         now = self.game()

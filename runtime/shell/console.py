@@ -3292,7 +3292,8 @@ class Workstation:
         held = [(self.spine.app_title(app.id) or app.id, app.keep) for app in self.app_layers]
         held.append((self.procs.title_of("desktop"), self.run.player.flush_editors))
         held.extend((p.title(), p.player.flush_editors) for p in self.procs.list)
-        if ed is not None and (ed.theme is not None or ed.project is not None or ed.waiting):
+        if ed is not None and (ed.theme is not None or ed.project is not None or ed.waiting
+                               or ed.theme_left is not None):
             held.append(("Editor", lambda: all((ed.keep(), ed.save_waiting()))))
         for title, keep in held:
             try:

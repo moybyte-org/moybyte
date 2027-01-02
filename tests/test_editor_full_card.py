@@ -10,7 +10,7 @@ import pytest
 from runtime import moy_journal
 from tests.junior_child import Child
 from tests.store_room import Room
-from tests.test_editor_unsaved import EDITS, _cart, _desk, _quiet
+from tests.test_editor_unsaved import EDITS, _again, _cart, _desk, _quiet
 from tests.test_undo_everywhere import _boot, _frames, _fresh, _holds, _show
 
 
@@ -196,3 +196,90 @@ def test_undo_in_junior_takes_what_was_refused_alone_once_it_is_saved(tmp_path, 
     c.frames(3)
     c.fresh()
     assert c.differ(second, c.game()) == ""
+
+
+@pytest.fixture
+def blocks_game(tmp_path, monkeypatch):
+    """A game of blocks open in Code, and the card of its console."""
+    room = Room(monkeypatch)
+    ws = _fresh(tmp_path, "blocks")
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "code")
+    return ws, room
+
+
+def _typed(ws):
+    """A line no block makes."""
+    ws.history.code_burst_open()
+    ws.editor.goto_row(0, 0)
+    for c in "x = 1\n":
+        ws.editor.insert(c)
+    ws.editor.dirty = True
+
+
+def _prog(ws):
+    return json.dumps(ws.block_ui.blocks_ed.program, sort_keys=True)
+
+
+def test_blocks_only_read_while_typed_code_waits_for_room(blocks_game):
+    """Typed over, the blocks are not the game's any more: a block added now
+    would go as the code lands."""
+    ws, room = blocks_game
+    was = _holds(ws)["blocks"]
+    room.full = True
+    _typed(ws)
+    _show(ws, "blocks")
+    assert ws.run.project.unsaved and ws.block_ui.blk_graduated
+    assert ws.block_ui.save_blocks() is False
+    ws.home.go_home()
+    _frames(ws)
+    ws.open_in_editor(_cart(ws))
+    _show(ws, "blocks")
+    assert ws.block_ui.blk_graduated, "opened again, the blocks take changes"
+    room.full = False
+    _again(ws)
+    now = _holds(ws)
+    assert now["graduated"] and now["blocks"] == was and "red" not in _prog(ws)
+
+
+def test_code_typed_and_undone_on_a_full_card_gives_the_blocks_back(blocks_game):
+    ws, room = blocks_game
+    was = _holds(ws)["src"]
+    room.full = True
+    _typed(ws)
+    _show(ws, "blocks")
+    assert ws.block_ui.blk_graduated
+    _show(ws, "code")
+    while ws.editor.text() != was:
+        assert ws.history.undo()
+    _frames(ws)
+    _show(ws, "blocks")
+    assert not ws.block_ui.blk_graduated
+    EDITS["blocks"](ws)
+    made = _prog(ws)
+    room.full = False
+    _quiet(ws)
+    ws.home.go_home()
+    _frames(ws)
+    now = _holds(ws)
+    assert not now["graduated"] and json.dumps(now["blocks"], sort_keys=True) == made
+
+
+def test_a_block_and_then_code_a_full_card_refused_both_land(blocks_game):
+    ws, room = blocks_game
+    _show(ws, "blocks")
+    room.full = True
+    EDITS["blocks"](ws)
+    made = _prog(ws)
+    _show(ws, "code")
+    _typed(ws)
+    typed = ws.editor.text()
+    _show(ws, "paint")
+    room.full = False
+    _again(ws)
+    ws.home.go_home()
+    _frames(ws)
+    now = _holds(ws)
+    assert now["src"] == typed and now["graduated"]
+    assert json.dumps(now["blocks"], sort_keys=True) == made

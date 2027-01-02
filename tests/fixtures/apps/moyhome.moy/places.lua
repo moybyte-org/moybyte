@@ -21,7 +21,7 @@ function room(place)
     local desk, much = DESK, math.min(w, h) >= 340
     LARGE = not desk and math.min(w, h) >= 350
     GAP, PAD = much and 12 or 8, much and 16 or 8
-    BAR, KEY, ROW, STRIP = desk and 56 or 40, desk and 72 or 40, desk and 70 or 36, desk and 72 or 40
+    BAR, KEY, ROW, STRIP = desk and 56 or 40, desk and 72 or 40, desk and 70 or 36, desk and 72 or much and 48 or 40
     OPEN = much and 10 or 8           -- so that its words stand over the plates' edge
     EDGE, GAP, PAD = much and (LOOK.edge or 20) or GAP, much and LOOK.gap or GAP, much and (LOOK.pad or 6) or PAD
     KEYS = much and LOOK.keys or 0
@@ -223,9 +223,9 @@ function bar(here)
 end
 
 -- What stands over a place: a warning, a lost link. (A running timer is in its bar.)
-local function strip()
-    ui.group("", { look = "card", size = "large", pad = air(4), align = "center" }, function()
-        ui.row("warned", { shown = "warned" }, function() ui.label("{warned}", { tone = "danger", icon = "warn" }) end)
+local function strip()               -- a warning takes two lines where one is too short for it
+    ui.group("", { look = "card", size = "large", pad = air(STRIP < 72 and 2 or 4), align = "center" }, function()
+        ui.row("warned", { shown = "warned" }, function() ui.label("{warned}", { tone = "danger", icon = "warn", wrap = "word", lines = 2 }) end)
         ui.row("lost", { shown = "link!=ok && !word && !warned" }, function()
             ui.label("{link|map LINKS}", { tone = "danger", icon = "wifi_off" })
         end)
