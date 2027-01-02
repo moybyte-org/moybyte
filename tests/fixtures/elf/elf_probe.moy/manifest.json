@@ -5,7 +5,8 @@
     "type": "command",
     "permissions": [
       "full_access",
-      "files"
+      "files",
+      "alarms"
     ]
   }
 }

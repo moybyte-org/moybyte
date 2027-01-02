@@ -2,13 +2,11 @@
 
 function begin(list)
     homed = true
+    emptied()
     have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = {}, known = {}, said = s, look = LOOK, scene = picture ~= nil, up = picture and picture.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
-    for _, it in ipairs(list) do                    -- as they were kept, by whichever version
-        if type(it.id) == "string" and type(it.name) == "string" then
-            names[it.id] = it.name
-            if not off[it.id] then shown[#shown + 1] = it end
-        end
+    for _, it in ipairs(list) do
+        if not off[it.id] then names[it.id], shown[#shown + 1] = it.name, it end
     end
     have.rooms = rooms_of(shown, have.known)
     for _, it in ipairs(shown) do
@@ -32,7 +30,7 @@ function begin(list)
     end
     for side in pairs(FIRST) do
         local kept = prefs.get("tree_" .. side)
-        TREES[side] = tree_ok(kept, function(id) return PARTS[id] ~= nil end) and kept or nil
+        TREES[side] = tree_ok(kept, function() return true end) and kept or nil      -- (a key of an app that is gone waits for it)
     end
 end
 
@@ -45,20 +43,18 @@ local function keep_things()
     prefs.set("things", out)
 end
 
-local seeking = false                   -- Setup waits for what is in the home
 -- What the window has of the home is the service's (watch.lua).
 src = Home({
     heard = function(it) heard(it) end,
     ring = function(it) rang(it) end,
     link = function()
-        if s.link == "setup" or seeking or src.link == "start" and s.link == "ok" then return end
+        if not homed or src.link == "start" and s.link == "ok" then return end
         if s.link ~= src.link and src.link ~= "ok" and src.link ~= "start" then forget() end
         s.link = src.link
     end,
     house = function(is) house_said(is) end,
     known = function() return warns.known end,
 })
-local function connect() src.take(s.address) end        -- (the address as typed, kept or not)
 function house_said() end                -- (where the console can be a device: below)
 ui.hook("told", function() src.tell() end)
 
@@ -70,9 +66,7 @@ end
 -- What was chosen the last time, by its id, `n` its place.
 local function kept_things()
     local out = {}
-    for i, t in ipairs(type(prefs.get("things")) == "table" and prefs.get("things") or {}) do
-        if type(t.id) == "string" then t.n, out[t.id] = i, t end
-    end
+    for i, t in ipairs(chosen_things() or {}) do t.n, out[t.id] = i, t end
     return out
 end
 
@@ -95,7 +89,14 @@ function ask_news()
     end)
 end
 
+-- Setup's own: it looks at the home at the address typed there, and the one shown goes on till "Make my home".
+local look_n = 0                        -- which look is the one waited for
 local waits, was_let                    -- a sign-in the person was sent to; how it stood
+function left_setup()
+    look_n, waits, s.seeking = look_n + 1, nil, false
+    local kept = prefs.get("address")
+    if type(kept) == "string" then s.address = kept end
+end
 local let_was                           -- how the sign-in stood when last looked at
 local admin, asked_at = "ask", 0        -- whether a typed token is an administrator's: "ask", "asked", "tell"
 local NOT_SIGNED = "This screen isn't signed in. Sign in again."
@@ -113,8 +114,8 @@ local OLD = "The token you typed before still works in Home Assistant. Delete it
 local function turned_away()
     local gone = moybyte.secret_set("home", s.address, "")
     if gone then prefs.set("unasked", false) end
-    connect()
-    s.link, s.trouble = "setup", ADMIN
+    src.take()
+    s.trouble = ADMIN
     s.behind = gone and OLD or "This console couldn't forget the token you typed. Delete it in Home Assistant: your "
         .. "profile, then Security."
     offered()
@@ -133,6 +134,7 @@ function let_in_again()
             prefs.set("unasked", false)
             offered()
             if had_typed then s.behind, had_typed = OLD, false end
+            src.take()
             find_home()
         elseif is ~= WORKS then
             was_let = is
@@ -172,14 +174,15 @@ local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns 
 function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
 function looked(list, why, told)
     if list and not told and let_in() == OUT and prefs.get("unasked") then       -- it works; whose is it?
+        local mine = look_n
         return src:who(function(user)
+            if mine ~= look_n then return end
             if user and is_admin(user) then return turned_away() end
             if user then prefs.set("unasked", false) end
             looked(list, nil, true)
-        end)
+        end, s.address)
     end
     if not list then
-        s.link = "setup"
         s.trouble = why == "refused" and (let_in() ~= OUT and "Home Assistant didn't take this sign-in. Sign in again."
                                           or "Your home did not take this token.")
             or why == "DENIED" and (let_in() ~= OUT and "You signed in at another address. Sign in again for this one."
@@ -220,7 +223,6 @@ function looked(list, why, told)
     for _, t in ipairs(talkers) do t.on = t.id == s.talker end
     s.talkers:set(talkers)
     s.trouble = ""
-    prefs.set("address", s.address)
     offered()
     ui.push("found")
 end
@@ -231,12 +233,13 @@ local function tidy()
     if prefs.get("things") == nil then prefs.set("address", s.address) end   -- there again if this place is left to choose a network
 end
 function find_home()
-    connect()
-    s.link, seeking = "start", true
+    look_n, s.seeking = look_n + 1, true
+    local mine = look_n
     src:look(function(...)
-        seeking = false
+        if mine ~= look_n then return end       -- (Setup was left, or looks again)
+        s.seeking = false
         looked(...)
-    end)
+    end, s.address)
 end
 local function look_again()
     waits = nil
@@ -284,6 +287,7 @@ moybyte.on("secret", function() ui.post("typed_it") end)
 ui.hook("typed_it", function()
     prefs.set("admin_told", false)
     admin, asked_at, s.behind = "ask", 0, ""
+    src.take()
     look_again()
 end)
 ui.action("type_token", "I have an access token", type_one)
@@ -320,7 +324,7 @@ ui.action("place_is", "Choose", function(row)
     off[placing.id] = row.id == "-" or nil
     if row.id ~= "-" then placing.room = row.id end
     s.found:update(placing.id, { on = row.id ~= "-", what = "Light, " .. placing.room })
-    ui.pop()
+    ui.close("place")
 end, { takes = "row" })
 ui.action("found_moved", "Show or hide", function(row)
     if found(row.id).kind == "lamp" then return ask_place(found(row.id)) end
@@ -334,6 +338,7 @@ ui.action("talker_is", "Choose", function(row)
 end, { takes = "row" })
 ui.action("found_done", "Make my home", function()
     s.behind = ""
+    prefs.set("address", s.address)
     prefs.set("talker", s.talker ~= "-" and s.talker or false)
     keep_things()
     news, s.news = nil, ""
@@ -398,7 +403,7 @@ sheet("setup", function()
         ui.button("no_token", { shown = "offer=typing" })
     end),
     to_read(function()
-        said("Looking for your things\u{2026}", { shown = "link=start" })
+        said("Looking for your things\u{2026}", { shown = "seeking" })
         said("First make an account for this screen: in Home Assistant, open Settings, then People, leave "
              .. "Administrator off, and let that person log in.", { tone = "dim", shown = "offer=typing" })
         said("Then sign in as that person in a browser, open the profile, then Security, and make a token. It stays "

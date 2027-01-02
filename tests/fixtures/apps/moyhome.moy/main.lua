@@ -34,14 +34,15 @@ if moybyte.house then
                     ui.button("house_end")
                 end)
             end)
-            keys(1, function() ui.button("more_close") end)
+            keys(1, function() ui.button("house_shut") end)
         end)
     end, { title = "In Home Assistant", stay = true })
+    ui.action("house_shut", "Close", function() ui.close("house_in") end)
 end
 
 -- -- night ----------------------------------------------------------------------
 
-ui.action("wake", "Wake", function() shut() end, { icon = "sun" })
+ui.action("wake", "Wake", function() ui.close("night") end, { icon = "sun" })
 -- A touch anywhere on the night clock wakes it and does nothing else: it is over once the finger
 -- is up, and so no key under it hears of it.
 local waking = nil                      -- nil where the clock isn't shown, else whether a finger has touched it
@@ -54,7 +55,7 @@ ui.hook("night_look", function()
     waking = waking or tapped or held or false
     if waking and not held then
         waking = nil
-        return shut()
+        return ui.close("night")
     end
     ui.after(0, "night_look")           -- every tick: the shortest touch is one
 end)
@@ -111,13 +112,15 @@ local function call(n, on, secs)
 end
 local function ringing()
     local now = moybyte.clock()
-    if not on(ring.on) or now > ring.till then ring = nil return end
+    if now > ring.till or not (on(ring.on) or ring.on == "warning" and warns.waits()) then ring = nil return end
     if now >= ring.at then
         ring.at = now + AGAIN
         sfx(ring.n)
     end
 end
 
+local stands = {}                       -- the warnings its page tells of
+ui.hook("warn_ready", function() s.warn_ok = true end)
 ui.hook("warn", function()
     if #warns.on == 0 then return end           -- (over by now: the service tells of it)
     local kinds, seen = {}, {}
@@ -126,12 +129,16 @@ ui.hook("warn", function()
     end
     s.warning = table.concat(kinds, ", ")
     for i = 1, WARN_LINES do
-        local it = warns.on[i]
-        s["warn" .. i] = it and (#kinds > 1 and warns.line(it) or it.name) or ""
+        local it, more = warns.on[i], #warns.on - WARN_LINES + 1
+        s["warn" .. i] = it and (i == WARN_LINES and more > 1 and ("and %d more"):format(more) or #kinds > 1 and warns.line(it) or it.name) or ""
     end
+    s.warn_ok = false                           -- a hand on its way to another key is not one that has read it
+    ui.cancel("warn_ready")
+    ui.after(1000, "warn_ready")
     if untold then call(1, "warning", 600) end
     untold = false
-    for _, it in ipairs(warns.on) do shows[it.id] = "warning" end
+    stands = {}
+    for i, it in ipairs(warns.on) do stands[i], shows[it.id] = it.id, "warning" end
     if on("warning") then return end
     ui.close("night")
     ui.push("warning")
@@ -169,7 +176,7 @@ function shown()
     end
 end
 ui.hook("bell_over", function() ui.close("bell") end)
-ui.action("bell_seen", "OK", function() shut() end)
+ui.action("bell_seen", "OK", function() ui.close("bell") end)
 ui.hook("hushed_is", function() prefs.set("hushed", s.hushed) end)
 sheet("bell", function(w, h)
     w, h = w * FS, h * FS
@@ -184,12 +191,10 @@ end, { title = "Doorbell", stay = true })
 
 ui.hook("warn_over", function() ui.close("warning") end)
 ui.action("warn_seen", "I have seen it", function()
-    local ids = {}
-    for i, it in ipairs(warns.on) do ids[i] = it.id end
-    warns.seen(ids)
-    src.read(ids)
-    shut()
-end)
+    warns.seen(stands)
+    src.read(stands)
+    if not warns.waits() then ui.close("warning") end
+end, { when = "warn_ok", off = "grey" })
 sheet("warning", function(w, h)
     w, h = w * FS, h * FS
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = air(GAP), pad = air(GAP) }, function()
@@ -202,12 +207,14 @@ sheet("warning", function(w, h)
 end, { title = "Warning", stay = true })
 
 local TICK = 250
+local clocked = moybyte.clock()         -- the last beat's
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if tree and on("arrange") then cut_moved() end
     if ring then ringing() end
     shown()
     guard_beat(away and 1000 or TICK)
+    asked_beat()
     beats = beats + 1
     if beats % (away and 3 or 8) == 0 then let_in_again() end
     if beats % (away and 1 or 4) == 0 then src.beat() end
@@ -232,8 +239,15 @@ ui.hook("beat", function()
         local gone = moybyte.clock() - waited
         s.waiting = thinking(gone)
     end
+    local clock = moybyte.clock()
+    if s.timing and math.abs(clock - clocked) > 86400 then      -- it was set just now: a timer is so long, not till then
+        ends = ends + clock - clocked
+        keep_timer()
+    end
+    clocked = clock
     if s.timing then
-        local left = ends - moybyte.clock()
+        local left = ends - clock
+        if left <= 0 then drop_timer() end                      -- (rung from here)
         if left <= 0 and not away and on("warning") and warns.waits() then
             s.timer = STEPS.span(0)     -- the warning first: its page and its sound stand until somebody saw it
         elseif left <= 0 then
@@ -254,8 +268,8 @@ function timer_page(is, says)
     if not on("rung") then ui.push("rung") end
 end
 ui.action("timer_open", "The timer", function() timer_page("left", s.timer) end)
-ui.action("rung_ok", "OK", function() shut() end)
-ui.action("rung_shut", "Close", function() shut() end)
+ui.action("rung_ok", "OK", function() ui.close("rung") end)
+ui.action("rung_shut", "Close", function() ui.close("rung") end)
 sheet("rung", function(w, h)
     local n = 6
     local gap, pad, room_w, room_h = card_room(w, h, 40)
@@ -320,17 +334,18 @@ ui.hook("opened", function()
     prefs.clear("pin")              -- (nothing asks for these: a trial's, and what Settings' "Back after" is now)
     prefs.clear("back")
     prefs.clear("calls")
-    local address, things = prefs.get("address"), prefs.get("things")
+    timer_kept()
+    local address, things = prefs.get("address"), chosen_things()
     if type(address) == "string" then s.address = address end
     s.fresh = type(address) ~= "string"
     offered()
-    if type(things) == "table" and (s.offer ~= "sign" or let_in() == ENDED) then
-        for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
+    if things and (s.offer ~= "sign" or let_in() == ENDED) then
+        for _, it in ipairs(things) do off[it.id] = it.off or nil end
         begin(things)
         src.open()
         s.link, s.roam = "start", true
     else
-        if type(things) == "table" then s.trouble = "This screen isn't signed in to Home Assistant." end
+        if things then s.trouble = "This screen isn't signed in to Home Assistant." end
         ui.push("setup")
     end
 end)

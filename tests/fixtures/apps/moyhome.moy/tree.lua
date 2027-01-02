@@ -125,7 +125,7 @@ function tree_ok(n, known, seen, dir)
        or #n < 4 or #n > 10 or #n[2] ~= #n - 2 then return false end
     for i = 3, #n do
         local v = n[2][i - 2]
-        if type(v) ~= "number" or v <= 0 or not tree_ok(n[i], known, seen, n[1]) then return false end
+        if type(v) ~= "number" or not (v > 0 and v < 1e6) or not tree_ok(n[i], known, seen, n[1]) then return false end
     end
     return true
 end

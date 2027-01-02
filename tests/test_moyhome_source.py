@@ -5,6 +5,7 @@ sends, a lost link and a refused token."""
 import json
 import os
 import random
+import socket
 import sys
 import time
 from pathlib import Path
@@ -176,13 +177,17 @@ def test_it_asks_for_the_watched_things_alone(app):
     assert int(app.value("#H['weather.home'].days")) >= 5
 
 
-def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+def _the_weather(app):
+    """A source of the weather alone, in Lua."""
     from runtime.scheduler import SCHED
     app.lua("moybyte.service_start = function() end")   # (Home's own service asks for the weather too)
     SCHED.stop(SCHED.find("moyhome").pid)
-    sky = app.home.states.pop("weather.home")
-    new = ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
-           " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
+    return ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
+            " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
+
+
+def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+    sky, new = app.home.states.pop("weather.home"), _the_weather(app)
     app.lua(new)
     asked = lambda: len([a for a in app.home.asked if a[1] == "/api/states/weather.home"])  # noqa: E731
     app.tick(until="A.line.up and A.due['weather.home'] > 0 and not A.r")
@@ -261,18 +266,67 @@ def test_a_lamp_that_does_not_answer_is_told_and_never_asked_twice(app):
     assert app.home.states["light.hall_light"]["state"] == "on"
 
 
+def _forgets(home):
+    """The home takes this screen's token no more, and closes what it let in with it."""
+    home.token = "another"
+    for c in list(home.on):
+        c.s.shutdown(socket.SHUT_RDWR)
+
+
+@pytest.mark.parametrize("length", [True, False])
+def test_a_list_that_was_cut_off_is_no_list(app, length):
+    """Setup would keep what was in it alone, and forget the rest of the home."""
+    def instead(handler, method, path, *a):
+        if path != "/api/states":
+            return False
+        whole = json.dumps(list(app.home.states.values())).encode()
+        handler.send_response(200)
+        if length:
+            handler.send_header("Content-Length", str(len(whole)))
+        handler.end_headers()
+        handler.wfile.write(whole[:whole.index(b', {"entity_id"', len(whole) // 2)])
+        handler.wfile.flush()
+        handler._hang_up()
+        return True
+    app.home.instead = instead
+    app.lua("A:look(function(items, why) N, WHY = items and #items or -1, tostring(why) end)")
+    app.tick(until="N")
+    assert app.value("N") == "-1", app.value("WHY")
+
+
 def test_what_waits_as_the_home_refuses_is_told_so_and_so_is_what_comes_after(app):
-    app.home.token = "another"
+    _forgets(app.home)
     app.lua("""TOLD = {}
         local function put(what) return function(got, why) TOLD[#TOLD + 1] = what .. (got == nil and " " .. tostring(why) or " got") end end
         A:act({ 'light.hall_light' }, 'off', nil, put('first')) A:say('pause the music', put('second')) A:look(put('third')) LATER = put('later')""")
-    app.tick(until="#TOLD == 3")
+    app.tick(until="#TOLD == 3 and A.link == 'refused'")
     assert sorted(app.value("table.concat(TOLD, ',')").split(",")) == ["first refused", "second refused", "third refused"]
     n = len(app.home.asked)
     app.lua("A:say('pause the music', LATER)")
     assert app.value("TOLD[4]") == "later refused"
     app.tick(ms=1000, most=10)
     assert not [a for a in app.home.asked[n:] if a[1].startswith("/api/conversation/")]
+
+
+@pytest.mark.parametrize("what", ["/api/states/weather.home", "get_forecasts"])
+def test_the_weather_is_asked_for_again_soon_where_its_answer_was_lost(app, what):
+    """Its turn comes every ten minutes, and the line says all else."""
+    app.lua(_the_weather(app))
+    app.tick(until="A.line.up and H['weather.home'] and H['weather.home'].days and not A:busy()")
+    lost = []
+
+    def instead(handler, method, path, *a):
+        if method == "LINE" or what not in path or len(lost) == 2:
+            return False
+        lost.append(path)
+        handler._hang_up()
+        return True
+    app.home.instead = instead
+    sky = app.home.states["weather.home"]
+    sky["attributes"]["temperature"] = -5.0
+    app.home.forecast = lambda kind: [{"datetime": "2027-01-02T00:00:00+00:00", "condition": "snowy", "temperature": -4.0, "templow": -9.0}]
+    app.tick(until="H['weather.home'].value == -5 and H['weather.home'].days[1].lo == -9")
+    assert len(lost) == 2
 
 
 def test_a_lost_link_says_so_and_comes_back_by_itself(app):
@@ -285,6 +339,20 @@ def test_a_lost_link_says_so_and_comes_back_by_itself(app):
     app.tick(ms=1000, until="A.link == 'ok' and H['sensor.kitchen_temperature']", most=40)
 
 
+def test_all_of_it_is_asked_for_again_once_a_home_in_doubt_answers(app, monkeypatch):
+    """Its answer took long and there is no line: the page shows nothing of what stood before."""
+    from runtime.system import host_app
+    app.lua("A.line:close() A.line = nil A:watch({ 'sensor.kitchen_temperature', 'light.hall_light' })")
+    app.tick(until="H['sensor.kitchen_temperature'] and H['light.hall_light'] and not A.r")
+    monkeypatch.setattr(host_app.dev_http, "auto_run", False)
+    app.lua("A.due['light.hall_light'] = 0")
+    app.tick(until="A.link == 'lost'")
+    app.lua("H = {}")
+    monkeypatch.setattr(host_app.dev_http, "auto_run", True)
+    host_app.moy_http.run()
+    app.tick(until="H['light.hall_light'] and H['sensor.kitchen_temperature']", most=20)        # (4 s; its turn is 30)
+
+
 def test_what_a_person_asked_for_is_never_sent_again(app):
     app.home.up = False
     app.lua("A:say('pause the music', function(text, why) D = why end)")
@@ -295,8 +363,37 @@ def test_what_a_person_asked_for_is_never_sent_again(app):
     assert not _asked(app.home, "/api/conversation/")
 
 
+def test_a_helper_that_thinks_for_a_minute_is_waited_for(app):
+    """A request is given up after some seconds of silence, the line goes on."""
+    asked = []
+    app.home.instead = lambda handler, how, msg, *say: how == "LINE" and msg["type"] == "conversation/process" and not asked.append((msg, say))
+    app.tick(until="A.line.up")
+    app.lua("A:say('what time is it', function(text, why) D = text or why end, 'en')")
+    app.tick(ms=5000, most=12)
+    assert len(asked) == 1 and app.value("D") == "nil"
+    msg, (say,) = asked[0]
+    assert (msg["text"].split("\n")[0], msg["agent_id"], msg["language"]) == ("what time is it", "conversation.kitchen_helper", "en")
+    say(id=msg["id"], type="result", success=True, result=app.home.converse(msg))
+    app.tick(until="D ~= nil")
+    assert app.value("D").startswith("It is ")
+
+
+@pytest.mark.parametrize("line", ["whole", None])
+def test_a_source_that_is_closed_tells_who_still_waits(app, line):
+    """The service makes one anew by itself, as a sign-in is renewed."""
+    app.home.instead = lambda handler, how, *a: how == "LINE"        # it answers nothing more
+    app.home.line = line
+    app.lua("A:close() A = HomeAssistant({ address = A.address, secret = 'home', talker = 'x' })")
+    if line:
+        app.tick(until="A.line.up")
+    app.lua("""TOLD = {} local function put(what) return function(ok) TOLD[#TOLD + 1] = what .. tostring(ok) end end
+        A:act({ 'light.hall_light' }, 'on', nil, put('lamp ')) A:guard('lock.front_door', 'lock', nil, put('door ')) A:say('hello', put('ask '))
+        A:who(put('who ')) A:look(put('look ')) A:close()""")
+    assert sorted(app.value("table.concat(TOLD, ',')").split(",")) == ["ask nil", "door nil", "lamp nil", "look nil", "who nil"]
+
+
 def test_a_refused_token_stops_it_asking(app):
-    app.home.token = "another"
+    _forgets(app.home)
     app.lua("A:watch({ 'sensor.kitchen_temperature' })")
     app.tick(until="A.link == 'refused'")
     app.arrive()
@@ -394,6 +491,18 @@ def test_a_line_that_broke_shows_nothing_old_and_opens_again(app):
     app.tick(ms=50, until="A.line.up and A.link == 'ok' and H['sensor.kitchen_temperature']", most=1200)
 
 
+def test_the_line_is_opened_as_soon_as_the_home_answers_again(app):
+    """After a long while without the home its next try is a minute off, and by then the things come back one by one."""
+    _told(app, "{ 'sensor.kitchen_temperature' }")
+    app.tick(until="A.line.up")
+    app.home.up = False
+    app.tick(ms=1000, until="A.line.at - A.line.now > 50000", most=400)
+    app.home.up = True
+    app.lua("A.wait = 0")
+    app.tick(ms=50, until="A.link == 'ok'", most=100)
+    app.tick(ms=50, until="A.line.up", most=40)
+
+
 @pytest.mark.parametrize("line", [None, "old"])
 def test_a_home_without_the_line_is_asked_as_ever(app, line):
     _told(app, "{ 'sensor.kitchen_temperature', 'light.kitchen_ceiling' }", line=line)
@@ -481,6 +590,8 @@ def test_a_picture_comes_in_parts_and_another_drops_the_rest(app):
     app.lua("PIC() READY = true")
     app.tick(until="#ENDS == 2")
     assert app.value("table.concat(ENDS, ' ')") == "another whole" and app.value("N") == str(len(app.home.picture)) and int(app.value("#P")) > 1
+    app.lua("ENDS = {} PIC() PIC()")                    # one that was not asked for yet is told so too
+    assert app.value("table.concat(ENDS, ' ')") == "another"
 
 
 def test_a_service_s_reading_is_cut_into_short_calls(run):

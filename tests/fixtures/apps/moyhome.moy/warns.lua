@@ -3,14 +3,16 @@
 -- sensor says it is over: seen by a person it is only quieter, and a sensor
 -- that falls silent takes none back.
 --
---   Warns(o)       o.raise(told), a warning nobody has seen, `told` where somebody was told of it
---                  before; o.calm(), none is left
+--   Warns(o)       o.raise(told, it), a warning nobody has seen, `told` where somebody was told of it
+--                  before, or with no `it` fewer of them stand; o.calm(), none is left nobody has seen
 --   w.heard(it)    a "warns" item of the source, `it.told` how far it is known already
 --   w.seen(ids)    a person read these
---   w.on           the items that warn, the oldest first
+--   w.on           the items that warn, the worst first, then the oldest
 --   w.known        the ids that warn, each "told" or "seen"
 --   w.line(it)     "Water: Kitchen sink"
 --   w.word(it)     how the sensor is, in two words
+
+WORST = { Smoke = 1, ["Carbon monoxide"] = 2, Gas = 3, Alarm = 4, Water = 5 }
 
 function Warns(o)
     local W, unseen = { on = {}, known = {} }, {}
@@ -20,13 +22,15 @@ function Warns(o)
         if it.there and not it.on then
             unseen[it.id], W.known[it.id] = nil, nil
             if at then table.remove(W.on, at) end
-            if at and next(unseen) == nil then o.calm() end
+            if at then if next(unseen) == nil then o.calm() else o.raise(true) end end
         elseif it.on and not at then
             local was = it.told or W.known[it.id]
-            W.on[#W.on + 1] = it
+            local i = #W.on
+            while i > 0 and WORST[W.on[i].of] > WORST[it.of] do i = i - 1 end
+            table.insert(W.on, i + 1, it)
             if was == "seen" then return end
             unseen[it.id], W.known[it.id] = true, "told"
-            o.raise(was == "told")
+            o.raise(was == "told", it)
         end
     end
     function W.seen(ids)
@@ -48,11 +52,13 @@ end
 --
 --   Bells(o)      o.ring(it), one was pressed; o.clock(), the seconds since 1970 (UTC)
 --   b.heard(it)   a "bell" item of the source
+--   b.lost()      nobody listens, till each is heard of again
 --   b.last        how each last was, by its id
 --
 -- What a home first says of one is how it stood: only what moves after that rings, or an event since
--- the listening began. An event says when it was, so one that comes late (the line was lost meanwhile)
--- rings no more.
+-- the listening began. What moves while somebody listens rings, whatever time the event says: the home's
+-- clock and this one's may be far apart. Where nobody did for longer than LATE its time has to do, so one
+-- from ten minutes ago rings no more.
 
 local LATE = 60                         -- seconds
 local BEFORE = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 }
@@ -71,15 +77,19 @@ function bell_time(text)
 end
 
 function Bells(o)
-    local last, began = {}, o.clock()
+    local last, since, began = {}, {}, o.clock()
     local B = { last = last }
+    function B.lost()
+        for id in pairs(last) do since[id] = since[id] or o.clock() end
+    end
     function B.heard(it)
         if not it.there then return end
-        local is, was = it.at or it.on, last[it.id]
-        last[it.id] = is
+        local is, was, gap = it.at or it.on, last[it.id], since[it.id]
+        last[it.id], since[it.id] = is, nil
         local at, now = it.at and bell_time(it.at), o.clock()
-        if was == nil and not (at and began and at >= began) or is == was or is == false then return end
-        if it.silent or at and now and math.abs(now - at) > LATE then return end
+        if was == nil and not (at and at >= began) or is == was or is == false or it.silent then return end
+        local missed = was == nil or gap and now - gap > LATE
+        if at and missed and math.abs(now - at) > LATE then return end
         o.ring(it)
     end
     return B
