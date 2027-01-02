@@ -196,6 +196,7 @@ class SceneEditorUI(ViewHost):
             return
         self.scene_name, self._raw = name, raw
         self.sceneedit = SceneEditor(raw or "")
+        self.sceneedit.home = ws.run.project.cart.get("path")
 
     def reset(self):
         """Drop the active editor (a stale one must never leak into an unrelated

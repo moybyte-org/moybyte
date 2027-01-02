@@ -834,6 +834,7 @@ class EditorApp:
                                        cols=ws.code_layout.cols,
                                        rows=ws.code_layout.rows,
                                        clip=ws.clipboard)
+                ws.text.code_home = (ws.editor, ws.cart.get("path"))
                 ws.editor.read_only = self.code_read_only()
                 ws.code_layer.reset()   # fresh keyboard-edge tracker for the new editor
                 # A crash marker belongs to the FILE that raised. Marking line N
@@ -1338,7 +1339,7 @@ class EditorApp:
         if owed is not None:
             return not owed
         if tab == "code":
-            ed = ws.editor
+            ed = p.editor("code")
             if ed is None or not p.cart:
                 return True
             return (self._code_is_src(ed, _carts.source_text(p.cart, ws.text.code_file_name()))
@@ -1349,13 +1350,13 @@ class EditorApp:
         if tab == "map":
             return p._tilemap is None or not p._tilemap.dirty and _quiet(p._map_history())
         if tab == "blocks":
-            blk = getattr(ws.built("block_ui"), "blocks_ed", None)
+            blk = p.editor("blocks")
             return blk is None or not blk.dirty
         if tab == "scene":
-            se = getattr(ws.built("scene_ui"), "sceneedit", None)
+            se = p.editor("scene")
             return se is None or not se.dirty and _quiet(p._scene_history())
         if tab == "music":
-            me = getattr(ws.built("music_ui"), "musicedit", None)
+            me = p.editor("music")
             return me is None or not me.dirty and _quiet(p._music_history())
         if tab == "cards":
             # No editor core: the config IS the document. It's clean when the

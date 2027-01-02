@@ -71,30 +71,55 @@ class Project(ProjectStore):
         """`record_config` for the manifest's title and author, {field: value}."""
         self.config_hist.record({"m": 1, "o": old, "n": new})
 
+    # where the console keeps each tab's open editor
+    _EDITORS = {"map": ("map_ui", "mapedit"), "scene": ("scene_ui", "sceneedit"),
+                "blocks": ("block_ui", "blocks_ed"), "music": ("music_ui", "musicedit")}
+
+    def editor(self, tab):
+        """The open editor of `tab`, where it is of this project's game: None
+        for another's, left standing. What a tab has unsaved, saves and undoes
+        is asked of this one, so an editor nobody let go of can write nothing
+        into another game. One over a document the project holds is known by
+        it, the others by the cart's path they were made with (`home`, the code
+        editor's in `Text.code_home`)."""
+        ws = self.ws
+        if tab == "code":
+            ed = ws.editor
+        elif tab == "paint":
+            ed = ws.paint
+        else:
+            ui, name = self._EDITORS[tab]
+            ed = getattr(ws.built(ui), name, None)
+        if ed is None:
+            return None
+        if tab == "paint":
+            own = ed.sheet is self._sheet
+        elif tab == "map":
+            own = ed.tilemap is self._tilemap
+        elif tab == "music":
+            own = ed.bank is self._bank
+        else:
+            of = ws.text.code_home if tab == "code" else (ed, ed.home)
+            own = of[0] is ed and of[1] == (self.cart or {}).get("path")
+        return ed if own else None
+
     def _paint_history(self):
         """The op-history of the OPEN cart-sprite PaintEditor (#111), or None. Guarded
         so the theme/icon editor (whose PaintEditor rides a DIFFERENT sheet) can never
         have its ops folded into a cart's journal -- only the editor bound to THIS
         project's live sheet counts."""
-        pe = getattr(self.ws, "paint", None)
-        if pe is not None and getattr(pe, "sheet", None) is self.sheet:
-            return getattr(pe, "_hist", None)
-        return None
+        return getattr(self.editor("paint"), "_hist", None)
 
     def _map_history(self):
-        """The op-history of the OPEN MapEditor (#111), or None -- guarded on the live
-        tilemap identity like _paint_history."""
-        me = getattr(self.ws.built("map_ui"), "mapedit", None)
-        if me is not None and getattr(me, "tilemap", None) is self.tilemap:
-            return getattr(me, "_hist", None)
-        return None
+        """The op-history of the OPEN MapEditor (#111), or None."""
+        return getattr(self.editor("map"), "_hist", None)
 
     def _code_history(self):
         """The op-history of the OPEN code editor (#111 phase 4), or None -- created
         lazily on the UNDO ROUTER over the live CodeEditor and rebound when a fresh
         editor is built (ws.history.code_op_history). The code burst + this History
         live there, with the routing that consumes them; Project just references it."""
-        return self.ws.history.code_op_history()
+        return None if self.editor("code") is None else self.ws.history.code_op_history()
 
     def _blocks_history(self):
         """The op-history of the OPEN BlockEditor (#111 phase 4), or None. A
@@ -105,8 +130,7 @@ class Project(ProjectStore):
         ui = getattr(self.ws, "block_ui", None)
         if ui is None or getattr(ui, "blk_graduated", False):
             return None
-        be = getattr(ui, "blocks_ed", None)
-        return getattr(be, "_hist", None) if be is not None else None
+        return getattr(self.editor("blocks"), "_hist", None)
 
     # #111 phase 4: the per-tab op-history REGISTRY -- the active Editor tab's
     # menu_view maps to the Project method returning that tab's live History (or
@@ -143,18 +167,9 @@ class Project(ProjectStore):
         return getattr(self, "config_hist", None)
 
     def _scene_history(self):
-        """The op-history of the OPEN SceneEditor (#111 phase 4), or None. Unlike
-        paint/map there is only ever one live SceneEditor per open project (no
-        theme-editor-style alias rides the same class on different data), so no
-        identity guard beyond "an editor is actually open" is needed."""
-        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
-        return getattr(se, "_hist", None) if se is not None else None
+        """The op-history of the OPEN SceneEditor (#111 phase 4), or None."""
+        return getattr(self.editor("scene"), "_hist", None)
 
     def _music_history(self):
-        """The op-history of the OPEN MusicEditor (#111 phase 4), or None --
-        guarded on the live AudioBank identity like _paint_history (commit_sounds
-        only wants the ops for THIS project's bank)."""
-        me = getattr(self.ws.built("music_ui"), "musicedit", None)
-        if me is not None and getattr(me, "bank", None) is self.bank:
-            return getattr(me, "_hist", None)
-        return None
+        """The op-history of the OPEN MusicEditor (#111 phase 4), or None."""
+        return getattr(self.editor("music"), "_hist", None)

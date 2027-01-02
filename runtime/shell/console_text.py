@@ -28,6 +28,7 @@ class Text:
 
     def __init__(self, ws):
         self.ws = ws
+        self.code_home = (None, None)   # the code editor of a cart, and that cart's path (`Project.editor`)
 
     def set_menu_view(self, view):
         # The tab builder moved to EditorApp.set_tab (Stage 3, editor_app.py); this

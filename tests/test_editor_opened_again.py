@@ -396,6 +396,41 @@ def test_undo_back_to_a_refused_change_keeps_it(game, desk, late, kind, tab, sav
 
 
 @both
+@pytest.mark.parametrize("forgotten", [False, True])
+@pytest.mark.parametrize("tab", ["paint", "map", "scene", "code", "music", "cards"])
+def test_no_game_gets_what_was_made_in_another(game, desk, tab, forgotten):
+    """Two games with a refused change each, and the Editor left: before the
+    sleep each is saved as it is, also where nobody let go of the second one's
+    editors (`forgotten`)."""
+    r = game(desk, "lua" if tab == "cards" else "multi")
+    ws, other = r.ws, T.cart_of(r.ws, "Other")
+    want = _refused(r, tab)
+    ws.open_in_editor(other)
+    T.frames(ws, 3)
+    r.tab(tab)
+    was = T.on_card(other["path"])
+    _make(ws, tab, 5) if tab != "code" else _type(r, "--other\n")
+    T.frames(ws, 3, 3000)
+    theirs = dict(was, **T.in_ram(ws))
+    assert theirs != was and ws.run.project.unsaved
+    open_ = {"music_ui": "musicedit", "scene_ui": "sceneedit", "map_ui": "mapedit", "block_ui": "blocks_ed"}
+    eds = {n: getattr(getattr(ws, n), a) for n, a in open_.items()}
+    eds["editor"], eds["paint"] = ws.editor, ws.paint
+    ws.home.go_home()
+    T.frames(ws, 3)
+    if forgotten:
+        for n, ed in eds.items():
+            setattr(*((getattr(ws, n), open_[n]) if n in open_ else (ws, n)), ed)
+            if ed is not None:
+                ed.dirty = True
+    ws.keep_everything()
+    r.room.full = False
+    assert ws.keep_everything() == []
+    T.differ(want, T.on_card(r.path), "the first game")
+    T.differ(theirs, T.on_card(other["path"]), "the second game", ("grad",))
+
+
+@both
 def test_two_games_wait_for_room_and_a_deleted_cart_makes_it(game, desk):
     """A restart asks while they wait; nothing of either is pushed out."""
     r = game(desk, "multi")

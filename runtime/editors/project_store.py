@@ -1558,7 +1558,8 @@ class ProjectStore:
         # (~100ms total, measured on host) stays silent.
         _t0 = _ticks_ms()
         _t_write = 0
-        shown = name == ws.text.code_file_name()    # ...or one the store refused, left since
+        # ...or one the store refused, left since
+        shown = name == ws.text.code_file_name() and self.editor("code") is not None
         try:
             if shown:       # the live burst is one op, the document's place its commit's step
                 ws.history.close_code_burst()
@@ -1580,7 +1581,7 @@ class ProjectStore:
                     if ui is not None:      # a Blocks tab built before it reads only from here on
                         ui.blk_graduated = bool(grad)
             parsed = status == ws.carts_store.SAVE_OK
-            if ws.editor is not None and shown:
+            if shown:
                 ws.editor.dirty = again and ws.editor.text() != src     # typed on since it was refused
             # Save is invisible (spec Section 7 / #111): no "SAVED" happy path.
             # A KEPT write leaves the syntax badge the code surface just wrote
@@ -1807,7 +1808,7 @@ class ProjectStore:
                 if raw is not None:
                     self.commit_scene(name, raw)
             elif not moy_carts.is_compiled(cart):
-                src = (ws.editor.text() if ws.editor and f == ws.text.code_file_name()
+                src = (ws.editor.text() if self.editor("code") and f == ws.text.code_file_name()
                        else moy_carts.source_text(cart, f))
                 if src is not None:
                     self.commit_code(src, f, quiet=True, force=True)
@@ -1854,7 +1855,7 @@ class ProjectStore:
         text = text or tree_text(moy_carts.owed_program(program))
 
         def again():
-            be = getattr(self.ws.built("block_ui"), "blocks_ed", None)
+            be = self.editor("blocks")
             if be is not None:
                 be.dirty = True
         if not self._made_by:
@@ -1875,7 +1876,7 @@ class ProjectStore:
         what the cart already plays through. `me` is an editor of the bank
         other than the Music tab's (Editor Junior's), whose undo stays its own."""
         ws = self.ws
-        own = ws.music_ui.musicedit
+        own = self.editor("music")
         me = me or own
         hist = self._music_history() if me is own else None
         if not (me and self.cart and self.cart.get("path") and ws.can_manage):

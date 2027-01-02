@@ -1553,7 +1553,7 @@ class Workstation:
         if hosts:       # once the frame that leaves them is painted: they may have drawn the one before
             self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
         if self.wm.KEEPS_EDITOR_PARTS:
-            for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
+            for attr in ("map_ui", "scene_ui", "music_ui", "block_ui", "paint_layer"):
                 ui = self.built(attr)
                 if ui is not None:
                     ui.reset()

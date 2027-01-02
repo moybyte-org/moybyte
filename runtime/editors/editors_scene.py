@@ -159,6 +159,8 @@ class SceneEditor(OpHistoryMixin):
     GRID = 8          # the snap grid: the sheet's tile size
     TAG_MAX = 16      # the longest tag to type (fits the props field at 320px)
 
+    home = None       # the path of the cart whose scene it is
+
     def __init__(self, text=""):
         self.rows = parse_rows(text)
         self.n = 0            # brush tile id (the sprite a new actor shows)
