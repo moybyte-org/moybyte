@@ -165,7 +165,7 @@ function Home(o)
     local function lost(why)
         local all = asks
         asks = {}
-        for _, a in pairs(all) do a.done(nil, why) end
+        for _, a in pairs(all) do a.done(nil, a.verb == "say" and "no answer" or why) end      -- (it may have gone out)
     end
     local function ask(verb, done, part, ...)
         n = n + 1

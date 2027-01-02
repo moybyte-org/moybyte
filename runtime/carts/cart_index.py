@@ -298,11 +298,11 @@ SPARE = 65536                 # what an update over its old copy leaves of the s
 
 # What the kid reads when an install stops. The detail goes to serial.
 UNREACHABLE = "Can't reach the cart shelf."
-STOPPED = "The download stopped."
+STOPPED = "The download stopped. Try again."
 MISMATCH = "A file didn't arrive whole."
 PACKING = "This cart is packed in a way this console can't open."
 FULL = "There's no room left on this console."
-NO_WRITE = "Can't write to the store."
+NO_WRITE = "Can't write to this console's storage."
 NO_LICENCE = "Its licence wasn't accepted."
 CHANGED = "The copy here has your own changes, so it stays."
 TOO_BIG_HERE = "Too big for this console's storage."

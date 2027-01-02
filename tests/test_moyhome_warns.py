@@ -56,7 +56,7 @@ def test_a_warning_comes_up_sounds_and_stands_until_its_sensor_says_it_is_over(h
     hand.home.states[SMOKE]["state"] = "on"
     _until(hand, lambda: _says(hand, "warn1") == "Smoke: Hall" and _says(hand, "warning") == "Smoke, Water")
     _read(hand)
-    assert _title() == "Home" and _says(hand, "warned") == "Smoke: Hall and 1 more"     # the worst one by its name
+    assert _title() == "Home" and _says(hand, "warned") == "Smoke: Hall, and 1 more warning"     # the worst one by its name
     _until(hand, lambda: _says(hand, "over") == "yes")
     n = hand.value("#SOUNDS")
     hand.home.states[SMOKE]["state"] = "unavailable"    # smoke, and then no word: that is no all clear
@@ -145,4 +145,4 @@ def test_a_hand_that_was_on_its_way_has_read_nothing(glass):
     glass.until(lambda: glass.s("warn_ok") == "true")
     glass.rest(0.1)
     glass.tap(640, FOOT)
-    glass.until(lambda: _title() == "Home" and glass.s("warned") == "Smoke: Hall and 1 more")
+    glass.until(lambda: _title() == "Home" and glass.s("warned") == "Smoke: Hall, and 1 more warning")

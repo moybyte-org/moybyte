@@ -72,7 +72,7 @@ function Line:down(why)
     self.at = self.now + PAUSE[self.tries]
     self.over = why == "refused"
     self.moved(why or "down")
-    for _, w in pairs(waits) do if w.done then w.done(nil, "lost") end end
+    for _, w in pairs(waits) do if w.done then w.done(nil, "no answer") end end
 end
 
 function Line:ask(msg, done, event, wait)
@@ -260,8 +260,9 @@ end
 --                          done(true), or done(nil, why), "no answer" for all but the home's own word; the
 --                          code goes with it and is kept nowhere
 --   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
---                          chose at the setup: done(answer), or done(nil, why);
---                          `lang` its language, the home's own where none is said
+--                          chose at the setup: done(answer), or done(nil, why): "lost" (or "nobody") where
+--                          it never went out, "no answer" where it did and none came, else the
+--                          home's own word; `lang` its language, the home's own where none is said
 --   src:who(done)          whom the home takes this screen for, { name, is_admin, is_owner }: done(it), or
 --                          done() where the home can't say
 --   src:picture(id, piece, done)  its picture's bytes: piece(bytes) for each part as it comes, not before
@@ -599,23 +600,31 @@ function Src:guard(id, verb, code, done)
     return true
 end
 
+-- Why a request or a command never left the console.
+local UNSENT = { lost = true, full = true, ABSENT = true, DENIED = true }
+
 -- The form an answer in steps should have is said with the question: the conversation API takes no
 -- other instruction, and to the built-in agent it would be part of the sentence.
 function Src:say(text, done, lang)
     if not self.talker then return done(nil, "nobody") end
     local ask = { text = text .. (self.talker ~= STEPS.BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang }
-    local function told(got, why)
+    local direct, j = self:direct(), nil
+    local function told(got, why, its)
         local r = type(got) == "table" and got.response
-        if type(r) ~= "table" then return done(nil, why) end
+        if type(r) ~= "table" then
+            why = tostring(why)
+            if why == "refused" or its and (direct or why:find("^answered")) then return done(nil, why) end
+            return done(nil, (j and j.unsent or UNSENT[why]) and "lost" or "no answer")
+        end
         self.talk = words(got.conversation_id)
         local plain = type(r.speech) == "table" and r.speech.plain
         done(type(plain) == "table" and words(plain.speech) or "", r.response_type)
     end
-    if self:direct() then                   -- a request ends after some seconds of silence
+    if direct then                          -- a request ends after some seconds of silence
         ask.type = "conversation/process"
         return self.line:ask(ask, told, nil, THINKS)
     end
-    local j = post("/api/conversation/process", ask)
+    j = post("/api/conversation/process", ask)
     j.done = told
     self:hand(j)
 end
@@ -734,7 +743,10 @@ function Src:start(j)
         r, why = http.request(url, j.method or "GET", j.body and "Content-Type: application/json" or "",
                               j.body or "", j.cap or 65536, self.secret)
     end
-    if not r then return self:over(j, nil, why, true) end
+    if not r then
+        j.unsent = true
+        return self:over(j, nil, why, true)
+    end
     self.job_now, self.r, self.job_t = j, r, self.now
 end
 

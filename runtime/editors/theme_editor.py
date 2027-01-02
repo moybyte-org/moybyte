@@ -99,7 +99,7 @@ class ThemeDoc:
         """Where the theme changed since the text was left: which of the two
         goes on. Unanswered, the text stays a draft and the theme as it is."""
         if self.stale and self.ws.editor_app.theme is self:
-            self.ws.confirm.choose("Which one?", CHANGED, ("Replace it with my text", "Keep the theme, drop my text"),
+            self.ws.confirm.choose("Which one?", CHANGED, ("Keep my text", "Keep the theme, lose my text"),
                                    ("edit", "palette"), self._answered)
 
     def _compare(self):

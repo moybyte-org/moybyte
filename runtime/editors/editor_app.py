@@ -124,8 +124,9 @@ SHIPPED_LINE = "Make your own copy to change it."
 
 # ...and where something else wrote the open game's files (`files_moved`).
 MOVED = "The game changed"
-MOVED_LINE = "The game changed while you were editing it"
-MOVED_ROWS = ("Replace it with mine", "Keep the new one, drop mine")
+MOVED_SHOWN = "The Editor shows the new one."
+MOVED_LINE = "Something else changed this game"
+MOVED_ROWS = ("Keep mine", "Keep the new one, lose mine")
 
 
 def _tier(cart):
@@ -1430,7 +1431,7 @@ class EditorApp:
                               lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
         elif self._tab_was is None:     # (else `come_back` asks again)
             self._take_files(moved, False)
-            ws.notices.notice(MOVED, "The Editor shows it as it is now.")
+            ws.notices.notice(MOVED, MOVED_SHOWN)
 
     def _under(self, tab, moved):
         """Whether one of the `moved` files is tab `tab`'s. In Junior each is:

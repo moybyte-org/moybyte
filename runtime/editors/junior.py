@@ -2624,11 +2624,13 @@ class Junior:
     def _unsaved(self, cv, th, of, mx, my, u):
         """The store refused the last change: that and why, in words whether
         Aa is on or not, until it is written."""
-        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 280 * u, u, th["danger"])
+        lines = ("Your last change isn't saved", "ink"), (self.ws.run.project.why(of[0]), "ink_dim")
+        fs = max(1, int(getattr(cv, "font_scale", 1)))
+        wide = max(280 * u, 68 * u + max([_ui.text_width(line, fs, "ui") for line, _ in lines]))
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, min(wide, mx - 24 * u), u, th["danger"])
         self.small(cv, "warn", (bx + 6 * u, top, T, T), th["danger"])
         x = bx + T + 12 * u
-        for k, (line, ink) in enumerate((("Your change isn't saved", "ink"),
-                                         (self.ws.run.project.why(of[0]), "ink_dim"))):
+        for k, (line, ink) in enumerate(lines):
             _ui.label(cv, (x, top + (T // 2 - 16 * u) + k * 18 * u, bx + bw - 4 * u - x, 16 * u), line, th[ink])
 
     def _hint(self, cv, th, cur, mx, my, u):
