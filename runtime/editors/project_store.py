@@ -991,7 +991,10 @@ class ProjectStore:
         (moy_journal.journal_undo). Inside another it is part of that one."""
         s = self._step
         if s is None or not s.depth and s.cart is not self.cart:
+            was = s
             s = self._step = _Step(self)
+            # a mark that one of the same folder left, read again since, goes with this one
+            s.marked = was is not None and was.marked and was.cart.get("path") == self.cart.get("path")
         if not s.depth:
             s.walk = walk
             s.note = note

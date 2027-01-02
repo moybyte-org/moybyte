@@ -253,6 +253,39 @@ def test_mine_with_no_room_for_it_stays_on_the_page_till_there_is(tmp_path, monk
     assert _doc(ws, "paint") == drawn
 
 
+@pytest.mark.parametrize("answer", ["nothing asked", "the new one"])
+def test_a_script_pushed_while_a_drawing_waits_for_room_is_a_step_of_undo(tmp_path, monkeypatch, answer):
+    """Undone and redone once there is room, and the drawing stays."""
+    room = Room(monkeypatch)
+    ws, d = _opened(tmp_path, False, "code")
+    _type(ws)
+    _quiet(ws)
+    typed = ws.editor.text()
+    room.full = True
+    if answer != "nothing asked":
+        _type(ws)
+        _quiet(ws)
+    _show(ws, "paint")
+    _stroke(3, 9)(ws)
+    for _ in range(3):
+        _quiet(ws)
+    drawn = _doc(ws, "paint")
+    _push(ws, d, main_py=PUSHED)
+    if ws.confirm.open:
+        _answer_new(ws)
+        _frames(ws, 3)
+    room.full = False
+    for _ in range(3):
+        _quiet(ws)
+        _frames(ws, 3)
+    assert not ws.run.project.unsaved and not (d / "journal" / "open.json").exists()
+    _show(ws, "code")
+    assert ws.editor.text() == PUSHED
+    assert ws.history.undo() and ws.editor.text() == typed
+    assert ws.history.redo() and ws.editor.text() == PUSHED
+    assert _doc(ws, "paint") == drawn
+
+
 @pytest.mark.parametrize("tab", ["code", "blocks", "paint"])
 def test_a_change_the_store_refused_outlives_a_push_of_another_file(tmp_path, monkeypatch, tab):
     ws, d = _opened(tmp_path, False, "code", "py" if tab == "code" else "blocks")
