@@ -109,7 +109,8 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
 // one) the journal has entries of stands at its state now. A save writes its file
 // first and its entry after, so one of a single file (no mark) that the power cut
 // between them leaves a state with no entry, and an undo from there would pass
-// the step before it by. Not the manifest, which no save writes alone, nor a
+// the step before it by. That save's `set` is not known any more: its entry cuts
+// what was undone in every file. Not the manifest, which no save writes alone, nor a
 // main.py the blocks make; nothing with a mark there.
 int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles, int64_t ts);
 // Moves with every write made here to any cart's journal, whoever asked for it.

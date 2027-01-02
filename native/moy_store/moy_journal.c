@@ -1958,9 +1958,10 @@ static uint32_t code_step(jr_t *j, const char *file) {
 
 // `file` stands at its state now: at the entry that says it where a position
 // lies behind others (an undo or a redo the power cut), so none of them goes,
-// else at a new one.
-static int follow(jr_t *j, const char *file, int sound, int64_t ts) {
-    moy_jstep_t st = { .ts = ts, .at = -1 };
+// else at a new one, which cuts what lies ahead of `set` too.
+static int follow(jr_t *j, const char *file, int sound, const char *const *set, size_t nset,
+                  int64_t ts) {
+    moy_jstep_t st = { .ts = ts, .at = -1, .set = set, .nset = nset };
     state_t s;
     moy_buf_t b;
     int rc = state_now(j, file, sound, &b, &s);
@@ -1997,7 +1998,7 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
     int rc = load(&j, cart);
     for (size_t i = 0; i < nfiles + nset && rc == 0; i++) {
         const char *f = i < nfiles ? files[i] : set[i - nfiles];
-        rc = i < nfiles ? follow(&j, f, i >= nfiles - sounds, ts) : 0;
+        rc = i < nfiles ? follow(&j, f, i >= nfiles - sounds, NULL, 0, ts) : 0;
         const cur_t *c = cursor_of(&j, f, strlen(f));
         for (size_t k = 0; c != NULL && k < j.n; k++) {
             if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
@@ -2026,12 +2027,15 @@ int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles
     int rc = load(&j, cart), made = -1;
     char *p = rc == 0 ? moy_arena_join(&j.a, j.jdir, MARK) : NULL;
     size_t n = p != NULL && !moy_fs_exists(p) ? j.nc : 0;       // marked: recover's to put right
+    const char **all = n ? moy_arena_alloc(&j.a, n * sizeof *all) : NULL;
     for (size_t i = 0; i < n && rc == 0; i++) {
-        const char *f = moy_arena_dup(&j.a, j.c[i].file, j.c[i].file_n);
+        rc = all == NULL || (all[i] = moy_arena_dup(&j.a, j.c[i].file, j.c[i].file_n)) == NULL
+             ? MOY_ENOMEM : 0;
+    }
+    for (size_t i = 0; i < n && rc == 0; i++) {
+        const char *f = all[i];
         const jent_t *prev, *next, *now = at_cursor(&j, &j.c[i], &prev, &next);
-        if (f == NULL) {
-            rc = MOY_ENOMEM;
-        } else if (now == NULL || of_manifest(f, strlen(f))
+        if (now == NULL || of_manifest(f, strlen(f))
                    || !in_files(f, strlen(f), files, nfiles)) {
             continue;
         } else if (now->kind == K_HELD) {
@@ -2042,7 +2046,8 @@ int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles
             } else if (!moy_fs_exists(kept)) {
                 continue;               // its bytes are the cart's file
             } else {
-                rc = moy_fs_exists(live) ? follow(&j, f, 1, ts) : moy_fs_rename(kept, live);
+                rc = moy_fs_exists(live) ? follow(&j, f, 1, all, n, ts)
+                     : moy_fs_rename(kept, live);
             }
         } else if (strcmp(f, "main.py") == 0
                    && (made = made < 0 ? graduated(&j) == 0 : made) != 0) {
@@ -2052,7 +2057,7 @@ int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles
             for (size_t k = 0; k < j.n && !sound; k++) {
                 sound = of_file(&j.e[k], f, strlen(f)) && j.e[k].kind == K_HELD;
             }
-            rc = follow(&j, f, sound, ts);
+            rc = follow(&j, f, sound, all, n, ts);
         }
         moy_store_yield();
     }

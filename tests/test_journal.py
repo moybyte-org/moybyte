@@ -1073,6 +1073,23 @@ def test_a_save_drops_no_mark_but_its_files(tmp_path):
     assert _reads(path, "a.txt", "b.txt", "c.txt", "d.txt") == ["2", "2", "1", "1"]
 
 
+def test_an_edit_the_power_cut_after_an_undo_ends_every_files_redo(tmp_path):
+    """Two steps undone, a file written and its entry not: redo brings nothing
+    undone back over the edit."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for f, t in (("a.txt", "1"), ("a.txt", "2"), ("b.txt", "1"), ("b.txt", "2"), ("a.txt", "3")):
+        _save(path, {f: t}, walk=("a.txt", "b.txt"))
+    assert mc.journal_undo(path) and mc.journal_undo(path)
+    assert _reads(path, "a.txt", "b.txt") == ["2", "1"]
+    (Path(path) / "a.txt").write_text("4")
+    j.journal_follow(path)
+    assert mc.journal_undo(path) and _reads(path, "a.txt", "b.txt") == ["2", "1"]
+    while mc.journal_redo(path):
+        pass
+    assert _reads(path, "a.txt", "b.txt") == ["4", "1"]
+
+
 def test_a_step_closed_after_its_saves_leaves_no_mark(tmp_path):
     """The saver is handed a step's files as they come and its end alone: a mark
     left there took every save made since back at the next opening."""
