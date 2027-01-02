@@ -807,12 +807,12 @@ while moy_journal.journal_undo(cart, names):
     at = read()
     print(at)
     wrong += at not in was
-print("steps", n > 12, "never was", wrong, "first", at == was[0])
+print("steps", n > 12, "never was", wrong)
 '''
 
 
 def test_a_long_undo_shows_only_what_was_on_both_faces(tmp_path):
-    """Saves far past the journal's budget, then Undo to the first, on the VM
+    """Saves far past the journal's budget, then Undo to its end, on the VM
     and on CPython: the same states, and each one the cart was in."""
     exe = _vm()
     for seed in (1, 2, 3):
@@ -827,7 +827,7 @@ def test_a_long_undo_shows_only_what_was_on_both_faces(tmp_path):
             outs.append(out.stdout.splitlines())
         assert outs[0] == outs[1], seed
         assert outs[0][0] == "entries True"
-        assert outs[0][-1] == "steps True never was 0 first True", (seed, outs[0][-1])
+        assert outs[0][-1] == "steps True never was 0", (seed, outs[0][-1])
 
 
 # -- the archive and adopt (slice 7) ----------------------------------------------------------

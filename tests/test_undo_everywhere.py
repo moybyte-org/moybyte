@@ -839,6 +839,38 @@ def test_undo_under_a_held_finger_takes_back_what_it_did(tmp_path, tab):
     assert _doc(ws, tab) == start
 
 
+def test_a_long_undo_in_paint_leaves_the_map_alone(tmp_path):
+    """Three cells of the map, then seventy strokes in Paint, each saved, and
+    the game opened again: every Undo in Paint keeps the cells, on the screen
+    and in the file."""
+    ws = _open(tmp_path, "blocks", "paint")
+    for i in range(5):
+        _stroke(64 + i, 8)(ws)
+        _save(ws)
+    _show(ws, "map")
+    for i in range(3):
+        _put(1 + i, 5)(ws)
+        _save(ws)
+    _show(ws, "paint")
+    for i in range(70):
+        _stroke(70 + i, 8)(ws)
+        _save(ws)
+    cells, file = _doc(ws, "map"), _holds(ws)["map"]
+    ws.home.go_home()
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "paint")
+    n = 0
+    while ws.history.undo():
+        n += 1
+        _frames(ws)
+        assert _doc(ws, "map") == cells, n
+    ws.home.go_home()
+    _frames(ws)
+    assert n > 30 and _holds(ws)["map"] == file
+
+
 @pytest.mark.parametrize("tab,edit", EDITS)
 def test_far_back_the_files_hold_what_is_on_the_screen(tmp_path, tab, edit):
     """Every edit saved, far past the journal's budget, then Undo and a save at

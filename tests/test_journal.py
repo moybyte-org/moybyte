@@ -621,6 +621,94 @@ def test_a_recording_is_in_one_place(tmp_path):
     assert (Path(path) / "clip_00.pcm").read_bytes() == pcm and not list(snaps.glob("*.pcm"))
 
 
+TABS = {"map": [("map.moymap",)],
+        "paint": [("sprites.moygfx",), ("sprites.moygfx", "flags.moyflags"), ("flags.moyflags",)],
+        "blocks": [("blocks.json", "main.py")],
+        "scene": [("scenes/a.moyscene",)]}
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_a_tabs_undo_moves_no_other_tabs_files(tmp_path, seed):
+    """Saves of tabs in turns of one to forty, far past the budget, then Undo
+    in one tab to its end: no file of another tab moves, each state is one the
+    tab was in, and Redo brings back the newest."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    (Path(path) / "main.py").write_text("-")
+    names = sorted({f for sets in TABS.values() for s in sets for f in s})
+    was, i = {t: [_reads(path, *names)] for t in TABS}, 0
+    while i < 200:
+        tab = rnd.choice(sorted(TABS))
+        for _ in range(rnd.choice((1, 1, 2, 5, 40))):
+            i += 1
+            _save(path, {f: str(i) for f in rnd.choice(TABS[tab])})
+            was[tab].append(_reads(path, *names))
+    assert len(mc.journal_list(path)) <= MAX_ENTRIES
+    end = _reads(path, *names)
+    for tab, sets in TABS.items():
+        own = sorted({f for s in sets for f in s})
+        others = [f for f in names if f not in own]
+        at = [names.index(f) for f in own]
+        states = [[s[k] for k in at] for s in was[tab]]
+        kept = _reads(path, *others)
+        n = 0
+        while mc.journal_undo(path, tuple(own)):
+            n += 1
+            assert _reads(path, *others) == kept, (tab, n)
+            assert _reads(path, *own) in states, (tab, n)
+        while mc.journal_redo(path, tuple(own)):
+            pass
+        assert _reads(path, *names) == end, tab
+
+
+def _depth(mc, path, files=None):
+    n = 0
+    while mc.journal_undo(path, files):
+        n += 1
+    return n
+
+
+def test_past_its_budget_the_history_gives_up_detail_first_then_its_start(tmp_path):
+    """One tab's run of saves is thinned between its first state and its last;
+    with tabs in turn no two neighbours wrote the same, and the oldest steps
+    go instead, a quarter at a time."""
+    mc, path = _cart(tmp_path)
+    (Path(path) / "map.moymap").write_text("first")
+    for i in range(200):
+        _save(path, {"map.moymap": "m%d" % i})
+    n = _depth(mc, path)
+    assert n >= MAX_ENTRIES // 2 and _reads(path, "map.moymap") == ["first"]
+
+    mc, path = _cart(tmp_path / "b")
+    both = ("map.moymap", "sprites.moygfx")
+    for f in both:
+        (Path(path) / f).write_text("first")
+    for i in range(200):
+        _save(path, {both[i % 2]: "s%d" % i})
+    n = _depth(mc, path)
+    assert MAX_ENTRIES // 2 <= n < MAX_ENTRIES
+    assert _reads(path, *both) == ["s%d" % (198 - n), "s%d" % (199 - n)] or \
+        _reads(path, *both) == ["s%d" % (199 - n), "s%d" % (198 - n)]
+
+
+def test_steps_of_other_files_are_never_joined(tmp_path):
+    """A save of two files between saves of one: an undo over the one takes
+    its own newest step, and the two go back together or not at all."""
+    mc, path = _cart(tmp_path)
+    for i in range(120):
+        _save(path, {"a.txt": "a%d" % i, "b.txt": "b%d" % i} if i % 2 else {"a.txt": "a%d" % i})
+    while True:
+        b = _reads(path, "b.txt")
+        got = mc.journal_undo(path, ("a.txt",))
+        if not got:
+            break
+        now = _reads(path, "a.txt", "b.txt")
+        if sorted(got["files"]) == ["a.txt"]:
+            assert now[1:] == b
+        else:
+            assert int(now[0][1:]) == int(now[1][1:]) + 1
+
+
 def test_the_manifest_gives_back_its_title_and_scenes_alone(tmp_path):
     from runtime import moy_journal as j
     mc, path = _cart(tmp_path)
@@ -664,15 +752,15 @@ def test_thinning_never_parts_a_steps_files(tmp_path):
         a, b = _reads(path, "a.txt", "b.txt")
         pairs.append((a, b))
         assert (a is None) == (b is None) and (a or "a")[1:] == (b or "b")[1:]
-    assert pairs[-1] == (None, None) and len(set(pairs)) > 12
+    assert len(set(pairs)) > 12
 
 
 @pytest.mark.parametrize("seed", range(6))
 def test_a_long_undo_shows_only_what_was(tmp_path, seed):
     """Saves of one to three files of five, far past the budget: the walk over
     all of them, as Junior's Undo is, passes only through states the cart was
-    in, the newest two and the first among them, and Redo comes back by the
-    same. Joined steps keep a note of their own."""
+    in, the newest two among them, and Redo comes back by the same. Joined
+    steps keep a note of their own."""
     rnd = random.Random(seed)
     mc, path = _cart(tmp_path)
     names = ("config.moyconf", "map.moymap", "scenes/a.moyscene", "scenes/b.moyscene", "sprites.moygfx")
@@ -690,7 +778,7 @@ def test_a_long_undo_shows_only_what_was(tmp_path, seed):
         seen.append(_reads(path, *names))
         notes.append(got["note"][1])
     assert [s for s in seen if s not in was] == []
-    assert seen[0] == was[-2] and seen[-1] == was[0] and len(seen) > 12
+    assert seen[0] == was[-2] and len(seen) > 12
     assert notes == sorted(notes, reverse=True)
     back = []
     while mc.journal_redo(path, names):
@@ -712,12 +800,15 @@ def test_no_step_of_a_long_undo_changes_nothing(tmp_path, seed):
         _save(path, files, walk=names)
         now.update(files)
         was.append(_reads(path, *names))
-    for walk, end in ((mc.journal_undo, was[0]), (mc.journal_redo, was[-1]), (mc.journal_undo, was[0])):
+    ends = []
+    for walk in (mc.journal_undo, mc.journal_redo, mc.journal_undo):
         seen = [_reads(path, *names)]
         while walk(path, names):
             seen.append(_reads(path, *names))
         assert all(a != b for a, b in zip(seen, seen[1:])), seed
-        assert seen[-1] == end and len(seen) > 12 and all(s in was for s in seen)
+        assert len(seen) > 12 and all(s in was for s in seen)
+        ends.append(seen[-1])
+    assert ends == [ends[0], was[-1], ends[0]]
 
 
 def test_a_walk_goes_from_the_step_the_document_was_undone_to(tmp_path):

@@ -36,10 +36,11 @@
 // an unfinished save back whole, and brings an unfinished walk's files to
 // where the positions say.
 //
-// THE BUDGET is 64 entries or 512 KiB of snapshots. Past it every second step
-// of the older half is joined to the one right after it, whatever files the two
-// wrote, so each state an undo passes is one the cart was in. A file's first
-// state always stays, and so do the newest step and the state before it.
+// THE BUDGET is 64 entries or 512 KiB of snapshots. Past it two neighbours of
+// the older half that wrote the same files are joined, and where no two did the
+// oldest quarter of the steps goes: an undo then ends that much earlier. So each
+// state an undo passes is one the cart was in, and an undo scoped to a tab's
+// files moves no other tab's. The newest step stays, and the state before it.
 //
 // #136's reads: the entries of a file, a snapshot by its seq, and a restore,
 // which appends the snapshot as a new commit, so history only grows.

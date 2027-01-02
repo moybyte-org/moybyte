@@ -104,10 +104,11 @@ import moy_store as _native
 #
 # ROTATION: a per-project cap of 64 entries OR 512KB of snapshots (whichever first,
 # measured by summing the entries' own recorded `len` -- derived, so it cannot drift
-# and costs no os.stat per snapshot), past which every second step of the older half
-# is joined to the one right after it, so an undo passes only states the cart was in
+# and costs no os.stat per snapshot), past which two neighbours of the older half that
+# wrote the same files are joined, and where no two did the oldest quarter goes, so an
+# undo passes only states the cart was in and moves no file but its tab's
 # (a full journal.jsonl rewrite + snapshot deletes -- the one place the journal is not
-# append-only). A file's first state, the newest step, the state before it and the
+# append-only). The newest step, the state before it and the
 # redo tail stay. Recordings have a share of their own
 # (MOY_JOURNAL_MAX_HELD): past it the oldest's bytes go and its entry stays.
 

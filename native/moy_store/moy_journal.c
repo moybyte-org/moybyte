@@ -1298,6 +1298,46 @@ static size_t join(jr_t *j, int64_t s, int64_t n) {
     return gone + drop_same(j, n);
 }
 
+static int wrote(const jr_t *j, int64_t s, const jent_t *e) {
+    for (size_t k = 0; k < j->n; k++) {
+        if (j->e[k].step == s && of_file(&j->e[k], e->file, e->file_n) && !is_first(j, k)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Whether the steps `a` and `b` wrote the same files, no more and no fewer.
+static int same_files(const jr_t *j, int64_t a, int64_t b) {
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        if (e->line != NULL && (e->step == a || e->step == b) && !is_first(j, k)
+            && !wrote(j, e->step == a ? b : a, e)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Step `s`, the oldest, off the history: what its files were before it goes,
+// and what it made of them is the first state of each.
+static size_t cut_oldest(jr_t *j, int64_t s) {
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        if (e->line == NULL || e->step != s) {
+            continue;
+        }
+        for (size_t i = 0; i < k; i++) {
+            if (of_file(&j->e[i], e->file, e->file_n)) {
+                j->e[i].line = NULL;
+                gone++;
+            }
+        }
+    }
+    return gone;
+}
+
 static size_t live_entries(const jr_t *j) {
     size_t n = 0;
     for (size_t k = 0; k < j->n; k++) {
@@ -1311,12 +1351,15 @@ static int over(const jr_t *j) {
            || total_len(j) > (int64_t)MOY_JOURNAL_MAX_BYTES;
 }
 
-// Every second step of the older half joined to the next, until the journal is
-// within its budget. The state before the newest step stays, so an undo takes
-// back the last save whatever a file weighs.
+// THE BUDGET (moy_journal.h), a pass at a time until the journal is within it.
+// A step joined to one of other files would take those along in an undo that
+// asks for its own alone; one joined over the steps between would leave a state
+// of files of different ages. Where no two neighbours wrote the same, only the
+// oldest end can go without either. The state before the newest step stays, so
+// an undo takes back the last save whatever a file weighs.
 static int thin(jr_t *j) {
     int64_t *s = NULL;
-    size_t dropped = 0, joined = 0;
+    size_t dropped = 0, thinned = 0;
     while (over(j)) {
         size_t done = 0;
         if (s == NULL && (s = moy_arena_alloc(&j->a, (j->n + 1u) * sizeof *s)) == NULL) {
@@ -1326,12 +1369,20 @@ static int thin(jr_t *j) {
         if (done < 3u) {
             break;
         }
-        for (size_t i = 0; i < (done - 1u) / 2u; i += 2u) {
-            dropped += join(j, s[i], s[i + 1u]);
-            joined++;
+        size_t joined = 0;
+        for (size_t i = 0; i < (done - 1u) / 2u; i++) {
+            if (same_files(j, s[i], s[i + 1u])) {
+                dropped += join(j, s[i], s[i + 1u]);
+                joined++;
+                i++;
+            }
         }
+        for (size_t i = 0; joined == 0 && i < (done + 3u) / 4u; i++) {
+            dropped += cut_oldest(j, s[i]);
+        }
+        thinned = 1;
     }
-    if (joined == 0) {
+    if (thinned == 0) {
         return 0;
     }
     int rc = settle(j);
