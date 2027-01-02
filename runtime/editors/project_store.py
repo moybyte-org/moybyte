@@ -1188,7 +1188,7 @@ class ProjectStore:
     def code_owed(self):
         """Whether main.py is not yet what the blocks make, and can be."""
         cart = self.cart
-        return (cart is not None and moy_carts.owed_code(cart)
+        return (cart is not None and moy_carts.owed_code(cart) and not self.left_blocks()
                 and cart["blocks"] is not self._made_bad)
 
     def make_code(self, ms=None):
