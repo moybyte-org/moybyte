@@ -1698,6 +1698,52 @@ class ProjectStore:
         self.world_owed = cart.get("blocks") is not None
         return True
 
+    def keep_mine(self, files):
+        """`files`, which something else wrote, as the Editor holds them: a
+        step of Undo each (the sprites and their flags one), over what was
+        written. One that is new, or not read since the game was opened,
+        stays as it was written."""
+        cart, ws = self.cart, self.ws
+        pair = ("blocks.json", cart.get("main", "main.py"))
+        files = files.intersection(self._seen or ())
+        if (cart.get("blocks") is not None and not cart.get("graduated")
+                and not files.isdisjoint(pair)):
+            self.commit_blocks(cart["blocks"])      # and its code after it
+            files = files.difference(pair)
+        art = []
+        for f in sorted(files):
+            folder, _, name = f.rpartition("/")
+            name = name.rpartition(".")[0]
+            text = None
+            if f == "sprites.moygfx":
+                text = self._sheet and self._sheet.to_hex()
+            elif f == "flags.moyflags":
+                text = self._flags and ws.carts_store.flags_to_hex(self._flags)
+            elif f == "map.moymap":
+                text = self._tilemap and self._tilemap.to_hex()
+            elif f == "config.json":
+                text = json.dumps(self.config)
+            elif f == "sounds.json":
+                text = self._bank and tree_text(self._bank.to_dict())
+            elif folder == "images":
+                text = (self.images or {}).get(name)
+            elif folder == "scenes":
+                if self._scenes and self._scenes.raw(name):
+                    self.commit_scene(name, self._scenes.raw(name))
+            elif not moy_carts.is_compiled(cart):
+                src = (ws.editor.text() if ws.editor and f == ws.text.code_file_name()
+                       else moy_carts.source_text(cart, f))
+                if src is not None:
+                    self.commit_code(src, f, quiet=True, force=True)
+            if text and f in self.PAINT_FILES:
+                art.append((f, text, True))
+            elif text:
+                self._commit_asset("your changes", [(f, text, True)], None,
+                                   self.owe(f, lambda f=f: self.keep_mine({f})))
+        if art:
+            self._commit_asset("sprites", art, None, self.owe(
+                art[0][0], lambda: self.keep_mine({a[0] for a in art})), walk=self.PAINT_FILES)
+
     def drop_scene(self, name):
         """Scene `name` gone from the cart's folder (a level Junior took
         away). False where it is refused by the time this returns."""

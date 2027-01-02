@@ -12,8 +12,8 @@ import pytest
 
 from runtime import host_app
 from tests.test_editor_unsaved import _desk, _quiet
-from tests.test_undo_everywhere import (_block, _cart, _doc, _frames, _fresh, _holds, _idle, _place, _put,
-                                        _show, _stroke, _type)
+from tests.test_undo_everywhere import (_block, _cards, _cart, _doc, _frames, _fresh, _holds, _idle,
+                                        _pitch, _place, _put, _show, _stroke, _type)
 from unix_mp import require_unix_mp, runtime_tree
 
 PUSHED = "# pushed\ndef _draw():\n    cls(7)\n"
@@ -137,6 +137,56 @@ def test_a_change_in_the_pushed_file_is_asked_about(tmp_path, desk, how):
     assert ws.editor.text() == left
     if left != PUSHED:
         assert ws.history.undo() and ws.editor.text() == PUSHED, "the other one is an undo away"
+
+
+# what is made and saved of each file before something else writes it: the tab, the change
+MADE = {"sprites.moygfx": ("paint", _stroke(3, 9)), "map.moymap": ("map", _put(3, 5)),
+        "sounds.json": ("music", _pitch(0, 50)), "blocks.json": ("blocks", _block("red")),
+        "main.py": ("code", _type), "config.json": ("cards", _cards("set_int", "spd", 5)),
+        "scenes/level1.moyscene": ("scene", _place(40))}
+
+
+@pytest.mark.parametrize("file", [f for f in MADE if f != "map.moymap"])
+def test_replace_it_with_mine_puts_back_what_was_saved_before(tmp_path, file):
+    """The question is about the game: with an edit of the map waiting, the
+    picture drawn and saved a minute ago is the person's as well."""
+    ws, d = _opened(tmp_path, False, "code", "py" if file in ("main.py", "config.json") else "blocks")
+    tab, change = MADE[file]
+    other = (d / file).read_text() if (d / file).exists() else None
+    for t, do in ((tab, change), MADE["map.moymap"]):
+        _show(ws, t)
+        do(ws)
+        _quiet(ws)
+    ws.run.project.finish_code()
+    mine = _holds(ws)
+    _put(5, 6)(ws)
+    _push(ws, d, **{file.replace(".", "_") if "/" not in file else file: other or "{}",
+                    "map.moymap": mine["map"].replace("5", "7")})
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    now = _holds(ws)
+    assert now.pop("map") != mine.pop("map")
+    assert now == mine
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    assert ws.history.undo(), "what was pushed is an undo away"
+
+
+def test_a_picture_the_person_has_none_of_stays_when_theirs_is_kept(tmp_path):
+    ws, d = _opened(tmp_path, False, "code")
+    _show(ws, "paint")
+    _show(ws, "code")
+    _type(ws)
+    pushed = "9" * 128 + "\n" + "0" * 128
+    _push(ws, d, main_py=PUSHED, sprites_moygfx=pushed)
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    assert (d / "main.py").read_text().startswith("# x\n") and (d / "sprites.moygfx").read_text() == pushed
 
 
 def test_an_undo_not_written_yet_is_a_change_of_the_persons(tmp_path):

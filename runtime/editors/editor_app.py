@@ -1429,12 +1429,23 @@ class EditorApp:
             self._take_files(moved, mine)
 
     def _take_files(self, moved, mine):
-        """The tabs on the files as they are now: with the person's change
-        over the `moved` ones (`mine`), which the undo history keeps under
-        it, or without it. What is unsaved in another file is saved."""
+        """The tabs on the files as they are now: the `moved` ones as the
+        person had them (`mine`), over what was written, which the undo
+        history keeps, or as they were written. What is unsaved in another
+        file is saved."""
         p, history = self.project, self.ws.history
+        j = self._junior()
         p.based_anew()
         if mine:
+            rest = moved.difference(*[history.tab_files(t) or () for t in self.unsaved()])
+            if p.read_only or not history.settle(wait=False):
+                pass
+            elif j is None:
+                p.keep_mine(rest)
+            else:
+                with j.step():          # one step of its Undo, as `save_current`
+                    p.keep_mine(rest)
+                    self._save_tabs(False)
             self.save_current()
         elif not p.read_only:
             history.drop_step(moved)
@@ -1449,7 +1460,6 @@ class EditorApp:
             return                      # behind another cart: `come_back` reads them
         history.reload_files(moved if p.unsaved else None)      # (a change refused is in RAM alone)
         self.build_tab(self.tab)        # where another window has the keys
-        j = self._junior()
         if j is not None:
             j.reread()
         p.look()

@@ -880,14 +880,7 @@ def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, edit,
         assert not c.ws.editor_app.unsaved()    # saved, or let go: no later save brings it back
     c.agree()
     if held and mine:
-        doc = {"rule": "blocks", "beat": "sounds"}.get(edit, "scenes")     # the rest is the other writer's
-        now = c.game()[doc]
-        if edit == "level":
-            assert edited[doc]["level3"] == now.get("level3"), sorted(now)
-        elif edit == "stamp":
-            assert edited[doc]["level1"] == now["level1"]
-        else:
-            assert edited[doc] == now
+        assert c.game() == edited
     else:
         assert c.j.mapview().count() == 1 and not _drawer(c, K.GROUND) and _rules(c) == []
     assert c.j.can_undo()
