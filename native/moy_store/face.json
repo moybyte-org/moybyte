@@ -183,6 +183,7 @@
       {"py": "seed(a0, a1, a2, a3=None, a4=None)", "hand": true},
       {"py": "seed_version(path)", "hand": true},
       {"py": "seed_room(path, version)", "hand": true},
+      {"py": "seed_changed(path)", "hand": true},
       {"py": "folder(title, ns)", "hand": true},
       {"py": "loads(text)", "hand": true}
     ]

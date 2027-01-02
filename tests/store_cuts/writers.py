@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO), str(REPO / "tests")]
 
 from runtime import (cart_index, moy_carts, moy_catalogue, moy_docs, moy_fs,  # noqa: E402
-                     moy_seed, moy_sync, ssh_service)
+                     moy_journal, moy_seed, moy_sync, ssh_service)
 from runtime import moy_ufiles_binding  # noqa: E402
 import moy_store  # noqa: E402
 import test_cart_store  # noqa: E402
@@ -283,6 +283,36 @@ def played():
 
 writer("an install", lambda: None, lambda: install(1), installed)
 writer("an update", played, lambda: install(2), installed)
+
+
+# -- a newer image's built-ins ------------------------------------------------------------
+
+def image(v):
+    """The start of an image whose two games are at version `v`."""
+    moy_catalogue.seed([{"title": t, "type": "game", "version": v, "src": "print(%d)\n" % v * 20,
+                         "cfg": {"a": v}, "edit": [], "sprites": "%x" % v * 300} for t in ("Hop", "Jet")],
+                       W, moy_catalogue.catalogue(W))
+
+
+def changed_one():
+    """Both as the older image wrote them and played, Hop's code a person's."""
+    image(1)
+    for name in ("hop", "jet"):
+        (CARTS / ("moybyte.%s.moy" % name) / "pmem.bin").write_bytes(b"saves")
+    hop = W + "/moybyte.hop.moy"
+    moy_journal.journal_base(hop, ["main.py"])
+    moy_fs._write_atomic(hop + "/main.py", "mine = 1\n" * 20)
+    moy_journal.journal_append(hop, "main.py", "mine = 1\n" * 20)
+
+
+def started():
+    """What the next start shelves, and Jet's version as it found it."""
+    had = moy_store.seed_version(W + "/moybyte.jet.moy")
+    image(2)
+    return dict(shelf(), had=had)
+
+
+writer("a newer image, one game changed", changed_one, lambda: image(2), started)
 
 
 # -- the cuts ---------------------------------------------------------------------------

@@ -2897,7 +2897,8 @@ class Install:
         list, moy_store_skip: a wallpaper's preview in thumbs/). The console writes the manifest and the cover
         itself too (Junior's field, a first game's cover), a file gone may be
         a damaged copy's, and the record knows nothing of a seed: there it is
-        a person's change where the undo history has a step of it."""
+        a person's change where the undo history has a step of it, or a
+        built-in has another sign of one (the store's `seed_changed`)."""
         self._seen = _stands(self.target)
         entry = load_record(self.root).get(self.folder) or {}
         if is_official(self.cart) and entry:
@@ -2915,6 +2916,9 @@ class Install:
             if steps:
                 raise InstallError(CHANGED, "%s: %s changed here"
                                    % (self.folder, ", ".join(sorted(steps))))
+            theirs = is_official(self.cart) and _shelf.seed_changed(self.target)
+            if theirs:
+                raise InstallError(CHANGED, "%s: changed here" % self.folder)
             return
         want = dict((fn, sha) for fn, sha in had.items() if fn not in (SAVES, CONFIG))
         buf = self.scratch_mv or memoryview(bytearray(MIN_CHUNK))     # dropped once all is in

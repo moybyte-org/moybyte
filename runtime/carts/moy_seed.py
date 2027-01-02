@@ -45,6 +45,10 @@ def seed_builtins(seed_list, root=CARTS_DIR, progress=None, ns=BUILTIN_NS):
     Versioning (the re-seed, #47): a cart already in the store is left as it
     is UNLESS the built-in's "version" is newer -- then its CODE + ART are
     replaced and the kid's data (pmem.bin saves, config.json tuning) stays.
+    One a person changed (the store's `seed_changed`) is left whole at its
+    version instead, its undo history with it: nothing is asked and no copy is
+    made, and the newer one is there for who removes it and takes it from Get
+    Carts.
     Pre-versioning carts read as version 0. A folder with no manifest that
     reads is a seed a power cut stopped, and is written again from nothing.
     The rule is the store's `seed_room` (moy_seed.h), on every seed's path.
@@ -317,10 +321,11 @@ def seed_packed(packed, root=CARTS_DIR, progress=None, only_new=False,
 
 
 def _current(d, version):
-    """Whether the cart folder `d` is whole at `version` or newer: what the
-    store's `seed_room` leaves as it is, asked without readying the folder."""
+    """Whether the cart folder `d` is whole at `version` or newer, or a
+    person's: what the store's `seed_room` leaves as it is, asked without
+    readying the folder."""
     had = _store.seed_version(d)
-    return had is not None and int(version) <= had
+    return had is not None and (int(version) <= had or _store.seed_changed(d))
 
 
 # -- which roster is this? ----------------------------------------------------
