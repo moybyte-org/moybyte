@@ -1315,7 +1315,7 @@ behind what is nearer by one comparison a pixel and no mask. Where the
 picture's colours move too, the next one is laid whole as it is without them.
 
 A canvas says how it takes a moving picture (`PICTURES_MOVE`): behind its
-frame on an engine, at once on the CPU (the host's), or not at all, where the
+frame on an engine, at once on the CPU (the host's and the browser's), or not at all, where the
 picture stands still.
 
 ## 15. Amendment: the Surface's home is the kernel (2026-10-07)

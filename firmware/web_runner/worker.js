@@ -4398,7 +4398,7 @@ function loop() {
         }
         liveIn();
         const _t0 = performance.now();
-        let s = step(dt, playedNow());
+        let s = step(dt, playedNow(), liveHidden);
         const _d = performance.now() - _t0;
         // WORKER-SIDE PERF: the page's `recv` fps says the worker is behind but
         // not WHY. Track step cost + the worst offender's payload so the HUD
@@ -4430,10 +4430,11 @@ function loop() {
         }
         if (s) { WP.painted++; WP.bytes += s.length; shipFrame(s); }
         // GC scheduling (see IDLE_QUIET_FRAMES). A painted frame re-arms the
-        // idle collect, and so does one within STREAM_FRAMES of shipped samples.
+        // idle collect, and so does one within STREAM_FRAMES of shipped samples;
+        // a moving wallpaper's picture (`pic`), fifteen a second, does not.
         if (sounded) sincePcm = 0;
         else if (sincePcm < STREAM_FRAMES) sincePcm++;
-        if (s || sincePcm < STREAM_FRAMES) { quietStreak = 0; idleCollected = false; }
+        if ((s && s.indexOf('"pic"') < 0) || sincePcm < STREAM_FRAMES) { quietStreak = 0; idleCollected = false; }
         else { quietStreak++; }
         if (idleCollect && quietStreak >= IDLE_QUIET_FRAMES && !idleCollected) {
             const _g0 = performance.now();

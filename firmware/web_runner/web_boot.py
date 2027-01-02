@@ -492,6 +492,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     console.keep_splash(ws.theme_colors, ws.page)
     ws.page.boot_anim(getattr(ws, "boot_anim", True))
     ws.page.volume(console_volume())
+    _hold_hidden(ws.wallpaper)
     _S["ws"] = ws
     _S["coarse"] = bool(coarse)
     # The 3.4 sync push (moy_sync): watch this VFS store for committed changes
@@ -1184,8 +1185,21 @@ _METER = [0]
 _ALLOC = {"step": 0, "frames": 0, "loop": 0, "gaps": 0, "at": 0}
 
 
-def step_frame_json(dt, played=-1):
+# Whether the page's tab is hidden, as the frame's step was told: a wallpaper
+# holds its picture still there (`_hold_hidden`).
+_HIDDEN = [0]
+
+
+def _hold_hidden(wallpaper):
+    """`wallpaper` held (Wallpaper.held) in a hidden tab, as under a gesture:
+    no picture is made for a page nobody sees."""
+    held = wallpaper.held
+    wallpaper.held = lambda: bool(_HIDDEN[0]) or held()
+
+
+def step_frame_json(dt, played=-1, hidden=0):
     """Advance the console one frame (`_step`), metered where `_METER`."""
+    _HIDDEN[0] = hidden
     if not _METER[0]:
         return _step(dt, played)
     m = _ALLOC
@@ -1280,6 +1294,8 @@ def _step(dt, played):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(), "w": cv.w, "h": cv.h}
+    if painted and ws._quiet_frames:
+        out["pic"] = 1      # a picture that lives drew, and nothing else: the console is idle
     if clip is not None:
         out["clip"] = clip
     if asks is not None:
