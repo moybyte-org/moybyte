@@ -210,6 +210,8 @@ def in_ram(ws):
     me = getattr(ws.built("music_ui"), "musicedit", None)
     if me is not None and front:
         out["music"] = json.loads(json.dumps(me.bank.to_dict()))
+    elif "sounds.json" in p.unsaved and p._bank is not None:       # a full card's, its tab closed by another game
+        out["music"] = json.loads(json.dumps(p._bank.to_dict()))
     be = getattr(ws.built("block_ui"), "blocks_ed", None)
     if be is not None and not ws.block_ui.blk_graduated and not ws.block_ui.blk_protect:
         out["blocks"] = _prog(be.program)
