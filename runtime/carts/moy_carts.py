@@ -415,14 +415,16 @@ def scan(root=CARTS_DIR):
 
 def read_config(cart_dir, text):
     """The settings of the cart at `cart_dir` where its config.json holds
-    `text`, or is not there (None): over those its manifest comes with, as
-    `load` reads them."""
+    `text`, is not there (None) or broken: over those its manifest comes
+    with, as `load` reads them."""
     try:
         cfg = dict(vendor(json.loads(_read_recover(cart_dir + "/manifest.json"))).get("config") or {})
     except (OSError, ValueError, TypeError):
         cfg = {}
-    if text is not None:
-        cfg.update(json.loads(text))
+    try:
+        cfg.update(json.loads(text or "{}"))
+    except (ValueError, TypeError):
+        pass
     return cfg
 
 

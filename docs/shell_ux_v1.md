@@ -454,6 +454,8 @@ when they can't:
   code again. Code changed outside the Editor (an SSH edit, a sync, a push)
   does not match the digest and graduates as the Editor opens it: the same
   journaled step a diverging code commit is, so Undo past it gives the blocks back.
+  Where nothing says who made the code, it stays until a blocks edit, and Undo
+  past that gives it back.
 - **Code → blocks only holds while hand-edits stay within the block vocabulary.** Edit
   the code in ways blocks can still express, and the round trip survives.
 - **The moment you write code beyond the vocabulary, you've GRADUATED.** The Blocks

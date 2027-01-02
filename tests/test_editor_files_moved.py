@@ -3,6 +3,7 @@ update, the computer that had the card -- under the Editor that holds it
 (`EditorApp.files_moved`): it shows them as they are, no save puts the old
 ones back, and where a change of the person's is in the same file they are
 asked which stays."""
+import json
 import os
 import shutil
 import subprocess
@@ -12,8 +13,9 @@ import pytest
 
 from runtime import host_app
 from tests.test_editor_unsaved import _desk, _quiet
-from tests.test_undo_everywhere import (_block, _cart, _doc, _frames, _fresh, _holds, _idle, _place, _put,
-                                        _show, _stroke, _type)
+from tests.test_undo_everywhere import (_block, _cards, _cart, _doc, _frames, _fresh, _holds, _idle,
+                                        _pitch, _place, _put, _show, _stroke, _type)
+from store_room import Room
 from unix_mp import require_unix_mp, runtime_tree
 
 PUSHED = "# pushed\ndef _draw():\n    cls(7)\n"
@@ -137,6 +139,157 @@ def test_a_change_in_the_pushed_file_is_asked_about(tmp_path, desk, how):
     assert ws.editor.text() == left
     if left != PUSHED:
         assert ws.history.undo() and ws.editor.text() == PUSHED, "the other one is an undo away"
+
+
+# what is made and saved of each file before something else writes it: the tab, the change
+MADE = {"sprites.moygfx": ("paint", _stroke(3, 9)), "map.moymap": ("map", _put(3, 5)),
+        "sounds.json": ("music", _pitch(0, 50)), "blocks.json": ("blocks", _block("red")),
+        "main.py": ("code", _type), "config.json": ("cards", _cards("set_int", "spd", 5)),
+        "scenes/level1.moyscene": ("scene", _place(40))}
+
+
+@pytest.mark.parametrize("file", [f for f in MADE if f != "map.moymap"])
+def test_replace_it_with_mine_puts_back_what_was_saved_before(tmp_path, file):
+    """The question is about the game: with an edit of the map waiting, the
+    picture drawn and saved a minute ago is the person's as well."""
+    ws, d = _opened(tmp_path, False, "code", "py" if file in ("main.py", "config.json") else "blocks")
+    tab, change = MADE[file]
+    other = (d / file).read_text() if (d / file).exists() else None
+    for t, do in ((tab, change), MADE["map.moymap"]):
+        _show(ws, t)
+        do(ws)
+        _quiet(ws)
+    ws.run.project.finish_code()
+    mine = _holds(ws)
+    _put(5, 6)(ws)
+    _push(ws, d, **{file.replace(".", "_") if "/" not in file else file: other or "{}",
+                    "map.moymap": mine["map"].replace("5", "7")})
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    now = _holds(ws)
+    assert now.pop("map") != mine.pop("map")
+    assert now == mine
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    assert ws.history.undo(), "what was pushed is an undo away"
+
+
+def test_replace_it_with_mine_gives_back_a_blank_picture(tmp_path):
+    """Nothing is drawn in the game, which is the person's as well."""
+    ws, d = _opened(tmp_path, False, "paint", "py")
+    (d / "sprites.moygfx").write_text("")
+    ws.open_in_editor(_cart(ws))
+    _show(ws, "map")
+    _put(3, 5)(ws)
+    _push(ws, d, **{"sprites.moygfx": "7" * 64, "map.moymap": "2 1\n0101\n"})
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    assert not _holds(ws)["sprites"].strip("0\n")
+
+
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize("file", list(MADE))
+def test_a_step_undone_just_before_the_push_stays_undone_over_theirs(tmp_path, file, saved):
+    """Undo, and before the pause the same file is written: "mine" is the game
+    without that step, as the page shows it."""
+    ws, d = _opened(tmp_path, False, "code", "py" if file in ("main.py", "config.json") else "blocks")
+    tab, change = MADE[file]
+    _show(ws, tab)
+    f = d / file
+    was, start = f.read_text(), _holds(ws)
+    change(ws)
+    ws.history._seal_active_local()
+    if saved:
+        _quiet(ws)
+        ws.run.project.finish_code()
+    assert ws.history.undo()
+    theirs = {"main.py": PUSHED, "config.json": '{"spd": 9}', "map.moymap": "2 1\n0101\n"}.get(
+        file, was.replace("1", "2", 3))
+    _push(ws, d, **{file.replace(".", "_") if "/" not in file else file: theirs})
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    end = _holds(ws)
+    for h in (start, end):
+        h.pop("files")
+        h["cfg"] = dict({"spd": 3}, **h["cfg"])     # what a field says with no line of its own
+    assert end == start
+
+
+@pytest.mark.parametrize("unsaved", [True, False])
+def test_mine_with_no_room_for_it_stays_on_the_page_till_there_is(tmp_path, monkeypatch, unsaved):
+    ws, d = _opened(tmp_path, False, "code", "blocks")
+    _show(ws, "paint")
+    _stroke(3, 9)(ws)
+    if not unsaved:
+        _quiet(ws)
+    _show(ws, "map")
+    _put(3, 5)(ws)
+    drawn, theirs = _doc(ws, "paint"), "7" * 128
+    _push(ws, d, sprites_moygfx=theirs, map_moymap="2 1\n0101\n")
+    room = Room(monkeypatch)
+    room.full = True
+    _answer_mine(ws)
+    _frames(ws, 3)
+    assert _doc(ws, "paint") == drawn and "sprites.moygfx" in ws.run.project.unsaved
+    assert (d / "sprites.moygfx").read_text() == theirs
+    room.full = False
+    _quiet(ws)
+    assert _doc(ws, "paint") == drawn and not ws.run.project.unsaved
+    ws.home.go_home()
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "paint")
+    assert _doc(ws, "paint") == drawn
+
+
+@pytest.mark.parametrize("tab", ["code", "blocks", "paint"])
+def test_a_change_the_store_refused_outlives_a_push_of_another_file(tmp_path, monkeypatch, tab):
+    ws, d = _opened(tmp_path, False, "code", "py" if tab == "code" else "blocks")
+    _show(ws, tab)
+    room = Room(monkeypatch)
+    room.full = True
+    {"code": _type, "blocks": _block("red"), "paint": _stroke(3, 9)}[tab](ws)
+    _quiet(ws)
+    mine = _doc(ws, tab)
+    assert ws.run.project.unsaved
+    _push(ws, d, config_json='{"spd": 7}')
+    assert _doc(ws, tab) == mine and ws.run.project.unsaved and not ws.confirm.open
+    room.full = False
+    ws.history.retry()
+    _quiet(ws)
+    ws.run.project.finish_code()
+    assert not ws.run.project.unsaved
+    ws.carts.synced()
+    _frames(ws, 3)
+    assert ws.run.project.config["spd"] == 7 and _doc(ws, tab) == mine
+    ws.home.go_home()
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    assert _doc(ws, tab) == mine and json.loads((d / "config.json").read_text())["spd"] == 7
+
+
+def test_a_picture_the_person_has_none_of_stays_when_theirs_is_kept(tmp_path):
+    ws, d = _opened(tmp_path, False, "code")
+    _show(ws, "paint")
+    _show(ws, "code")
+    _type(ws)
+    pushed = "9" * 128 + "\n" + "0" * 128
+    _push(ws, d, main_py=PUSHED, sprites_moygfx=pushed)
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    assert (d / "main.py").read_text().startswith("# x\n") and (d / "sprites.moygfx").read_text() == pushed
 
 
 def test_an_undo_not_written_yet_is_a_change_of_the_persons(tmp_path):

@@ -487,6 +487,7 @@ class ProjectStore:
         self._made_for = None         # the cart `open_made_code` last checked
         self._made_base = None        # ...and its main.py, when that is what
                                       # an older compiler made of its blocks
+        self._made_by = True          # ...or may be somebody's: nothing says who made it
         self.read_only = False        # a shipped app looked inside: no commit writes
 
     @property
@@ -1151,6 +1152,15 @@ class ProjectStore:
             self._refused[file] = fn
         return again
 
+    def owe_held(self, file, rc):
+        """`file` as the Editor holds it, which the store refused with `rc`,
+        owed to the next save."""
+        def once_more():
+            self.unsaved.pop(file, None)        # refused again, it is back there
+            self.keep_mine({file})
+        self.unsaved[file] = rc
+        self.owe(file, once_more)()
+
     def save_again(self):
         owed, self._refused = self._refused, {}
         for fn in owed.values():
@@ -1279,12 +1289,14 @@ class ProjectStore:
         """What the Editor makes of a Blocks cart's main.py as it opens it,
         writing nothing over it (spec Section 8). Code today's compiler makes
         is the usual case. Code that is not today's compile is either what an
-        older compiler made -- blocks.json's "made" digest matches it, or the
-        cart predates that record -- and is made again where it is from before
-        the event world (`_made_for_world`), else becomes the cart's BASELINE: code
+        older compiler made -- blocks.json's "made" digest matches it -- or of
+        a cart with no such record, whose code may be somebody's own. Both are
+        made again where they are the blocks' from before the event world
+        (`_made_for_world`), else become the cart's BASELINE: code
         commits that only restyle it graduate nothing, and the next blocks
-        save makes main.py again; or it was changed outside the Editor (no
-        record matches), and the
+        save makes main.py again, a step past it where it may be somebody's
+        (`_keep_code`); or it was changed outside the Editor (the record is of
+        other code), and the
         cart graduates now, journaled as a code commit is, so an Undo past it
         gives the blocks back. A graduated cart is left as it is. Checked
         once per cart the workspace opens."""
@@ -1293,6 +1305,7 @@ class ProjectStore:
             return
         self._made_for = cart
         self._made_base = None
+        self._made_by = True
         prog = cart.get("blocks")
         src = moy_carts.src_of(cart)
         mainf = cart.get("main", "main.py")
@@ -1304,19 +1317,36 @@ class ProjectStore:
             return
         made = prog.get("made")
         if made is None or made == _blocks_mod.made_digest(src):
-            if not self._made_for_world(cart, prog):
+            if not self._made_for_world(cart, prog, src):
                 self._made_base = src
+                self._made_by = made is not None
             return
         try:
             made = _blocks_mod.compile_blocks(prog)
         except Exception as exc:  # noqa: BLE001 -- the code stands, with no way back
             print("Moybyte graduation baseline failed:", _err_text(exc))
             made = None
-        for text, grad in ((made, 0), (src, 1)):
-            if text is not None:
-                with self.step() as st:
-                    st.append(mainf, text, grad=grad)
+        self._code_steps((made, 0), (src, 1))
         cart["graduated"] = True
+
+    def _code_steps(self, *texts):
+        """main.py as each of `texts`, (its text, whether the cart is graduated
+        there), a step of Undo each, and none of them written."""
+        outer, self._step = self._step, None
+        try:
+            for text, grad in texts:
+                if text is not None:
+                    with self.step() as st:
+                        st.append("main.py", text, grad=grad)
+        finally:
+            self._step = outer
+
+    def _keep_code(self, cart, prog, src):
+        """Before main.py is made of the blocks over `src`, which may be
+        somebody's own: an Undo past it gives `src` back, and with it a
+        graduated cart."""
+        import blocks as _blocks_mod
+        self._code_steps((src, 1), (_blocks_mod.compile_blocks(prog), 0))
 
     def code_strayed(self, cart):
         """Whether main.py, brought back by an undo, is of other blocks than
@@ -1328,11 +1358,12 @@ class ProjectStore:
                 and src != self._made_base and prog.get("made") != _blocks_mod.made_digest(src)
                 and not _blocks_mod.source_roundtrips(prog, src))
 
-    def _made_for_world(self, cart, prog):
-        """Whether main.py was made again: code from before the event world
-        moves its things with verbs no cart has, so it is not kept."""
+    def _made_for_world(self, cart, prog, src):
+        """Whether main.py, `src`, was made again: the blocks' code from before
+        the event world moves its things with verbs no cart has, so it is not
+        kept."""
         import blocks as _blocks_mod
-        if _blocks_mod.in_world(cart["src"]):
+        if _blocks_mod.in_world(src) or not _blocks_mod.is_block_authored_source(src):
             return False
         try:
             if not _blocks_mod.in_world(_blocks_mod.compile_blocks(prog)):
@@ -1340,13 +1371,19 @@ class ProjectStore:
         except Exception as exc:  # noqa: BLE001 -- the code stays; its run says what it lacks
             print("Moybyte blocks remake failed:", _err_text(exc))
             return False
+        if prog.get("made") is None and self._may_make(cart):
+            self._keep_code(cart, prog, src)
         return self._make_again(cart, prog)
+
+    def _may_make(self, cart):
+        ws = self.ws
+        return bool(not self.read_only and cart.get("path") and ws.can_manage
+                    and ws.carts_store is not None and ws.carts.writable(cart))
 
     def _make_again(self, cart, prog):
         """Whether main.py was made again from the blocks `prog`."""
         ws = self.ws
-        if (self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None
-                or not ws.carts.writable(cart)):
+        if not self._may_make(cart):
             return False
         try:
             return ws.with_sd(lambda: ws.carts_store.save_blocks(cart, prog))[0] == ws.carts_store.SAVE_OK
@@ -1705,6 +1742,53 @@ class ProjectStore:
         self.world_owed = cart.get("blocks") is not None
         return True
 
+    def keep_mine(self, files):
+        """`files`, which something else wrote, as the Editor holds them: a
+        step of Undo each (the sprites and their flags one), over what was
+        written. One that is new, or not read since the game was opened,
+        stays as it was written."""
+        cart, ws = self.cart, self.ws
+        pair = ("blocks.json", cart.get("main", "main.py"))
+        files = files.intersection(self._seen or ())
+        if (cart.get("blocks") is not None and not cart.get("graduated")
+                and not files.isdisjoint(pair)):
+            self.commit_blocks(cart["blocks"])      # and its code after it
+            files = files.difference(pair)
+        art = []
+        for f in sorted(files):
+            folder, _, name = f.rpartition("/")
+            name = name.rpartition(".")[0]
+            text = None
+            if f == "sprites.moygfx":
+                text = self._sheet.to_hex() if self._sheet is not None else None
+            elif f == "flags.moyflags":
+                text = ws.carts_store.flags_to_hex(self._flags) if self._flags is not None else None
+            elif f == "map.moymap":
+                text = self._tilemap.to_hex() if self._tilemap is not None else None
+            elif f == "config.json":
+                text = json.dumps(self.config)
+            elif f == "sounds.json":
+                text = tree_text(self._bank.to_dict()) if self._bank is not None else None
+            elif folder == "images":
+                text = (self.images or {}).get(name)
+            elif folder == "scenes":
+                raw = self._scenes.raw(name) if self._scenes is not None else None
+                if raw is not None:
+                    self.commit_scene(name, raw)
+            elif not moy_carts.is_compiled(cart):
+                src = (ws.editor.text() if ws.editor and f == ws.text.code_file_name()
+                       else moy_carts.source_text(cart, f))
+                if src is not None:
+                    self.commit_code(src, f, quiet=True, force=True)
+            if text is not None and f in self.PAINT_FILES:
+                art.append((f, text, True))         # ("" a blank one, which is no less the person's)
+            elif text is not None:
+                self._commit_asset("your changes", [(f, text, True)], None,
+                                   self.owe(f, lambda f=f: self.keep_mine({f})))
+        if art:
+            self._commit_asset("sprites", art, None, self.owe(
+                art[0][0], lambda: self.keep_mine({a[0] for a in art})), walk=self.PAINT_FILES)
+
     def drop_scene(self, name):
         """Scene `name` gone from the cart's folder (a level Junior took
         away). False where it is refused by the time this returns."""
@@ -1742,6 +1826,9 @@ class ProjectStore:
             be = getattr(self.ws.built("block_ui"), "blocks_ed", None)
             if be is not None:
                 be.dirty = True
+        if not self._made_by:
+            self._keep_code(cart, cart["blocks"], self._made_base)
+            self._made_by = True
         with self.step(self.code_walk(cart.get("main", "main.py"))) as st:
             st.save("the blocks", [("blocks.json", text, True)], self._blocks_history(), again)
         prog = tree_clone(program)

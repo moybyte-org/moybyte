@@ -469,6 +469,53 @@ def test_old_compiler_code_opens_untouched_and_stays_blocks(tmp_path):
     assert main.read_text() == blocks.compile_blocks(_old_prog())
 
 
+_MINE = "# hand written\ndef _draw():\n    cls(2)\n"
+_OLDEST = _OLD_MADE + "mine = 1\n"
+
+
+def _again(tmp_path):
+    """The console of the next day, on the same cart."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ws.launcher.items = shelf(str(tmp_path / "carts"))
+    _select(ws, "Old Cart")
+    ws.open_in_editor()
+    return ws
+
+
+@pytest.mark.parametrize("src", [_MINE, _OLDEST], ids=["no mark", "changed under the mark"])
+@pytest.mark.parametrize("later", [False, True], ids=["at once", "the next day"])
+def test_code_beside_blocks_that_did_not_make_it_stays_until_they_change(tmp_path, src, later):
+    """A cart that came with both and no word of who made the code: a look
+    writes nothing, and what a changed block put over the code Undo takes back."""
+    ws = _stale_cart(tmp_path, src=src)
+    main = Path(ws.cart["path"]) / "main.py"
+    ws.home.go_home()
+    assert main.read_text() == src and not (main.parent / "journal").exists()
+    ws = _again(tmp_path)
+    ws.text.open_blocks()
+    be = ws.block_ui.blocks_ed
+    be.program["vars"].append("lives")
+    be.dirty = True
+    assert ws.block_ui.save_blocks() is True
+    new = main.read_text()
+    assert "lives" in new and blocks.is_block_authored_source(new)
+    if later:
+        ws.home.go_home()
+        ws = _again(tmp_path)
+        ws.text.open_blocks()
+    assert ws.history.undo() is True                 # the block...
+    assert "lives" not in ws.cart["blocks"]["vars"] and not ws.cart.get("graduated")
+    assert ws.history.undo() is True                 # ...and what the blocks put over the code
+    ws.home.go_home()
+    assert main.read_text() == src
+    ws = _again(tmp_path)
+    assert ws.cart["graduated"] is True and ws.cart["src"] == src
+    ws.text.open_blocks()
+    assert ws.history.redo() is True and ws.history.redo() is True
+    ws.home.go_home()
+    assert main.read_text() == new
+
+
 def test_a_restyle_of_old_code_stays_blocks_and_a_real_edit_graduates(tmp_path):
     ws = _stale_cart(tmp_path)
     path = ws.cart["path"]

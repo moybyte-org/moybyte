@@ -111,6 +111,16 @@ _ART = {"sprites": "sprites.moygfx", "flags": "flags.moyflags", "map": "map.moym
         "scenes": "scenes", "sounds": "sounds.json"}
 
 
+def _tree(text):
+    """The mapping the file's `text` is, None where it is none: as `moy_carts.load`
+    reads an empty or broken file."""
+    try:
+        tree = json.loads(text or "")
+    except ValueError:
+        return None
+    return tree if isinstance(tree, dict) else None
+
+
 def _art_of(files, main):
     """What the journal's `files` are of the cart: `_ART`'s keys, and "text" for
     the rest, which the cart's load reads. All of it for None."""
@@ -160,7 +170,8 @@ class HistoryRouter:
         self._burst_ed = None               # the editor the open code burst began on
         self._new = None                    # the newest step, till another (`stepped`)
         self._going = False                 # ...is on its way to its files
-        self._stand = None                  # (cart, its files, the step they stand at) not written
+        self._stand = None                  # (cart, its files, the step they stand at, those it changed) not written
+        self._why = 0                       # ...the errno the store refused it with
         self._jb = [None, None, -1, None, None]     # _journal_both's: cart, files, journal_gen,
                                                     # step, answer
         # The idle-typing debounce (Stage 7 of
@@ -599,7 +610,11 @@ class HistoryRouter:
                 lambda: moy_catalogue.journal_look(h, redo, files, at))
             if moved is not None and self._in_ram(moved["texts"]):
                 self.reload_files(moved["files"], moved["texts"])
-                self._stand = (h, files, moved["at"])
+                was = self._stand
+                if was is not None and was[1] != files:
+                    self.keep_step(self.ws.run.project)     # another tab's, which the store refused
+                    was = None
+                self._stand = (h, files, moved["at"], set(moved["files"]).union(was[3] if was else ()))
                 self.edit_ms = _ticks_ms()
                 return moved
             self.settle()
@@ -659,6 +674,7 @@ class HistoryRouter:
                 if not rc:
                     self._stand = None
                 elif (self.ws.cart or {}).get("h") == s[0]:
+                    self._why = rc
                     p.refused("Can't write the undone step", rc)
                 else:
                     self._stand = None
@@ -671,6 +687,16 @@ class HistoryRouter:
         if wait:
             p.saver_wait()
         return self._stand is None or self._going
+
+    def keep_step(self, p):
+        """Before project `p`, or the tab, is left: a step taken in RAM that
+        the store refuses waits with the project, as its edits do."""
+        if p.cart is not None:
+            self.settle()
+        s, self._stand = self._stand, None
+        if s is not None and not p.read_only and (p.cart or {}).get("h") == s[0]:
+            for f in s[3]:
+                p.owe_held(f, self._why)
 
     def _in_ram(self, texts):
         """Whether `reload_files` can take all of `texts`, {file: its text or
@@ -703,6 +729,15 @@ class HistoryRouter:
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 
+    def readable(self, files, unsaved):
+        """Those of `files` that can be read again while the store has not
+        taken the files `unsaved`, which are in RAM alone: none of them, and no
+        text where one is a text, for the cart reads its texts as one."""
+        main = self.ws.cart.get("main", "main.py")
+        if "text" in _art_of(unsaved, main):
+            files = {f for f in files if "text" not in _art_of((f,), main)}
+        return files.difference(unsaved)
+
     def reload_files(self, files=None, texts=None):
         """Re-adopt the open cart's files into the OPEN workspace and rebuild the
         active editor so the kid SEES them: `files`, those a journal step
@@ -722,13 +757,14 @@ class HistoryRouter:
         if texts is not None:
             for f, text in texts.items():
                 if f == "blocks.json":
-                    fresh["blocks"] = json.loads(text)
-                    fresh["blocks"]["owed"] = 1     # main.py is made of it again
+                    fresh["blocks"] = prog = _tree(text)
+                    if prog is not None:
+                        prog["owed"] = 1            # main.py is made of it again
                 elif f == "config.json":
                     fresh["cfg"] = self.store.call(
                         lambda text=text: moy_carts.read_config(fresh["path"], text))
                 elif f == "sounds.json":
-                    fresh["sounds"] = json.loads(text) if text is not None else None
+                    fresh["sounds"] = _tree(text)
                 elif f == fresh.get("main", "main.py"):
                     fresh["src"] = text
                     fresh["mpy"] = None
@@ -895,7 +931,9 @@ class HistoryRouter:
         The window is the TAB's, not one number: a drawing tab's pause between
         strokes is not the end of the work (see the constants), and a finger still
         on the glass is not a pause at all -- under one the tick stays ARMED, so
-        the commit lands after the release instead of inside the stroke.
+        the commit lands after the release instead of inside the stroke. Where
+        another window took the keys there is nothing to wait for: what is done
+        there may be to this very cart.
 
         `app` is the Editor where one has been built, handed over and not
         asked for: every frame comes by.
@@ -933,7 +971,7 @@ class HistoryRouter:
                  else self.edit_debounce_ms)
         if _ticks_diff(_ticks_ms(), self.edit_ms) < self._window(quiet):
             return                        # not idle long enough -- still editing
-        if self.pointer_down:
+        if self.pointer_down and not self._away():
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
         self.settle(wait=False)
@@ -1013,10 +1051,15 @@ class HistoryRouter:
         self._fails = 0
         self.edit_ms = _ticks_ms()
 
+    def _away(self):
+        """Another window than the Editor's has the keys."""
+        return self.ws.wm.input_kind() not in ("menu", None)
+
     def _window(self, quiet):
-        """The wait before a commit: the tab's own, and for one the store
-        refused twice as long for each time, a minute at the most. A key after
-        it is a wait of the tab's again."""
+        """The wait before a commit: the tab's own, none where another window
+        has the keys, and for one the store refused twice as long for each
+        time, a minute at the most. A key after it is a wait of the tab's
+        again."""
         if not self._fails or self.edit_ms != self._again_ms:
-            return quiet
+            return 0 if self._away() else quiet
         return min(quiet << min(self._fails, 5), RETRY_MAX_MS)

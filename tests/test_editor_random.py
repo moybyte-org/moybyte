@@ -210,6 +210,8 @@ def in_ram(ws):
     me = getattr(ws.built("music_ui"), "musicedit", None)
     if me is not None and front:
         out["music"] = json.loads(json.dumps(me.bank.to_dict()))
+    elif "sounds.json" in p.unsaved and p._bank is not None:       # a full card's, its tab closed by another game
+        out["music"] = json.loads(json.dumps(p._bank.to_dict()))
     be = getattr(ws.built("block_ui"), "blocks_ed", None)
     if be is not None and not ws.block_ui.blk_graduated and not ws.block_ui.blk_protect:
         out["blocks"] = _prog(be.program)
@@ -562,7 +564,7 @@ class Run:
         if self.kind == "py":
             names.append("main.py")
         name = r.choice(names + ["manifest.json"])
-        f, k, before = d / name, None, on_card(self.path)
+        f, k = d / name, None
         if name == "manifest.json":
             man = json.loads(f.read_text())
             man["title"] = "Table %d" % r.randrange(90, 99)
@@ -622,8 +624,7 @@ class Run:
                 raise Bad("asked about another's %s with nothing unsaved (%s)" % (name, where))
             if r.random() < .5:
                 ws.confirm.picked(0)
-                if mine[k] != before[k]:        # (asked for another file of the tab, theirs stands)
-                    want = mine
+                want = mine
             else:
                 ws.confirm.picked(1)
                 if k == "paint":

@@ -1429,12 +1429,27 @@ class EditorApp:
             self._take_files(moved, mine)
 
     def _take_files(self, moved, mine):
-        """The tabs on the files as they are now: with the person's change
-        over the `moved` ones (`mine`), which the undo history keeps under
-        it, or without it. What is unsaved in another file is saved."""
+        """The tabs on the files as they are now: the `moved` ones as the
+        person had them (`mine`), over what was written, which the undo
+        history keeps, or as they were written. What is unsaved in another
+        file is saved."""
         p, history = self.project, self.ws.history
+        j = self._junior()
         p.based_anew()
         if mine:
+            for t in self.unsaved():
+                h = p.history_for(t)
+                if h is not None and self._under(t, moved):
+                    h.afresh()          # what was undone in it goes over theirs as an edit does
+            rest = moved.difference(*[history.tab_files(t) or () for t in self.unsaved()])
+            if p.read_only or not history.settle(wait=False):
+                pass
+            elif j is None:
+                p.keep_mine(rest)
+            else:
+                with j.step():          # one step of its Undo, as `save_current`
+                    p.keep_mine(rest)
+                    self._save_tabs(False)
             self.save_current()
         elif not p.read_only:
             history.drop_step(moved)
@@ -1447,12 +1462,13 @@ class EditorApp:
         p.saver_wait()
         if self._tab_was is not None:
             return                      # behind another cart: `come_back` reads them
-        history.reload_files(moved if p.unsaved else None)      # (a change refused is in RAM alone)
+        read = history.readable(moved, p.unsaved) if p.unsaved else None
+        history.reload_files(read)
         self.build_tab(self.tab)        # where another window has the keys
-        j = self._junior()
         if j is not None:
             j.reread()
-        p.look()
+        # one that could not be read yet is asked about when the shelf is read again
+        p.look(None if read is None else read | moved.intersection(p.unsaved))
         history._rerun()
         self.ws.mark_dirty()
 
@@ -1510,6 +1526,7 @@ class EditorApp:
         cart's files may be newer than what it holds
         (`Workstation._return_to_project`)."""
         if self._tab_was is None or self.project.unsaved:
+            self.ws.history.keep_step(self.project)
             self.save_current()
         if not self.project.unsaved:
             self.project.bank_afresh()  # a game in front has the room its recordings take
@@ -1670,6 +1687,8 @@ class EditorApp:
         if self.theme is not None:
             self.ws.look.save_theme()
         else:
+            if self.project is not None:
+                self.ws.history.keep_step(self.project)
             self.save_current()
             self.say_unsaved()
 

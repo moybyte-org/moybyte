@@ -592,6 +592,7 @@ def keep_copy(inst, folder):
     where the store has no room for it."""
     import moy_catalogue
     cart, consent = inst.find(folder), inst.consent()
+    moy_catalogue.save_wait(cart["h"])      # the Editor's last, still on its way
     made = inst.op(lambda: moy_catalogue.duplicate(cart["h"], inst.root()))
     if consent is not None and not _perms.asks_first(cart, consent.get(_perms.app_id(cart))):
         consent.made(_perms.app_id(made))
