@@ -80,6 +80,31 @@ def test_moys_jump_opens_in_junior_on_a_handheld_and_leaves_to_its_blocks(tmp_pa
     assert ws.editor_app.tab == "blocks"
 
 
+@pytest.mark.parametrize("desk", (False, True), ids=("handheld", "desk"))
+def test_a_new_game_opens_in_junior_where_one_thrown_away_had_left_it(tmp_path, desk):
+    """The next new game has the name and the folder of the one thrown away,
+    and nothing else of it: not that the full Editor was open on it, nor its
+    star or its plays."""
+    ws = _ws(tmp_path, desk)
+    drv = host_app.ConsoleDriver(ws)
+    paths = []
+    for _ in range(2):
+        ws.home.new_kind("junior")
+        drv.frame(DT)
+        paths.append(ws.cart["path"])
+        game = next(c for c in ws.carts.all if c["path"] == paths[-1])
+        assert ws.editor_app.junior
+        assert not ws.carts.is_favorite(game) and ws.carts.plays(game) is None
+        ws.editor_app.leave_junior()
+        ws.home.go_home()
+        drv.frame(DT)
+        ws.carts.toggle_favorite(game)
+        ws.carts.note_recent(game)
+        ws.carts.delete(game)
+        drv.frame(DT)
+    assert paths[0] == paths[1]
+
+
 def _toggle(ws, drv):
     """The Editor's window un-maximised to a rect short of the glass, or
     maximised again."""

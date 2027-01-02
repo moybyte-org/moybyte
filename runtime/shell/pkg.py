@@ -425,19 +425,25 @@ def prefs_landed(inst, folders):
                 print("Moybyte prefs of %s not read: %s" % (ns, exc))
 
 
-def _forget_stars(cart):
-    """Removed app `cart`'s Editor Junior stars, kept in the console's
-    settings by its path, gone with it: a cart made later at that path
-    would open on levels it never beat. An image without Editor Junior
-    (the T-Deck's) keeps none, and neither does a removal with no console."""
+def _forget_folder(cart):
+    """What the console keeps of removed app `cart` by its path gone with it,
+    for a cart made later has that path: its favorite's star and its play
+    record, how the Editor opens it, and its Editor Junior stars, or it would
+    open on levels it never beat. An image without Editor Junior (the
+    T-Deck's) keeps none of those; a removal with no console, nothing."""
+    ws = _console()
+    path = cart.get("path")
+    if ws is None or not path:
+        return
+    ws.carts.forget(path)
+    editor = ws.built("editor_app")
+    if editor is not None:
+        editor.forget(path)
     try:
         import junior_hints
     except ImportError:
         return
-    ws = _console()
-    path = cart.get("path")
-    if ws is not None and path:
-        junior_hints.forget(ws.system, path)
+    junior_hints.forget(ws.system, path)
 
 
 def forget_service(cart):
@@ -543,12 +549,12 @@ def departed(inst, carts):
 
 def _leaving(cart):
     """Cart `cart` is about to go, or a page took it: its own service told to
-    stop, and its service's settings, its code and its Editor Junior stars
+    stop, and its service's settings, its code and what is kept by its path
     forgotten."""
     _stop_service(cart)
     forget_service(cart)
     _code.forget(cart)
-    _forget_stars(cart)
+    _forget_folder(cart)
 
 
 def _forgotten(inst, carts):
