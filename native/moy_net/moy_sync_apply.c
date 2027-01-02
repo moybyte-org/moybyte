@@ -39,6 +39,7 @@
 #include "moy_json.h"
 #include "moy_net.h"
 #include "moy_removed.h"
+#include "moy_shelf.h"
 #include "moy_ufiles.h"
 #include "moy_vol.h"
 
@@ -509,11 +510,16 @@ static int gone_since(op_t *o) {
     return moy_gone_since(&o->gone, strcmp(o->a, o->own_cart) == 0 ? (int64_t)o->own : o->at, o->a);
 }
 
-// The page deletes the cart folder `full` itself: what it writes there next is
-// its own new cart. Its number moves along where it had read all before.
-static void gone_own(op_t *o, const char *full, moy_sync_result_t *res) {
+// The page deletes the cart at o->tree itself: off the shelf by one rename
+// (moy_shelf_take), o->tree what is left to delete, or as it stands where a
+// full store cannot rename it. What the page writes there next is its own new
+// cart. Its number moves along where it had read all before.
+static void gone_own(op_t *o, moy_sync_result_t *res) {
+    char gone[MOY_SHELF_PATH];
     int next = o->gone_have && o->at >= 0 && (int64_t)o->gone.n == o->at;
-    moy_gone_note(full);
+    if (moy_shelf_take(o->dir, o->rel, gone, sizeof gone) == 0) {
+        memcpy(o->tree, gone, strlen(gone) + 1u);
+    }
     if (o->s->at == NULL) {
         return;
     }
@@ -630,12 +636,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             moy_files_settle(o->tree);
         }
         if (o->root == MOY_SYNC_CARTS) {
-            gone_own(o, full, res);
-            if (moy_pmem_forget != NULL) {
-                moy_pmem_forget(full);  // its logged pmem goes with its folder
-            }
+            gone_own(o, res);
         }
-        rmtree(o, strlen(full), 0);
+        rmtree(o, strlen(o->tree), 0);
         *shelf = o->root == MOY_SYNC_CARTS ? SHELF_DIED : 0;
         return 0;
     }

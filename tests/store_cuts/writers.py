@@ -191,6 +191,48 @@ def synced(k):
 writer("a page's save", lambda: (cart("One"), synced(1)), lambda: synced(2), parts)
 writer("a page's save over the console's", lambda: (cart("One"), drawn(1)), lambda: synced(2), parts)
 
+def shelf():
+    """Every folder on the shelf: its cart, and each file of it."""
+    out = {"listed": sorted(e["title"] for e in moy_catalogue.catalogue(W))}
+    for d in CARTS.iterdir():
+        c = moy_carts.load(str(d)) or {}
+        out[d.name] = (c.get("title"), c.get("cfg"), {
+            str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*")
+            if p.is_file() and p.name[0] != "."})
+    return out
+
+
+def packed():
+    c = cart("One")
+    drawn(1)
+    moy_carts.save_scene(moy_carts.load(c["path"]), "a", "[1]")
+    (Path(c["path"]) / "more.py").write_text("x = 1\n")
+    man = json.loads(read(ONE + "/manifest.json"))
+    man["sources"] = ["more.py", "main.py"]
+    moy_fs._write(ONE + "/manifest.json", json.dumps(man))
+
+
+def compiled():
+    cart("One")
+    (CARTS / "local.one.moy" / "main.wasm").write_bytes(b"\0asm\1\0\0\0" + b"m" * 900)
+    man = json.loads(read(ONE + "/manifest.json"))
+    man.update(runtime="wasm", main="main.wasm")
+    moy_fs._write(ONE + "/manifest.json", json.dumps(man))
+
+
+def copied():
+    moy_catalogue.duplicate(moy_catalogue.handle(ONE), W)
+
+
+writer("a new cart", lambda: None, lambda: cart("Two"), shelf)
+writer("a cart's copy", packed, copied, shelf)
+writer("a compiled cart's copy", compiled, copied, shelf)
+writer("a cart deleted", lambda: (packed(), cart("Two")),
+       lambda: moy_catalogue.delete(moy_catalogue.handle(ONE)), shelf)
+
+writer("a cart a page deletes", lambda: (packed(), cart("Two")),
+       lambda: sync({"p": "local.one.moy", "dc": True}), shelf)
+
 CARTS_REPO = Repo(test_cart_store.BASE)
 
 

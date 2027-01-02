@@ -557,8 +557,10 @@ def test_a_torn_publish_is_detected_and_healed(tmp_path, monkeypatch):
     # The window the old rename dance could not see: `path` is present but SHORT.
     # _read_recover checked only for a MISSING file, so a truncated main.py read as
     # good source. The stamp beside it says otherwise.
+    import moy_store
     from runtime import moy_carts
     root = str(tmp_path / "carts")
+    moy_store._roots_clear()                       # the table is eight roots long
     moy_carts.ensure_dirs(root)
     c = moy_carts.create("Torn", root, src="def _draw():\n    cls(1)\n", type="app")
     path = c["path"]
