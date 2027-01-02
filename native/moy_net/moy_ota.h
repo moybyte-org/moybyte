@@ -196,7 +196,9 @@ int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
 int moy_httpc_open(const char *url, const char *agent, int *status,
                    uint32_t *clen);
 // Up to `n` body bytes: their count, 0 at the end, -errno on a failure or a
-// handle that is not open.
+// handle that is not open. A body that stops short of its Content-Length, or
+// of its last chunk, is -EIO and never an end (a MOY_HTTPC_MEDIA one's chunks
+// are not followed); one with neither ends with its connection.
 int moy_httpc_read(int h, void *buf, size_t n);
 // The same, waiting at most `ms` for a first byte: -MOY_HTTPC_EAGAIN when
 // none came, so a task that reads a stream can be told to stop between waits.
@@ -239,7 +241,8 @@ int moy_httpc_open_with(const char *url, const char *agent, uint32_t flags, uint
                         const char *more, int *status, uint32_t *clen);
 int moy_httpc_init(void);
 // The body whole, up to `cap` bytes, into a kernel buffer the caller frees
-// with moy_net_free: 0, or -errno; `*status` the final response's.
+// with moy_net_free: 0, or -errno, moy_httpc_read's EIO for a body cut short;
+// `*status` the final response's.
 int moy_httpc_get(const char *url, const char *agent, size_t cap, int *status,
                   char **body, size_t *n);
 int moy_httpc_get_ex(const char *url, const char *agent, uint32_t flags, size_t cap,

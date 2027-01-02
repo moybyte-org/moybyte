@@ -744,7 +744,8 @@ typedef struct {
     uint8_t sized;                  // its body ends with its `left`, whether the server closes or not
     uint8_t mode;                   // MOY_CONN_*: with host and port, the pool's key
     uint16_t port;
-    uint32_t left;                  // a sized response's body bytes still on the connection
+    uint8_t part;                   // a transfer-coded body's: CH_*, where in its chunks it is
+    uint32_t left;                  // a sized response's body bytes still on the connection; a chunk's
     void *conn;
     char *head;                     // the head, then the body's first bytes
     size_t cap;                     // head's bytes: MOY_HTTPC_HEAD_FIRST, doubled while one needs it
@@ -756,6 +757,8 @@ typedef struct {
 
 #define VM_SLOTS (MOY_HTTPC_SLOTS - 3)  // the first; the worker's, the media service's two
 static client_t *s_cl;                  // MOY_HTTPC_SLOTS of them, kernel memory
+
+enum { CH_NONE = 0, CH_SIZE, CH_EXT, CH_DATA, CH_GAP, CH_TRAIL, CH_LINE, CH_LAST };
 
 // -- THE POOL (moy_ota.h) --
 
@@ -1059,6 +1062,29 @@ static int ask(client_t *c, const char *path, const char *agent, uint32_t flags,
     }
 }
 
+// `n` bytes of a transfer-coded body, which its reader gets as they came,
+// followed through their chunks to the last one's end (CH_LAST).
+static void chunks_pass(client_t *c, const char *p, size_t n) {
+    for (const char *end = p + n; p < end; p++) {
+        int x = *p >= '0' && *p <= '9' ? *p - '0'
+                : (*p | 32) >= 'a' && (*p | 32) <= 'f' ? (*p | 32) - 'a' + 10 : -1;
+        if (c->part == CH_DATA) {
+            size_t k = (size_t)(end - p) < c->left ? (size_t)(end - p) : c->left;
+            c->left -= (uint32_t)k;
+            p += k - 1u;
+            c->part = c->left > 0 ? CH_DATA : CH_GAP;
+        } else if (c->part == CH_SIZE && x >= 0) {
+            c->left = c->left >> 28 ? 0xffffffffu : c->left << 4 | (uint32_t)x;
+        } else if (c->part == CH_SIZE || c->part == CH_EXT) {
+            c->part = *p != '\n' ? CH_EXT : c->left > 0 ? CH_DATA : CH_TRAIL;
+        } else if (c->part == CH_GAP) {
+            c->part = *p == '\n' ? CH_SIZE : CH_GAP;
+        } else if (c->part != CH_LAST && *p != '\r') {
+            c->part = *p != '\n' ? CH_LINE : c->part == CH_LINE ? CH_TRAIL : CH_LAST;
+        }
+    }
+}
+
 // One GET, or `q`: a connection, a kept one where the pool has it, with its head
 // read into c->head. 0, or -errno.
 static int get_once(client_t *c, const char *url, const char *agent, uint32_t flags,
@@ -1075,7 +1101,7 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
     if (mode == MOY_CONN_TLS && !moy_conn_verifies()) {
         return -MOY_HTTPC_ETLS;
     }
-    c->keep = c->sized = 0;
+    c->keep = c->sized = c->part = 0;
     c->mode = (uint8_t)mode;
     c->port = port;
     memcpy(c->host, host, sizeof(c->host));
@@ -1117,6 +1143,10 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
     c->sized = r->sized && !r->coded && c->rest_n <= r->clen;
     c->keep = r->keep && c->sized;
     c->left = c->sized ? r->clen - (uint32_t)c->rest_n : 0u;
+    if (r->coded && !(flags & MOY_HTTPC_MEDIA)) {
+        c->part = CH_SIZE;
+        chunks_pass(c, c->head + c->rest, c->rest_n);
+    }
     return 0;
 }
 
@@ -1295,14 +1325,19 @@ static int open_with(const char *url, const char *agent, uint32_t flags, const c
     return handle_of(i);
 }
 
-// A body read off the connection, counted against a kept response's length:
-// one that ends or fails short of it leaves the connection to be closed.
-static int body_read(client_t *c, int k) {
-    if (c->sized) {
-        if (k > 0 && (uint32_t)k <= c->left) {
-            c->left -= (uint32_t)k;
-        } else {
-            c->keep = c->sized = 0;
+// A body read off the connection into `p`, and where its end is judged: one
+// that ends short of its length, or before its last chunk, is -EIO, however
+// often it is asked, and its connection is not kept. Without either the
+// connection's end is the body's.
+static int body_read(client_t *c, const void *p, int k) {
+    if (k > 0 && c->part != CH_NONE) {
+        chunks_pass(c, p, (size_t)k);
+    } else if (k > 0 && c->sized) {
+        c->left -= (uint32_t)k;
+    } else if (k <= 0) {
+        c->keep = 0;
+        if (k == 0 && (c->sized || (c->part != CH_NONE && c->part != CH_LAST))) {
+            return -EIO_;
         }
     }
     return k;
@@ -1332,7 +1367,7 @@ int moy_httpc_read(int h, void *buf, size_t n) {
     if (n > 0x7fffffffu) {
         n = 0x7fffffffu;
     }
-    return body_read(c, moy_conn_read(c->conn, buf, n));
+    return body_read(c, buf, moy_conn_read(c->conn, buf, n));
 }
 
 int moy_httpc_read_wait(int h, void *buf, size_t n, uint32_t ms) {
@@ -1350,7 +1385,7 @@ int moy_httpc_read_wait(int h, void *buf, size_t n, uint32_t ms) {
         n = 0x7fffffffu;
     }
     int k = moy_conn_read_wait(c->conn, buf, n, ms);
-    return k == -MOY_HTTPC_EAGAIN ? k : body_read(c, k);
+    return k == -MOY_HTTPC_EAGAIN ? k : body_read(c, buf, k);
 }
 
 int moy_httpc_read_now(int h, void *buf, size_t n) {
@@ -1365,7 +1400,7 @@ int moy_httpc_read_now(int h, void *buf, size_t n) {
         n = c->left;
     }
     int k = moy_conn_read_now(c->conn, buf, n < 0x7fffffffu ? n : 0x7fffffffu);
-    return k == -MOY_HTTPC_EAGAIN ? k : body_read(c, k);
+    return k == -MOY_HTTPC_EAGAIN ? k : body_read(c, buf, k);
 }
 
 int moy_httpc_header(int h, const char *name, char *out, size_t cap) {
@@ -1495,11 +1530,8 @@ static int reply_read(int h, const moy_http_resp_t *r, char *b, size_t cap, size
     size_t want = r->sized ? r->clen : cap + 1u;    // one past the cap tells of more
     while (*n < want) {
         int k = moy_httpc_read(h, b + *n, want - *n);
-        if (k < 0) {
+        if (k <= 0) {
             return k;
-        }
-        if (k == 0) {
-            return r->sized ? -EIO_ : 0;
         }
         *n += (size_t)k;
     }
@@ -2114,7 +2146,7 @@ static int go_on(void) {
 
 // `max` bytes, or the last ones, gathered in the buffer over as many calls as
 // they take: 1 once they are there, 0 while they are not, -1 for a connection
-// that failed with `*err` (0: it ended before the download did).
+// that failed with `*err` (0: the body is over and the download is not).
 static int gather(uint32_t want, int *err) {
     uint32_t t0 = moy_net_ms();
     while (s_u.have < want) {
