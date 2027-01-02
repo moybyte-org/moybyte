@@ -366,7 +366,6 @@ class BlockEditorUI:
         self.blk_menu = None          # the open menu's state dict, or None
         self.blk_status = None        # last block-editor SAVE result text
         self.blk_protect = False      # block editor opened on a hand-written-code cart
-        self.blk_graduated = False    # cart has GRADUATED (Stage 8): blocks read-only
         self.blk_kbd = None           # inline name-entry prompt state dict, or None
         self.blk_pick = None          # the number picker's state dict, or None
         self.blk_val = None           # the value editor's (or the colour picker's) state, or None
@@ -541,7 +540,6 @@ class BlockEditorUI:
         # heuristic. A graduated cart's blocks.json is FROZEN -- it still opens (so the
         # kid sees the last-good program), but renders read-only + celebrates, and
         # SAVE/graduate refuse to overwrite the diverged main.py (see save_blocks).
-        self.blk_graduated = bool(ws.run.project.cart.get("graduated"))
         self.blocks_ed = BlockEditor(_blocks_mod, prog)
         self.blk_slot = 0
         self.blk_menu = None
@@ -561,7 +559,14 @@ class BlockEditorUI:
         self.blk_kbd = None
         self.blk_pick = None
         self.blk_protect = False
-        self.blk_graduated = False
+
+    @property
+    def blk_graduated(self):
+        """Whether the blocks only read (`ProjectStore.left_blocks`), of the
+        Editor's own cart whichever run is in front."""
+        app = self.ws.built("editor_app")
+        p = app.project if app is not None else None
+        return (p or self.ws.run.project).left_blocks()
 
     def on_leave(self):
         """Called from Text._leave_menu() when menu_view == "blocks"."""
@@ -1583,7 +1588,7 @@ class BlockEditorUI:
             # theirs to write (moy_carts.is_python).
             self.blk_status = "BLOCKS ARE PYTHON -- NOT SAVED"
             return False
-        if self.blk_graduated:
+        if self.blk_graduated and "blocks.json" not in ws.run.project.unsaved:
             # GRADUATED (Stage 8, spec Section 8): the kid has leveled up to code; the
             # blocks are a FROZEN, read-only render. Regenerating from them would
             # discard the diverged main.py, so SAVE refuses (the one-way door). The

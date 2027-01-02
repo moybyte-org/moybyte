@@ -460,6 +460,7 @@ class ProjectStore:
         self._seen = None             # {file: what the store said of it} as last read or written here (`look`)
         self.unsaved = {}             # {file: errno} the store refused, not written since
         self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
+        self._strayed = False         # the main script in `unsaved` is not the blocks' any more
         self._making = None           # main.py on its way: (the program, compile's steps)
         self.fresh_next = False       # ...its next piece wants a heap just collected
         self.owed_ms = 0              # when the blocks it is owed to were saved, or edited in Junior
@@ -1419,6 +1420,13 @@ class ProjectStore:
                             and _blocks_mod.normalize_for_roundtrip(base)
                             == _blocks_mod.normalize_for_roundtrip(src))))
 
+    def left_blocks(self):
+        """Whether the cart's code is its own now and its blocks only read:
+        graduated, or as soon as a script the store refused is written."""
+        cart = self.cart or {}
+        return bool(cart.get("graduated")
+                    or self._strayed and cart.get("main", "main.py") in self.unsaved)
+
     def code_walk(self, name):
         """The files an undo of script `name` goes over: a block cart's main
         code and the program that makes it go together."""
@@ -1545,9 +1553,6 @@ class ProjectStore:
                 st.append(name, src, at, grad=grad)
                 if grad is not None:
                     self.cart["graduated"] = bool(grad)
-                    ui = ws.built("block_ui")
-                    if ui is not None:      # a Blocks tab built before it reads only from here on
-                        ui.blk_graduated = bool(grad)
             parsed = status == ws.carts_store.SAVE_OK
             if ws.editor is not None and shown:
                 ws.editor.dirty = again and ws.editor.text() != src     # typed on since it was refused
@@ -1582,6 +1587,9 @@ class ProjectStore:
         except Exception as exc:  # noqa: BLE001
             self.save_failed = True
             self.unsaved[name], txt = self.refusal(exc)
+            grad = self._code_grad(src, name, True)
+            if grad is not None:
+                self._strayed = bool(grad)
             self.based(self.cart.get("h")).discard(name)
             moy_carts.set_source(self.cart, name, src)      # the script, when it is opened again
             self.owe(name, lambda: name in self.unsaved
