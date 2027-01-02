@@ -223,3 +223,31 @@ def test_every_cut_of_a_landing_leaves_a_record_of_the_copy_there(tmp_path, firs
         if rec is not None:
             assert (rec["version"], here.read_bytes()) in ((1, b"one"), (2, b"two")), at
     assert at > 8 and here.read_bytes() == b"two"
+
+
+def test_the_update_that_waits_for_a_restart_does_not_say_nothing_changed(tmp_path, monkeypatch):
+    """The new version is installed and the next boot is its, a full card keeps
+    a change of the Editor's, and the person says no to losing it."""
+    from test_ota_health import _ws_with
+    ws = _ws_with(tmp_path, None)
+    u = ws.update_ui
+    u.open_update()
+    monkeypatch.setattr(ws, "keep_everything", lambda *a, **k: ["Star Catcher"])
+    u._upd_phase, u._upd_at = "done", -5000        # `finish()` pointed the boot there
+    u._pump(0)
+    assert ws.confirm.open
+    ws.confirm.cancel()
+    ws.frame(1 / 30)
+    _cap, lines, go, _leave = u._screen()
+    assert "restart to finish the update" in lines
+    assert not [ln for ln in lines if "just as it was" in str(ln)], lines
+    import update_ui
+    monkeypatch.setattr(ws, "keep_everything", lambda *a, **k: [])
+    went = []
+    monkeypatch.setattr(ws.updater, "reset", lambda: went.append(1) or 1 / 0, raising=False)
+    monkeypatch.setattr(update_ui, "_owner", lambda: u)
+    assert go == "Restart"
+    update_ui.go()                                  # and a reset that is refused says so too
+    _cap, lines, go, _leave = u._screen()
+    assert went and "reset failed" in lines and go == "Restart"
+    assert not [ln for ln in lines if "just as it was" in str(ln)], lines
