@@ -2987,7 +2987,8 @@ class Install:
                 yield from _record_steps(self.root, text,
                                          lambda: _shelf.shelf_without(self.root, self.folder))
         except Exception:
-            if gone is None or _shelf.shelf_without(self.root, self.folder) is not None:
+            text = _shelf.shelf_without(self.root, self.folder)
+            if gone is None or text is not None:        # its record still has it
                 if gone is not None:
                     os.rename(gone, self.target)
                     self.took = False
