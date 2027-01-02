@@ -16,7 +16,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 import test_editor_random as T
-from runtime import host_app, moy_carts, ticks
+from runtime import host_app, moy_carts, moy_journal, ticks
 from store_room import Room
 
 both = pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
@@ -26,7 +26,16 @@ both = pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
 def game(tmp_path, monkeypatch):
     monkeypatch.setattr(ticks, "time", T.CLOCK)
     monkeypatch.setattr(host_app, "_seed_system_carts", moy_carts.ensure_dirs)
-    return lambda desk, kind: T.Run(tmp_path, desk, kind, Room(monkeypatch))
+
+    def make(desk, kind, late=False):
+        """`late`: the saver writes beside the frames, as on a board."""
+        r = T.Run(tmp_path, desk, kind, Room(monkeypatch))
+        T.SAVER[0] = late
+        moy_journal._native._save_hold(late)
+        return r
+    yield make
+    T.SAVER[0] = False
+    moy_journal._native._save_hold(False)
 
 
 def _type(r, text):
@@ -349,6 +358,41 @@ def test_a_step_undone_with_no_room_for_it_stays_undone(game, desk, kind, tab, w
     r.pause()
     T.differ(was, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
     assert not ws.editor_app.held() and ws.keep_everything() == []
+
+
+@pytest.mark.parametrize("desk, late", [(False, False), (False, True), (True, True)],
+                         ids=["handheld", "handheld-late", "desk-late"])
+@pytest.mark.parametrize("saved", [False, True], ids=["undo-room", "room-undo"])
+@full_tabs
+def test_undo_back_to_a_refused_change_keeps_it(game, desk, late, kind, tab, saved):
+    """The card is full, a change is refused, the game left and opened again;
+    one more edit and its Undo, before there is room or after: what the page
+    shows is what the card gets."""
+    r = game(desk, kind, late)
+    want = _refused(r, tab)
+    r.leave("home", "shelf")
+    ws = r.ws
+    r.tab(tab)
+    if tab == "code":
+        _type(r, "--more\n")
+    elif tab == "blocks":
+        for seed in range(9, 20):
+            T.edit_blocks(ws, random.Random(seed))
+            if r.seen()["blocks"] != want["blocks"]:
+                break
+    else:
+        _make(ws, tab, 4)
+    assert r.seen() != want
+    for undo in ((False, True) if saved else (True, False)):
+        if undo:
+            assert r.press("undo")
+            T.frames(ws, 1)
+        else:
+            r.room.full = False
+            r.pause()
+    T.differ(want, r.seen(), "undone", r.made(T.on_card(r.path)))
+    r.leave("home")
+    T.differ(want, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
 
 
 @both

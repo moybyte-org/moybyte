@@ -895,8 +895,8 @@ class HistoryRouter:
         editor.dirty."""
         ws = self.ws
         ed = ws.editor
-        if ed is None or not getattr(ed, "dirty", False):
-            return
+        if ed is None or not ed.dirty and not ws.run.project.unsaved:
+            return                       # (a script read again holds what was refused, and no key)
         if (ws.carts_store is None or not ws.cart
                 or not ws.cart.get("path") or not ws.can_manage):
             ed.dirty = False              # nothing persistable (embedded/non-SD) -> disarm

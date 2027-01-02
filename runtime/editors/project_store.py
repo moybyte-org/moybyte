@@ -230,6 +230,7 @@ class _Step:
         p.saver_wait()
         if hist is not None and p.ws.editor_app.junior:
             hist.afresh()       # Junior's edits are none of its own
+        self._meet(hist, files)
         known = self._known()
         mark = self.depth > 1 or self.marked or len(files) + len(sounds) > 1
         opened = hist is not None and not hist.knows()
@@ -247,6 +248,12 @@ class _Step:
         self.exact = at is not None and hist.exact()
         return at
 
+    def _meet(self, hist, files):
+        """Before the first save of `hist`'s document into `files`: whether
+        they hold what it was made as."""
+        if hist is not None and hist.apart is None:
+            hist.apart = self.p.apart(files)
+
     def _known(self):
         return self.p.based(self.h)
 
@@ -261,6 +268,7 @@ class _Step:
         if hist is not None and p.ws.editor_app.junior:
             hist.afresh()       # Junior's edits are none of its own
             hist = None
+        self._meet(hist, [f[0] for f in files])
         if hist is not None and hist.strayed():
             p.saver_wait()      # the step it stands at may still be the saver's to say
             if not hist.knows():                # undone before its first save
@@ -1139,9 +1147,24 @@ class ProjectStore:
         was = self._seen
         return set(f for f in set(now) | set(was) if now.get(f) != was.get(f))
 
+    def apart(self, files):
+        """Whether the Editor holds one of `files` as its file is not: a save
+        of it was refused, or something else wrote it since `look`."""
+        if self.saver_busy():
+            self.saver_wait()
+        if any(f in self.unsaved for f in files):
+            return True
+        was = self._seen or {}
+        try:
+            now = self.ws.with_sd(lambda: self._stats(files))
+        except OSError:
+            return True
+        return any(now.get(f) != was.get(f) for f in files)
+
     def now_saved(self, files):
         self.look(files)
         for f in files:
+            self._refused.pop(f, None)
             if self.unsaved.pop(f, None) is not None:
                 self.ws.mark_dirty()
 
@@ -1155,16 +1178,24 @@ class ProjectStore:
     def owe_held(self, file, rc):
         """`file` as the Editor holds it, which the store refused with `rc`,
         owed to the next save."""
-        def once_more():
-            self.unsaved.pop(file, None)        # refused again, it is back there
-            self.keep_mine({file})
         self.unsaved[file] = rc
-        self.owe(file, once_more)()
+        self.owe(file, lambda: self.keep_mine({file}))()
 
     def save_again(self):
+        """What the store refused, saved once more, but for a file that a tab
+        holds with a change made since: that tab's save has both, at their
+        places in its History."""
         owed, self._refused = self._refused, {}
-        for fn in owed.values():
-            fn()
+        app = self.ws.built("editor_app") if owed else None
+        held = set()
+        if app is not None and app.project is self and app._junior() is None:
+            for t in app.unsaved():
+                held.update(self.ws.history.tab_files(t) or ())
+        for f, fn in owed.items():
+            if f in held:
+                self._refused[f] = fn
+            else:
+                fn()
 
     def _code_refused(self, prog, rc):
         """main.py as `prog` makes it could not be written: owed still."""

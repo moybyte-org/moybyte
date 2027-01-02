@@ -291,6 +291,9 @@ class History(object):
         # (`saved`, `at`).
         self._pos = 0
         self._marks = []
+        # Whether its first place is another document than the store holds
+        # (`ProjectStore.apart`): None till its first save asks.
+        self.apart = None
         self._left = False              # edits were made over an undone step
         self.walked = False             # undone or redone since it was last saved
         self._rev = None                # the codec's `rev` as that left it
@@ -415,10 +418,12 @@ class History(object):
         self._left = self.walked = False
 
     def opened(self, step):
-        """The document was made from the files as the journal's `step` left
-        them (before any edit), unless a step is known already."""
+        """The files are as the journal's `step` left them, and the document
+        was made from them, unless a step is known already: its first place is
+        that step's, or where the document was another than theirs (`apart`)
+        one after it, an edit not saved yet."""
         if not self._marks:
-            self._marks.append((0, step))
+            self._marks.append((-1 if self.apart else 0, step))
 
     def undone(self):
         """The step to save the document over: `at`, where an undo or a redo
@@ -608,6 +613,7 @@ class History(object):
         """The document is as another editor saved it: no step of this one's,
         and no edit to save."""
         self.clear()
+        self.apart = None
         self._marks = []
         self._pos = 0
         self._left = self.walked = False
