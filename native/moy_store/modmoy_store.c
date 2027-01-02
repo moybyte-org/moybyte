@@ -681,6 +681,16 @@ static mp_obj_t mod_forget_bak(mp_obj_t path) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_forget_bak_obj, mod_forget_bak);
 
+// heal(path): the backup's text written over `path`, best effort (moy_fs_heal).
+static mp_obj_t mod_heal(mp_obj_t path) {
+    const char *p = path_arg(path);
+    GUARD_BEGIN
+    moy_fs_heal(p);
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_heal_obj, mod_heal);
+
 static mp_obj_t mod_unmark(mp_obj_t path) {
     moy_fs_unmark(path_arg(path));
     return mp_const_none;
@@ -1883,8 +1893,12 @@ static mp_obj_t mod_seed(size_t n_args, const mp_obj_t *args) {
         int rc = 0;
         GUARD_BEGIN
         moy_buf_t text = { NULL, 0 };
-        rc = moy_seed_inflate(bi.buf, bi.len, &text);
-        if (rc == 0) {
+        char d[MOY_SHELF_PATH];
+        // one a person changed is asked at every start: before its seed is inflated
+        int kept = had != NULL && snprintf(d, sizeof d, "%s/%s", root, f) < (int)sizeof d
+                   && moy_seed_changed(d);
+        rc = kept ? 0 : moy_seed_inflate(bi.buf, bi.len, &text);
+        if (rc == 0 && !kept) {
             rc = moy_seed_write(root, f, text.p, text.n);
             rc = rc < 0 ? -rc : rc == 1 ? -1 : 0;
         }
@@ -1925,6 +1939,18 @@ static mp_obj_t mod_seed_room(mp_obj_t path, mp_obj_t version) {
     return mp_obj_new_bool(room);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_seed_room_obj, mod_seed_room);
+
+// seed_changed(path): whether a person changed the cart in the folder `path`
+// (moy_seed_changed).
+static mp_obj_t mod_seed_changed(mp_obj_t path) {
+    const char *p = path_arg(path);
+    int yes = 0;
+    GUARD_BEGIN
+    yes = moy_seed_changed(p);
+    GUARD_END
+    return mp_obj_new_bool(yes);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_seed_changed_obj, mod_seed_changed);
 
 // folder(title, ns): the folder a cart named `title` is stored in (moy_cat_folder).
 static mp_obj_t mod_folder(mp_obj_t title, mp_obj_t ns) {
@@ -2788,6 +2814,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_crc_file), MP_ROM_PTR(&mod_crc_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_claim), MP_ROM_PTR(&mod_claim_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget_bak), MP_ROM_PTR(&mod_forget_bak_obj) },
+    { MP_ROM_QSTR(MP_QSTR_heal), MP_ROM_PTR(&mod_heal_obj) },
     { MP_ROM_QSTR(MP_QSTR_unmark), MP_ROM_PTR(&mod_unmark_obj) },
     { MP_ROM_QSTR(MP_QSTR_remove), MP_ROM_PTR(&mod_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_mkdir), MP_ROM_PTR(&mod_mkdir_obj) },
@@ -2833,6 +2860,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_seed), MP_ROM_PTR(&mod_seed_obj) },
     { MP_ROM_QSTR(MP_QSTR_seed_version), MP_ROM_PTR(&mod_seed_version_obj) },
     { MP_ROM_QSTR(MP_QSTR_seed_room), MP_ROM_PTR(&mod_seed_room_obj) },
+    { MP_ROM_QSTR(MP_QSTR_seed_changed), MP_ROM_PTR(&mod_seed_changed_obj) },
     { MP_ROM_QSTR(MP_QSTR_folder), MP_ROM_PTR(&mod_folder_obj) },
     { MP_ROM_QSTR(MP_QSTR_loads), MP_ROM_PTR(&mod_loads_obj) },
 };

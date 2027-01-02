@@ -130,6 +130,7 @@
       {"py": "crc_file(path, crc)", "hand": true},
       {"py": "claim(path, dest, stamp)", "hand": true},
       {"py": "forget_bak(path)", "hand": true},
+      {"py": "heal(path)", "hand": true},
       {"py": "replace(tmp, path)", "hand": true},
       {"py": "let_go()", "hand": true},
       {"py": "unmark(path)", "hand": true},
@@ -182,6 +183,7 @@
       {"py": "seed(a0, a1, a2, a3=None, a4=None)", "hand": true},
       {"py": "seed_version(path)", "hand": true},
       {"py": "seed_room(path, version)", "hand": true},
+      {"py": "seed_changed(path)", "hand": true},
       {"py": "folder(title, ns)", "hand": true},
       {"py": "loads(text)", "hand": true}
     ]

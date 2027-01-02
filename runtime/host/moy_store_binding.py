@@ -91,6 +91,7 @@ _SIGS = (
     ("moy_fs_stamp", [_P, _S, _PU32, _PU32], None),
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
     ("moy_fs_forget_bak", [_P], None),
+    ("moy_fs_heal", [_P], c.c_int),
     ("moy_fs_unmark", [_P], None),
     ("moy_fs_replace", [_P, _P], c.c_int),
     ("moy_fs_let_go", [], None),
@@ -144,6 +145,7 @@ _PACK_SIGS = (
     ("moy_seed_write", [_P, _P, _P, _S], c.c_int),
     ("moy_seed_version", [_P, c.POINTER(c.c_int64)], c.c_int),
     ("moy_seed_room", [_P, c.c_int64], c.c_int),
+    ("moy_seed_changed", [_P], c.c_int),
 )
 
 _LIB = [None]
@@ -598,6 +600,9 @@ def binding():
     def forget_bak(path):
         _lib().moy_fs_forget_bak(_path(path))
 
+    def heal(path):
+        _lib().moy_fs_heal(_path(path))
+
     def unmark(path):
         _lib().moy_fs_unmark(_path(path))
 
@@ -735,6 +740,7 @@ def binding():
         return out.value.decode("utf-8")
 
     def seed(root, roster, present, progress=None, ns=None):
+        from moy_store_base import cart_path        # (it imports this module)
         lib, wrote = _pack_lib(), []
         total = len(roster)
         for i, (title, version, blob) in enumerate(roster):
@@ -744,7 +750,7 @@ def binding():
                 except Exception:  # noqa: BLE001 -- a hook that raises is dropped
                     progress = None
             f = folder(title, ns)
-            if f in present and int(version) <= present[f]:
+            if f in present and (int(version) <= present[f] or seed_changed(cart_path(root, f))):
                 continue
             raw, text = bytes(blob), _Buf()
             rc = lib.moy_seed_inflate(raw, len(raw), c.byref(text))
@@ -767,6 +773,9 @@ def binding():
 
     def seed_room(path, version):
         return bool(_pack_lib().moy_seed_room(_path(path), int(version)))
+
+    def seed_changed(path):
+        return bool(_pack_lib().moy_seed_changed(_path(path)))
 
     def _scanned(text):
         b = text.encode("utf-8")

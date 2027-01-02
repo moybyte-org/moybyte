@@ -133,6 +133,10 @@ int moy_fs_bak_stamp(const char *path, uint32_t *chars, uint32_t *crc);
 int moy_fs_claim(const char *path, const char *dest, uint32_t chars,
                  uint32_t crc);                  // 1 taken, 0 not
 void moy_fs_forget_bak(const char *path);
+// The backup's text written over `path`, for a reader that found its file gone
+// or no use: the backup stays, so a cut in the write leaves it. MOY_FS_NONE or
+// the error where there is no backup that reads.
+int moy_fs_heal(const char *path);
 // A FILE PUT, TAKEN OR WRITTEN BY ANYONE ELSE ends the save the marker names
 // there: its backup goes first, since a new text that is the start of the saved
 // one is what a cut save leaves, and the next start would put the save back.

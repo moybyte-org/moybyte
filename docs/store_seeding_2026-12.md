@@ -25,9 +25,9 @@ owner can answer. The numbers this plan measured are in §11 and nowhere else.
    from its own release.
 4. **A new or empty card is seeded offline** from the seed pack on internal
    flash, which never moves to the card.
-5. **An official cart a child edited is never written over.** The seed
-   records what it wrote; a newer version finds an edited cart and leaves
-   it, and Get Carts offers the new one beside the child's copy. A removal
+5. **An official cart a child edited is never written over.** A
+   newer version finds an edited cart and leaves it, and Get Carts offers the
+   new one beside the child's copy (§3.6). A removal
    holds as it does today (`system/removed`).
 6. **Editor Junior is an app cart** (`moybyte.junior`) on the desk boards
    and the browser: precompiled `.mpy`, its pictures a file of the cart,
@@ -190,25 +190,25 @@ way, which would leave this step only a board that has none.
 ### 3.6 An edited official cart
 
 A child edits official carts in place: Moy's Jump is Junior's starter and is
-meant to be changed (`docs/junior_learning_2026-12.md`). Today a newer
-version replaces the code and art of whatever the store holds, keeping only
-`pmem.bin` and `config.json` (`moy_seed_room` in `native/moy_store/moy_seed.c`), so a release
-that bumps Moy's Jump would take a child's rules away. This plan fixes that
-before anything moves (§9, phase 1).
+meant to be changed (`docs/junior_learning_2026-12.md`).
 
-- **The seed records what it wrote**: `system/seeded`, one line a cart
-  folder, the version and a digest of the folder's files as written (the
-  manifest, the saves, the tuning and their backups left out). Absent, it
-  means nothing is known.
-- **A newer version is written only over an unedited cart**: one whose files
-  still hash to the digest recorded for its version. The hash runs only when
-  a newer version is about to be written, so a warm boot reads nothing more.
-  An edited cart is left as it is; its manifest keeps its version, so the
-  boot asks again after the next update and leaves it again.
-- **Get Carts offers the newer version** of an edited official cart: taking
-  it first copies the child's cart into their own namespace (`moy_carts.duplicate`),
-  then installs the new one under the id. The
-  child decides; the boot never does.
+- **A newer version is never written over a cart a person changed**
+  (`moy_seed_changed`, `native/moy_store/moy_seed.h`, which lists the signs: its
+  undo history, blocks the Editor saved, its name, Junior's marks). It is left
+  whole at its version, with no second copy and nothing asked. Its settings and
+  its saves are no change: they stay when the rest is made new. Only a cart
+  whose version is raised is looked at, so a start with none reads nothing
+  more; one left behind is looked at on every start.
+- **Who wants the newer one** removes the game and takes it from Get Carts.
+  Its update there finds the same signs, says "You changed this cart" and
+  offers "Keep both": a copy of theirs under a name of its own, then the new
+  one under the id.
+- **What the signs miss** is a file no Editor wrote: one put there by SFTP, a
+  computer that has the card, or the browser page where it is new or is no text.
+  A record of what the seed wrote (`system/seeded`, one line a cart folder, the
+  version and a digest of its files) would see those too. It needs the door
+  step of §7 and must know every file the console writes itself, since a wrong
+  "changed" keeps a game from its updates for good.
 - **A removal holds**: `system/removed` is read by the seed whatever its
   source, unchanged (`native/moy_store/moy_removed.h`).
 
@@ -376,8 +376,8 @@ format change goes through ONE door"):
   for each built-in folder whose manifest is at the seed pack's version, hash its
   files; equal to the seed pack's entry, it is recorded as unedited; different,
   it is recorded as edited. A folder at another version, or a store opened
-  with no seed pack, records nothing, so a newer version is written over it by
-  today's rule. The backup archive (`runtime/carts/moy_backup.py`) is
+  with no seed pack, records nothing, so what a newer version does with it
+  goes by §3.6's signs alone. The backup archive (`runtime/carts/moy_backup.py`) is
   written before the step, as for every step, so a child's edit that the
   step cannot see is in the archive; no archive, no step.
 - Its test takes `tests/fixtures/store_trial/` through the step with one
@@ -402,11 +402,11 @@ format change goes through ONE door"):
 Each lands alone, on `dev`, with its tests; each that changes an image takes
 a board pass.
 
-1. **The edited copy is kept.** The seed's record (`system/seeded`, in
-   `native/moy_store/moy_seed.c` and its Python face), the rule, the door
-   step and Get Carts' "keep mine". Fixes a hazard that exists today.
-   Tests: `tests/test_seed_pack.py`, `tests/test_seed_carts.py`, a store
-   trial step test, Get Carts' copy.
+1. **The edited copy is kept.** The rule stands by the signs the
+   console leaves (`tests/test_seed_changed.py`); the seed's record
+   (`system/seeded`, in `native/moy_store/moy_seed.c` and its Python face)
+   and its door step add what a computer changed. Tests: a store trial step
+   test.
 2. **The seed pack file.** `tools/gen_device_carts.py` writes it, the image names
    its digest, the boot seeds from it when it is there (the frozen roster
    still in the image as the fallback), `tools/store_image.py` and

@@ -174,6 +174,7 @@ _write_atomic = _native.publish
 _publish_bak = _native.publish_bak
 _publish_mark = _native.publish_mark
 _forget_bak = _native.forget_bak
+_heal = _native.heal
 _claim_bak = _native.claim
 _read_recover = _native.read_recover
 _read_strict = _native.read_strict      # for a text that is written back changed

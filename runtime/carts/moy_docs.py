@@ -17,7 +17,7 @@ MicroPython-safe (json + os only).
 import json
 
 from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs, missing
-from moy_fs import (_bak_path, _exists, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
+from moy_fs import (_bak_path, _exists, _heal, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
@@ -60,7 +60,7 @@ def _load_store_json(path, pick, strict=False):
     if got is None or failed is not None:
         return got
     try:
-        _write(path, text)            # heal: republish the last known-good copy
+        _heal(path)                   # a plain write would end the save, and its backup, first
     except Exception:                 # noqa: BLE001 -- still return what we recovered
         pass
     return got
