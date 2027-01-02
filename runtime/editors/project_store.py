@@ -1293,11 +1293,13 @@ class ProjectStore:
         """main.py as each of `texts`, (its text, whether the cart is graduated
         there), a step of Undo each, and none of them written."""
         outer, self._step = self._step, None
-        for text, grad in texts:
-            if text is not None:
-                with self.step() as st:
-                    st.append("main.py", text, grad=grad)
-        self._step = outer
+        try:
+            for text, grad in texts:
+                if text is not None:
+                    with self.step() as st:
+                        st.append("main.py", text, grad=grad)
+        finally:
+            self._step = outer
 
     def _keep_code(self, cart, prog, src):
         """Before main.py is made of the blocks over `src`, which may be
@@ -1782,8 +1784,8 @@ class ProjectStore:
             if be is not None:
                 be.dirty = True
         if not self._made_by:
-            self._made_by = True
             self._keep_code(cart, cart["blocks"], self._made_base)
+            self._made_by = True
         with self.step(self.code_walk(cart.get("main", "main.py"))) as st:
             st.save("the blocks", [("blocks.json", text, True)], self._blocks_history(), again)
         prog = tree_clone(program)

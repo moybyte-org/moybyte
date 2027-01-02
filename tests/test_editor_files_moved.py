@@ -3,6 +3,7 @@ update, the computer that had the card -- under the Editor that holds it
 (`EditorApp.files_moved`): it shows them as they are, no save puts the old
 ones back, and where a change of the person's is in the same file they are
 asked which stays."""
+import json
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from runtime import host_app
 from tests.test_editor_unsaved import _desk, _quiet
 from tests.test_undo_everywhere import (_block, _cards, _cart, _doc, _frames, _fresh, _holds, _idle,
                                         _pitch, _place, _put, _show, _stroke, _type)
+from store_room import Room
 from unix_mp import require_unix_mp, runtime_tree
 
 PUSHED = "# pushed\ndef _draw():\n    cls(7)\n"
@@ -174,6 +176,60 @@ def test_replace_it_with_mine_puts_back_what_was_saved_before(tmp_path, file):
     _frames(ws)
     _show(ws, tab)
     assert ws.history.undo(), "what was pushed is an undo away"
+
+
+@pytest.mark.parametrize("unsaved", [True, False])
+def test_mine_with_no_room_for_it_stays_on_the_page_till_there_is(tmp_path, monkeypatch, unsaved):
+    ws, d = _opened(tmp_path, False, "code", "blocks")
+    _show(ws, "paint")
+    _stroke(3, 9)(ws)
+    if not unsaved:
+        _quiet(ws)
+    _show(ws, "map")
+    _put(3, 5)(ws)
+    drawn, theirs = _doc(ws, "paint"), "7" * 128
+    _push(ws, d, sprites_moygfx=theirs, map_moymap="2 1\n0101\n")
+    room = Room(monkeypatch)
+    room.full = True
+    _answer_mine(ws)
+    _frames(ws, 3)
+    assert _doc(ws, "paint") == drawn and "sprites.moygfx" in ws.run.project.unsaved
+    assert (d / "sprites.moygfx").read_text() == theirs
+    room.full = False
+    _quiet(ws)
+    assert _doc(ws, "paint") == drawn and not ws.run.project.unsaved
+    ws.home.go_home()
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "paint")
+    assert _doc(ws, "paint") == drawn
+
+
+@pytest.mark.parametrize("tab", ["code", "blocks", "paint"])
+def test_a_change_the_store_refused_outlives_a_push_of_another_file(tmp_path, monkeypatch, tab):
+    ws, d = _opened(tmp_path, False, "code", "py" if tab == "code" else "blocks")
+    _show(ws, tab)
+    room = Room(monkeypatch)
+    room.full = True
+    {"code": _type, "blocks": _block("red"), "paint": _stroke(3, 9)}[tab](ws)
+    _quiet(ws)
+    mine = _doc(ws, tab)
+    assert ws.run.project.unsaved
+    _push(ws, d, config_json='{"spd": 7}')
+    assert _doc(ws, tab) == mine and ws.run.project.unsaved and not ws.confirm.open
+    room.full = False
+    ws.history.retry()
+    _quiet(ws)
+    ws.run.project.finish_code()
+    assert not ws.run.project.unsaved
+    ws.carts.synced()
+    _frames(ws, 3)
+    assert ws.run.project.config["spd"] == 7 and _doc(ws, tab) == mine
+    ws.home.go_home()
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    assert _doc(ws, tab) == mine and json.loads((d / "config.json").read_text())["spd"] == 7
 
 
 def test_a_picture_the_person_has_none_of_stays_when_theirs_is_kept(tmp_path):

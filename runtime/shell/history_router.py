@@ -713,6 +713,15 @@ class HistoryRouter:
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 
+    def readable(self, files, unsaved):
+        """Those of `files` that can be read again while the store has not
+        taken the files `unsaved`, which are in RAM alone: none of them, and no
+        text where one is a text, for the cart reads its texts as one."""
+        main = self.ws.cart.get("main", "main.py")
+        if "text" in _art_of(unsaved, main):
+            files = {f for f in files if "text" not in _art_of((f,), main)}
+        return files.difference(unsaved)
+
     def reload_files(self, files=None, texts=None):
         """Re-adopt the open cart's files into the OPEN workspace and rebuild the
         active editor so the kid SEES them: `files`, those a journal step

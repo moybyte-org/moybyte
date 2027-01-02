@@ -1458,11 +1458,13 @@ class EditorApp:
         p.saver_wait()
         if self._tab_was is not None:
             return                      # behind another cart: `come_back` reads them
-        history.reload_files(moved if p.unsaved else None)      # (a change refused is in RAM alone)
+        read = history.readable(moved, p.unsaved) if p.unsaved else None
+        history.reload_files(read)
         self.build_tab(self.tab)        # where another window has the keys
         if j is not None:
             j.reread()
-        p.look()
+        # one that could not be read yet is asked about when the shelf is read again
+        p.look(None if read is None else read | moved.intersection(p.unsaved))
         history._rerun()
         self.ws.mark_dirty()
 
