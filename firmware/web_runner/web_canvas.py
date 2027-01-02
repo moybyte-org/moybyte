@@ -60,6 +60,7 @@ class WebSystemCanvas(SystemCanvas):
     """
 
     RETAINED_FRAMES = 1
+    PICTURES_MOVE = 1       # a moving wallpaper's picture is laid at once, as the host's is
 
 
 def make_canvas(w, h, font_scale=1):
