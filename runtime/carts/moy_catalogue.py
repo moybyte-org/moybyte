@@ -100,6 +100,8 @@ knows its folder makes instead of a scan: a folder that reads takes (or keeps)
 its row, and one that does not -- removed, or no cart -- has its row released.
 """
 
+import json
+
 import moy_carts
 import moy_journal
 from moy_index import Index, ROOTS, StaleHandle  # noqa: F401 (re-exported)
@@ -369,9 +371,20 @@ def new(root=CARTS_DIR, ns=USER_NS, kind="python"):
 
 
 def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):
+    """The cart `h` copied whole, or an error and no copy; None where it does
+    not load, or its manifest does not read (`load` makes one up to show it
+    by). `load` takes settings that do not read for none, so a copy reads them
+    itself."""
     src = load(h)
-    if src is None:
+    if src is None or src.get("broken"):
         return None
+    try:
+        src["cfg"].update(json.loads(moy_carts._read(src["path"] + "/config.json")))
+    except ValueError:
+        pass                    # broken text: the cart runs on its manifest's
+    except OSError as exc:
+        if exc.args[0] != 2:    # ENOENT: a cart with no settings of its own
+            raise
     return _stamp(moy_carts.duplicate(src, root, new_title, ns), root)
 
 
