@@ -843,9 +843,9 @@ def test_what_the_vm_kept_is_read_before_the_suite_ends_it(board):
     area = [x.split("::")[0].rsplit("/test_", 1)[-1][:-3] for x in ids]
     first = area.index("memory")
     between = area[at + 1:first]
-    assert "junior" in between and set(between) <= {"editor", "junior"}, between
+    assert "junior" in between and set(between) <= {"editor", "full_card", "junior"}, between
     after = set(area[first:])
-    assert not after & {"editor", "junior"}, after
+    assert not after & {"editor", "full_card", "junior"}, after
     assert not after & {"carts", "input", "services", "store", "web", "radio", "journey"}, after
     assert ids.index("tests/glass/test_memory.py::test_soft_resets_leave_psram_flat") > at
     assert ids.index("tests/glass/test_perf.py::test_perf_drift_gc_heap") > at
