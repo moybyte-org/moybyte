@@ -55,7 +55,7 @@ local function first_tree()
     return tree
 end
 function home_tree(w, h)
-    local tree = tree_map(TREES[way()] or first_tree(), function(id) return PARTS[id].fits(have) and id or nil end)
+    local tree = tree_map(TREES[way()] or first_tree(), function(id) return PARTS[id] and PARTS[id].fits(have) and id or nil end)
     local over = {}
     while tree do
         local ids = tree_ids(tree)
@@ -387,7 +387,6 @@ function go(page)
     ui.go(page)
     touched()
 end
-function shut() ui.pop() end
 function beside(d)
     local place = at()
     for i, p in ipairs(ROAD) do
@@ -395,16 +394,23 @@ function beside(d)
     end
 end
 
+local setting = false                   -- Setup is open
 -- A page came to the top, by a key of ours or by the console's Back.
 ui.hook("shown", function()
     local place, over = at()
     s.roam = not over
     touched()
+    if over ~= "warning" and warns.waits() then return ui.push("warning") end      -- nothing lies over one nobody has seen
     if over == "guard_ask" then
         if not doors.now() then return ui.close("guard_ask") end
         return ui.focus("guard_no")
     end
+    setting = setting or over == "setup"
     if over then return end
+    if setting then
+        setting = false
+        left_setup()
+    end
     if not homed then return quit() end         -- Back from the first setup
     if place == "apps" then show_shelf() end
     if tree then

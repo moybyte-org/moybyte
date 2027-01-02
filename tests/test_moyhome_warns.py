@@ -3,9 +3,11 @@ water, smoke and gas as the home's sensors tell of them, wherever the person is,
 until each says it is over."""
 
 import json
+import time
 
 import pytest
 
+from moyhome_glass import Glass
 from runtime import app_perms
 from test_moyhome_pages import FOOT, Hand, _in_a_game, _title, _until
 
@@ -20,6 +22,20 @@ def hand(tmp_path):
     yield a
     a.ws.spine.exit()
     a.home.close()
+
+
+@pytest.fixture
+def glass(tmp_path, monkeypatch):
+    a = Glass(tmp_path, monkeypatch)
+    yield a
+    a.close()
+
+
+def _read(a):
+    """A person who reads: its key counts a second after the page last told of something new."""
+    _until(a, lambda: _says(a, "warn_ok") == "true")
+    a.frames(3)
+    a.tap(640, FOOT)
 
 
 def _says(a, what):
@@ -38,17 +54,17 @@ def test_a_warning_comes_up_sounds_and_stands_until_its_sensor_says_it_is_over(h
     assert _says(hand, "warning") == "Water" and _says(hand, "warn1") == "Kitchen sink"
     _until(hand, lambda: hand.value("SOUNDS[1]") == "1")
     hand.home.states[SMOKE]["state"] = "on"
-    _until(hand, lambda: _says(hand, "warn2") == "Smoke: Hall" and _says(hand, "warning") == "Water, Smoke")
-    hand.tap(640, FOOT)
-    assert _title() == "Home" and _says(hand, "warned") == "Water: Kitchen sink and 1 more"
+    _until(hand, lambda: _says(hand, "warn1") == "Smoke: Hall" and _says(hand, "warning") == "Smoke, Water")
+    _read(hand)
+    assert _title() == "Home" and _says(hand, "warned") == "Smoke: Hall and 1 more"     # the worst one by its name
     _until(hand, lambda: _says(hand, "over") == "yes")
     n = hand.value("#SOUNDS")
-    hand.home.states[SINK]["state"] = "unavailable"     # wet, and then no word: that is no all clear
+    hand.home.states[SMOKE]["state"] = "unavailable"    # smoke, and then no word: that is no all clear
     hand.frames(40)
-    assert "Kitchen sink" in _says(hand, "warned") and _title() == "Home" and hand.value("#SOUNDS") == n
-    hand.home.states[SINK]["state"] = "off"
-    _until(hand, lambda: _says(hand, "warned") == "Smoke: Hall")
+    assert "Smoke" in _says(hand, "warned") and _title() == "Home" and hand.value("#SOUNDS") == n
     hand.home.states[SMOKE]["state"] = "off"
+    _until(hand, lambda: _says(hand, "warned") == "Water: Kitchen sink")
+    hand.home.states[SINK]["state"] = "off"
     _until(hand, lambda: _says(hand, "warned") == "" and _says(hand, "over") == "no")
 
 
@@ -77,7 +93,7 @@ def test_a_second_warning_comes_up_over_the_page_the_first_lay_on(hand):
     hand.lua("ui.post('bell', 'ring1')"); _until(hand, lambda: _title() == "Doorbell")
     hand.home.states[SMOKE]["state"] = "on"
     _until(hand, lambda: _title() == "Warning")
-    hand.tap(640, FOOT)
+    _read(hand)
     _until(hand, lambda: _title() != "Warning")
     hand.home.states[SINK]["state"] = "on"
     _until(hand, lambda: "1 more" in _says(hand, "warned"))
@@ -92,5 +108,41 @@ def test_the_doorbell_s_page_goes_though_a_warning_lay_over_its_end(hand):
     hand.home.states[SMOKE]["state"] = "on"
     _until(hand, lambda: _title() == "Warning")
     hand.frames(80)
-    hand.tap(640, FOOT)
+    _read(hand)
     _until(hand, lambda: _title() == "Home")
+
+
+def test_nothing_that_comes_by_itself_takes_a_warning_s_place(glass):
+    """An answer in steps, asked for before the smoke: it lies under the warning, and stands there after it."""
+    glass.home.instead = lambda handler, how, msg, *a: how == "LINE" and msg["type"] == "conversation/process" and time.sleep(2)
+    glass.do("ACTS.ask()")
+    glass.do("ACTS.ask_try(1)")
+    glass.rest(0.5)
+    glass.is_(SMOKE, "on")
+    glass.until(lambda: _title() == "Warning")
+    glass.until(lambda: glass.s("dish") == "Pancakes for four")
+    glass.rest(0.5)
+    assert _title() == "Warning"
+    glass.ws.run.player.face.back()                     # nor the console's Back
+    glass.rest(0.5)
+    assert _title() == "Warning" and glass.told() == []
+    glass.do("ACTS.warn_seen()")
+    glass.until(lambda: _title() == "Pancakes for four")
+
+
+def test_a_hand_that_was_on_its_way_has_read_nothing(glass):
+    glass.is_(SINK, "on")
+    glass.until(lambda: _title() == "Warning")
+    glass.tap(700, -67)                                 # where Paint was
+    glass.rest(0.5)
+    assert _title() == "Warning"
+    glass.until(lambda: glass.s("warn_ok") == "true")
+    glass.is_(SMOKE, "on")                              # ...and to this page's own key, as smoke joins the water
+    glass.until(lambda: "Smoke" in glass.s("warning"))
+    glass.tap(640, FOOT)
+    glass.rest(0.5)
+    assert _title() == "Warning" and glass.told() == []
+    glass.until(lambda: glass.s("warn_ok") == "true")
+    glass.rest(0.1)
+    glass.tap(640, FOOT)
+    glass.until(lambda: _title() == "Home" and glass.s("warned") == "Smoke: Hall and 1 more")

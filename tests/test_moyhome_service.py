@@ -33,7 +33,7 @@ class Room:
             home.put(BELL, _iso(500), device_class="doorbell", event_types=["ring"], event_type="ring", friendly_name="Front door")
             for id_ in leaks:
                 home.put(id_, "off", device_class=leaks[id_] if isinstance(leaks, dict) else "moisture", friendly_name="Leak")
-            return things(home, *a) + [{"id": id_, "name": "Sink", "kind": "warns", "off": False} for id_ in leaks] + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
+            return [t for t in things(home, *a) if not leaks or t["id"] not in leaks] + [{"id": id_, "name": "Sink", "kind": "warns", "off": False} for id_ in leaks] + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
         try_moyhome.things = more
         try:
             self.ws, self.home = try_moyhome.console("1280x800", save_dir=str(tmp_path))
@@ -44,7 +44,7 @@ class Room:
         self.before = {n.id for n in notifications.NOTES.list}
         self.until(lambda: self.svc() is not None and self.link() == "ok")
         self.rest(1.5)
-        assert self.lines() == 1
+        assert self.lines() == (1 if self.home.line else 0)
 
     def frame(self):
         self.drv.frame(1 / 30)
@@ -175,12 +175,7 @@ def test_a_warning_that_ends_behind_a_game_leaves_no_page(room):
 
 
 def test_what_a_person_has_seen_comes_up_no_second_time(room):
-    room.is_(ALARM, "triggered")
-    room.until(lambda: _title() == "Warning" and room.lua("home_now().shown.warn1") == "House alarm")
-    room.drv.touch(640, 800 + FOOT)
-    room.rest(0.1)
-    room.drv.touch_up()
-    room.until(lambda: _title() == "Home")
+    _seen_alarm(room)
     room.aside()
     room.rest(2)
     room.back()
@@ -264,6 +259,8 @@ def test_nothing_chosen_keeps_no_service(tmp_path):
 
 
 def _seen(room):
+    room.until(lambda: room.lua("home_now().shown.warn_ok") == "true")
+    room.rest(0.1)
     room.drv.touch(640, 800 + FOOT)
     room.rest(0.1)
     room.drv.touch_up()

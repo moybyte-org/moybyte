@@ -14,7 +14,7 @@ for i = 1, ROOMS do                     -- (a row's action takes no argument of 
         ui.push("room")
     end)
 end
-ui.action("room_shut", "Close", function() shut() end)
+ui.action("room_shut", "Close", function() ui.close("room") end)
 ui.action("lamp", "Light", function(k)
     touched()
     local id = have.rooms[the_room].lamps[tonumber(k)]
@@ -27,10 +27,11 @@ ui.action("white_is", "White", function(w)
 end, { takes = "arg" })
 
 -- A slider shows at once and is sent once the finger rests.
-local sliding
-local function slid(set)
+local sliding, slider
+local function slid(which, set)
     touched()
-    sliding = set
+    if sliding and slider ~= which then sliding(true) end       -- another finger's, or a quick one's
+    sliding, slider = set, which
     set(false)
     ui.cancel("send_level")
     ui.after(150, "send_level")
@@ -42,21 +43,21 @@ end)
 for i = 1, ROOMS do
     ui.hook("lev_moved" .. i, function()
         local v = s["lev" .. i]
-        slid(function(sent) lights.room_level(have.rooms[i], v, sent) end)
+        slid("lev" .. i, function(sent) lights.room_level(have.rooms[i], v, sent) end)
     end)
 end
 for k = 1, LAMPS do
     ui.hook("blev_moved" .. k, function()
         local v = s["blev" .. k]
-        slid(function(sent) lights.level({ have.rooms[the_room].lamps[k] }, v, sent) end)
+        slid("blev" .. k, function(sent) lights.level({ have.rooms[the_room].lamps[k] }, v, sent) end)
     end)
 end
+-- What became of something asked, over every place for a moment.
 ui.hook("word_gone", function() s.word = "" end)
-function unheard(ids)                 -- the home did not do it
-    lights.undo(ids)
-    s.word = "The light didn't answer"
+function tell(line)
+    s.word = line
     ui.cancel("word_gone")
-    ui.after(4000, "word_gone")
+    if line ~= "" then ui.after(8000, "word_gone") end
 end
 
 -- A room: how bright it is, its lamps one by one, and their white.
@@ -160,19 +161,42 @@ end, { title = "{the_room}" })
 
 -- -- music ----------------------------------------------------------------------
 
-function act(verb, v)
+local press = 0
+function act(verb, v, id)
     touched()
-    if s.room_k ~= "" then src:act(s.room_k, verb, v) end
+    id, press = id or s.room_k, press + 1
+    if id == "" then return end
+    stays = time() + 600000             -- (Pause here, and Play is for here too, whatever plays elsewhere)
+    local mine = press
+    if verb == "volume" then loud.put(id, items[id], mine) end
+    src:act(id, verb, v, function(ok)
+        if ok then return end
+        if loud.undo(id, mine) and id == s.room_k then show_room() end
+        tell("The speaker didn't answer")
+    end)
+end
+-- The beat's: what a hand set and the home didn't say again is as the home has it.
+function asked_beat()
+    lights.tick()
+    loud.tick(function(id, _, silent)
+        if id ~= s.room_k then return end
+        local v = s.volume
+        show_room()
+        if silent and v ~= s.volume then tell("The speaker didn't answer") end
+    end)
 end
 ui.action("play", "Play", function() act("play") end, { icon = "play" })
 ui.action("next", "Next", function() act("next") end, { icon = "next" })
 ui.action("prev", "Back a song", function() act("prev") end, { icon = "prev" })
+local turned                            -- the volume a finger left, and whose: { id, v }
 ui.hook("set_volume", function()
     touched()
+    turned = { s.room_k, s.volume }
+    if items[s.room_k] then loud.put(s.room_k, items[s.room_k], 0) end
     ui.cancel("send_volume")
     ui.after(150, "send_volume")
 end)
-ui.hook("send_volume", function() act("volume", s.volume) end)
+ui.hook("send_volume", function() act("volume", turned[2], turned[1]) end)
 ui.action("room_is", "Choose", function(row)
     s.room_k, chosen = row.id, true
     show_room()
@@ -183,18 +207,13 @@ ui.action("pick", "Play it", function(row) act("pick", row.name) end, { takes = 
 
 -- -- locks, doors and alarms -------------------------------------------------------
 
-local function tell(line)
-    s.word = line
-    ui.cancel("word_gone")
-    if line ~= "" then ui.after(8000, "word_gone") end
-end
 local function ask_over()
     s.code = ""
     ui.close("guard_ask")
     if asks_for then ui.close("guard") end
     asks_for = nil
 end
-doors = Guards({
+DOORS_SAY = {
     told = function(id)
         s.guards:put({ id = id, name = names[id] or items[id].name, word = doors.word(id), icon = doors.icon(id) })
         if asks_for == id then show_acts() end
@@ -207,7 +226,8 @@ doors = Guards({
     send = function(id, verb, code, done)
         src:guard(id, verb, code, done)
     end,
-})
+}
+doors = Guards(DOORS_SAY)
 function show_acts()
     local rows = {}
     for i, a in ipairs(doors.acts(asks_for)) do rows[i] = { id = a[1], word = a[2] } end
@@ -238,7 +258,7 @@ ui.action("guard_open", "Open", function(row)
     ui.push("guard")
 end, { takes = "row" })
 ui.action("guard_act", "Ask", function(row) if asks_for then ask_about(asks_for, row.id) end end, { takes = "row" })
-ui.action("guard_shut", "Close", function() asks_for = nil shut() end)
+ui.action("guard_shut", "Close", function() asks_for = nil ui.close("guard") end)
 ui.action("guard_no", "No", function() doors.drop() end)
 ui.action("guard_yes", "Yes", function() doors.yes(s.code) end, { when = "yes_on", off = "grey" })
 -- The beat's: how long the question has stood, and whether Yes counts yet.
@@ -313,12 +333,12 @@ sheet("admin", function()
     end))
 end, { title = "Your account", stay = true })
 ui.action("admin_setup", "Open Setup", setup_again)
-ui.action("admin_keep", "Leave it as it is", function() shut() end)
+ui.action("admin_keep", "Leave it as it is", function() ui.close("admin") end)
 ui.action("more", "Settings", function()
     ui.push("more")
     ask_news()
 end, { icon = "settings" })
-ui.action("more_close", "Close", function() shut() end)
+ui.action("more_close", "Close", function() ui.close("more") end)
 sheet("more", function(w, h)
     local lives = picture and own_surface()
     local rows = ((lives and 4 or 3) + (moybyte.house and 1 or 0) + (#have.bells > 0 and 1 or 0)) * math.max(BAR, ROW) + 3 * PAD

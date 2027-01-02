@@ -6,7 +6,8 @@
 // "#moyfs1 <chars> <crc32> <path>\n" in `<root>/.publish`, the backup
 // `<folder>/.<name>.moybak` led by its stamp line "#moyfs1 <chars> <crc32>\n",
 // the file in place; a read that recovers only the prefix case; a spent backup
-// claimed by a rename.
+// claimed by a rename. A root registered finishes the save its marker names
+// (moy_fs_root), so a plain read under it finds no file a cut left short.
 //
 // THE BACKUP IS THE STORE'S, by a name nobody else's file has (a dot and
 // MOY_FS_BAK_EXT), hidden from the shell's listings, Files and the wire: a
@@ -14,8 +15,8 @@
 // like any other (owner, 2026-11-25: the `<path>.bak` backups older stores
 // made are left as files, read as nothing else). A read takes a backup only
 // where it is the save the marker names (outside every root, one stamped
-// whole), or for a file that is gone the store's unstamped copy the sync's
-// rotation leaves, so a file removed with its backup stays gone. A stamp counts code points as Python's len(str) does and takes the
+// whole), so a file removed with its backup stays gone, and a backup whose
+// stamp line is not whole is none. A stamp counts code points as Python's len(str) does and takes the
 // crc32 of the UTF-8 bytes, so a file one tier stamps reads whole on another.
 //
 // Paths are absolute (the host resolves each with moy_vol_at). Every call
@@ -47,7 +48,10 @@ uint32_t moy_fs_crc32(uint32_t crc, const void *p, size_t n);
 int moy_fs_crc32_file(const char *path, uint32_t *crc, uint32_t *n);
 void moy_fs_stamp(const char *data, size_t n, uint32_t *chars, uint32_t *crc);
 
-// The publish marker's roots: set_publish_root, and its cache dropped.
+// The publish marker's roots: set_publish_root, which reads the root's marker
+// and makes each file it names whole from its backup where a cut left it
+// short, before any other read under the root, and writes nothing else; and
+// the roots dropped, as a start finds them.
 int moy_fs_root(const char *root);
 void moy_fs_roots_clear(void);
 void moy_fs_unmark(const char *path);
@@ -69,6 +73,12 @@ int moy_fs_clone(const char *src, const char *dst);
 // os.rename: `dst` must not exist (EEXIST where it does, as on FAT); EXDEV
 // across volumes.
 int moy_fs_rename(const char *src, const char *dst);
+// The file staged whole at `tmp` put in `path`'s place, as moy_fs_write_bytes
+// puts its own: a cut leaves the old one or the new one. The staging's first
+// write has moy_fs_untwin before it, since a cut may have left the two names
+// on one file.
+int moy_fs_replace(const char *tmp, const char *path);
+void moy_fs_untwin(const char *path, const char *tmp);
 
 // The crash-safe write and its readers. moy_fs_publish is the three writes
 // (the marker, the stamped backup, the file); a caller that gives a frame

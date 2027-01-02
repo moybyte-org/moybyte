@@ -23,7 +23,7 @@ the core, so `moy_carts` re-exports these names rather than the reverse.
 import json
 
 from moy_fs import (_exists, _forget_bak, _mkdir, _read, _read_bytes, _read_recover,
-                    _remove, _write, _write_atomic, _write_bytes)
+                    _remove, _write_atomic, _write_bytes)
 from moy_store_base import (CARTS_DIR, _gone, _has, _listing, _names, _rmtree, _sibling_path,
                             cart_path, cart_folder, store_path, BUILTIN_NS, CART_EXT, VENDOR_KEY,
                             unseeded)
@@ -542,7 +542,7 @@ def load_store_version(root=CARTS_DIR):
 
 
 def _save_store_version(root, fmt, gen):
-    _write(store_version_path(root), "%s%d %d\n" % (_VER_HEAD, fmt, gen))
+    _write_atomic(store_version_path(root), "%s%d %d\n" % (_VER_HEAD, fmt, gen))
 
 
 def load_retired_version(root=CARTS_DIR):
@@ -787,7 +787,7 @@ def stamp_board(root, me):
         forget_device(root)
     try:
         _mkdir(_sibling_path(root, "system"))
-        _write(board_stamp_path(root), want)
+        _write_atomic(board_stamp_path(root), want)
     except OSError:
         pass                 # a read-only store: checked again next boot
     return line is not None

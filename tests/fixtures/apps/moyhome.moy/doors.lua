@@ -95,7 +95,7 @@ function Guards(o)
         o.send(id, verb, coded and code or nil, function(got, why)
             if got or sent ~= mine then return end          -- the thing itself says the rest
             sent = nil
-            if why == "no answer" or why == "lost" or why == "ABSENT" then
+            if why == "no answer" or why == "lost" then      -- (anything but a word of the home's)
                 o.said("No answer. Look at " .. name(id) .. " yourself")
             elseif why == "unauthorized" or why == "refused" then
                 o.said("This screen's account may not do that")
@@ -132,7 +132,7 @@ function Guards(o)
         end
         if sent then
             sent.age = sent.age + ms
-            if sent.age >= LATE then
+            if sent.age >= LATE and not MOVES[at[sent.id] and at[sent.id].is] then       -- (an alarm may take a minute)
                 local id = sent.id
                 sent = nil
                 o.said("Nothing moved. " .. name(id) .. ": " .. G.word(id))

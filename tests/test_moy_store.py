@@ -170,16 +170,16 @@ def _session(store, d):
     out.append(("claim", store.claim(a, dest, moy_fs._stamp_of(v1)),
                 store.read_stamped(dest) == v1, os.path.exists(moy_fs._native.bak_path(a))))
     out.append(("claim wrong stamp", store.claim(a, dest + "x", (1, 2))))
-    legacy = os.path.join(cart, "legacy")
-    with open(legacy, "w") as f:
+    plain = os.path.join(cart, "plain")
+    with open(plain, "w") as f:
         f.write("old text\n")
-    out.append(("legacy", store.read_stamped(legacy)))
-    with open(legacy, "w"):
+    out.append(("no stamp", store.read_stamped(plain)))
+    with open(plain, "w"):
         pass
-    out.append(("empty", store.read_stamped(legacy)))
-    with open(legacy, "w") as f:
+    out.append(("empty", store.read_stamped(plain)))
+    with open(plain, "w") as f:
         f.write("#moyfs1 5 1\nhello")
-    out.append(("torn bak", store.read_stamped(legacy)))
+    out.append(("torn bak", store.read_stamped(plain)))
     gone = os.path.join(cart, "gone.py")
     store.publish(gone, v1)
     os.remove(gone)
@@ -199,7 +199,7 @@ def test_the_c_store_answers_the_story_on_posix(tmp_path):
     assert lib.moy_store_host_live() == 0
     assert c == [("published", True), ("torn prefix", True), ("healed", True),
                  ("foreign", True, False), ("claim", True, True, False),
-                 ("claim wrong stamp", False), ("legacy", "old text\n"), ("empty", None),
+                 ("claim wrong stamp", False), ("no stamp", None), ("empty", None),
                  ("torn bak", None), ("missing", True, True), ("never", 2)]
 
 
@@ -298,17 +298,17 @@ READ_STATES = {
     "missing, no root": (False, lambda lib, p: (_pub(lib, p, BIG), os.remove(p))),
     "missing, torn backup": (False, lambda lib, p: (_pub(lib, p, V1), os.remove(p),
                                                     _put(moy_fs._native.bak_path(p), _bak(V1)[:20]))),
-    "missing, legacy backup": (False, lambda lib, p: _put(moy_fs._native.bak_path(p), "old text\n")),
+    "missing, unstamped backup": (False, lambda lib, p: _put(moy_fs._native.bak_path(p), "old text\n")),
     "missing, a line like a stamp": (False, lambda lib, p: _put(moy_fs._native.bak_path(p), "#moyfs1 nope\n" + V1)),
     "missing, empty backup": (False, lambda lib, p: _put(moy_fs._native.bak_path(p), "")),
     "never": (False, lambda lib, p: None),
-    "legacy backup beside the file": (False, lambda lib, p: (_put(p, V2), _put(moy_fs._native.bak_path(p), V1))),
+    "unstamped backup beside the file": (False, lambda lib, p: (_put(p, V2), _put(moy_fs._native.bak_path(p), V1))),
     "empty payload": (True, lambda lib, p: _pub(lib, p, "")),
     "empty payload, missing": (False, lambda lib, p: (_pub(lib, p, ""), os.remove(p))),
 }
 
 
-def _state(lib, d, name):
+def _state(lib, d, name, boot=True):
     rooted, build = READ_STATES[name]
     os.makedirs(d)
     lib.moy_fs_roots_clear()
@@ -316,9 +316,10 @@ def _state(lib, d, name):
         lib.moy_fs_root(d.encode())
     p = os.path.join(d, "main.py")
     build(lib, p)
-    lib.moy_fs_roots_clear()                # a boot: the marker read from the medium
-    if rooted:
-        lib.moy_fs_root(d.encode())
+    if boot:                                # the marker read from the medium, and its file made whole
+        lib.moy_fs_roots_clear()
+        if rooted:
+            lib.moy_fs_root(d.encode())
     return p
 
 
@@ -330,15 +331,16 @@ def _tree(d):
     return out
 
 
+@pytest.mark.parametrize("boot", (True, False), ids=("boot", "same run"))
 @pytest.mark.parametrize("name", sorted(READ_STATES))
-def test_the_read_into_answers_as_the_whole_read_does(tmp_path, name):
+def test_the_read_into_answers_as_the_whole_read_does(tmp_path, name, boot):
     """moy_fs_read_into is moy_fs_read without the store's copy: on every
     state the story names it answers the same bytes or error, heals the same
     way and leaves the same files, and so does the read after it."""
     lib = _lib()
     seen = {}
     for kind in ("whole", "into"):
-        p = _state(lib, str(tmp_path / kind), name)
+        p = _state(lib, str(tmp_path / kind), name, boot)
         if kind == "whole":
             first, second = _read_whole(lib, p), _read_whole(lib, p)
         else:
@@ -357,7 +359,7 @@ def test_a_file_that_is_there_and_will_not_read_is_never_healed_over(tmp_path, r
     """One failed read of a file beside an older, good backup: the backup
     answers that once, and the file keeps its own bytes."""
     lib = _lib()
-    p = _state(lib, str(tmp_path / "d"), "legacy backup beside the file")
+    p = _state(lib, str(tmp_path / "d"), "unstamped backup beside the file")
     _put(moy_fs._native.bak_path(p), _bak(V1))
     os.chmod(p, 0)
     try:
@@ -373,7 +375,7 @@ def test_a_file_that_is_there_and_will_not_read_is_never_healed_over(tmp_path, r
 
 def test_a_refusing_sink_is_answered_and_heals_nothing(tmp_path):
     lib = _lib()
-    p = _state(lib, str(tmp_path / "d"), "torn prefix")
+    p = _state(lib, str(tmp_path / "d"), "torn prefix", boot=False)
     (got, begins) = _read_into(lib, p, refuse_begin=27)
     assert got == (27, None) and begins == [len(V2[:100])]
     (got, _b) = _read_into(lib, p, room_for=10)

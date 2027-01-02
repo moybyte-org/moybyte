@@ -573,6 +573,8 @@ def elf_commands_run(board, board_dir):
     runs("elf.cat/cat < elf.txt > elf2.txt; elf.cat/cat elf2.txt", (0, ["one", "two"]))
     runs("export ELF_ON=glass; elf.probe/probe env ELF_ON", (0, ["glass"]))
     runs("elf.probe/probe exit 3", (3, []))
+    runs("elf.probe/probe time", (0, ["mono 1", "wall 1"]))         # time() is the console's clock...
+    runs("elf.probe/probe alarm", (0, ["set 1", "rang 1"]))         # ...which an alarm is set by
     runs("elf.probe/probe threads", (0, ["count 4000", "joined 6"]))
     runs("elf.probe/probe hand", (4, ["empty 1", "turns 100", "destroyed 1", "busy 1"]))
     st, out = _sh(board, "elf.newer/newer", timeout=60)

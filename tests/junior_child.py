@@ -877,10 +877,15 @@ class Child:
         return "%d steps" % told
 
     def home_again(self):
-        """Every step taken back, and the game is as it began."""
+        """Every step taken back, and the game is as it began, or as it was
+        later where its history gave up its oldest steps (moy_journal.h, THE
+        BUDGET)."""
+        long = len(moy_journal.journal_list(self.path)) >= 50
         while self.j.can_undo():
             self.undo(False)
-        self.was(self.past[0], "every step undone, the start")
+        now = self.game()
+        if not (long and any(p == now for p in self.past)):
+            self.was(self.past[0], "every step undone, the start")
         while self.j.can_undo(True):
             self.undo(True)
         self.was(self.past[-1], "every step made again, the end")

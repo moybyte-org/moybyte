@@ -63,7 +63,7 @@ def service(lua):
         """)
     lua((CART / "service.lua").read_text())
     lua("""function HomeAssistant(o) HEAR = o.heard
-          return { link = "ok", line = { up = true }, watch = function() end, want = function() end, tick = function() end, busy = function() end, close = function() end } end
+          HOME = { link = "ok", line = { up = true }, watch = function() end, want = function() end, tick = function() end, busy = function() end, close = function() end } return HOME end
         moy_start() RUN(1)
         function SMOKE(on) HEAR({ id = "smoke", name = "Hall", kind = "warns", of = "Smoke", there = true, on = on, say = on and "smoke" or "clear" }) end
         function RING(at) HEAR({ id = "bell", name = "Door", kind = "bell", there = true, on = at }) end
@@ -126,6 +126,16 @@ def test_the_window_s_word_in_time_is_enough_and_a_late_one_takes_nothing_back(s
     assert service(what + "RUN(1499)", "NOTED") in ([], {})
     assert service("RUN(1500)", "NOTED") == [says]
     assert service(seen + "for _ = 1, 4 do BEAT() end RUN(1500)", "NOTED") == [says], "late: it was told, and once"
+
+
+@pytest.mark.parametrize("late", [0, 30])
+def test_what_was_asked_of_a_service_that_stood_still_is_not_done_late(service, late):
+    service(OPEN + """ THINGS[#THINGS + 1] = { id = "lock.a", name = "A", kind = "guard" }
+        ON.tell("moyhome", "take") RUN(1) MOVED, SENT = {}, {}""")
+    service("""HOME.guard = function(_, id) MOVED[#MOVED + 1] = id return true end HOME.act = HOME.guard
+        local at = NOW NOW = NOW + %d
+        ON.tell("moyhome", "do", 1, "guard", "lock.a", "unlock", nil, at) ON.tell("moyhome", "do", 2, "act", "lamp", "on", nil, at)""" % late)
+    assert service("", "MOVED") in ([["lock.a", "lamp"]] if not late else ([], {}))
 
 
 def test_with_no_window_it_is_told_at_once(service):

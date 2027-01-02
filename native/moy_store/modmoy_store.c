@@ -1224,10 +1224,19 @@ static const char *const *file_list(mp_obj_t files, size_t *n) {
     return out;
 }
 
+// A file's text: a str or a Text (`tree_text`).
+static const char *text_arg(mp_obj_t o, size_t *n) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(o, &bi, MP_BUFFER_READ);
+    *n = bi.len;
+    return bi.buf;
+}
+
 #ifdef MOY_CONSOLE
-// journal_base(cart, files, sounds, mark, ts, set) -> the newest step the files
-// and those of `set` (None: no more) stand at, 0 for none; the last `sounds` of
-// the files are recordings
+// journal_base(cart, files, sounds, mark, ts, set, what) -> the newest step the
+// files and those of `set` (None: no more) stand at, 0 for none; the last
+// `sounds` of the files are recordings; `what`: what each becomes (text, bytes,
+// None: removed), or None
 static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
     const char *cart = path_arg(a[0]);
     size_t nf;
@@ -1237,20 +1246,30 @@ static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
     int64_t t = mp_obj_get_int(a[4]);
     size_t ns;
     const char *const *set = file_list(a[5], &ns);
+    moy_jfile_t *what = NULL;
     uint32_t step = 0;
     int rc = 0;
     if (sounds > nf) {
         mp_raise_ValueError(NULL);
     }
+    if (a[6] != mp_const_none) {
+        mp_obj_t *items;
+        mp_obj_get_array_fixed_n(a[6], nf, &items);
+        what = m_new0(moy_jfile_t, nf + 1u);
+        for (size_t i = 0; i < nf; i++) {
+            what[i].file = files[i];
+            what[i].data = items[i] == mp_const_none ? NULL : text_arg(items[i], &what[i].n);
+        }
+    }
     GUARD_BEGIN
-    rc = moy_journal_base(cart, files, nf, sounds, set, ns, mark, t, &step);
+    rc = moy_journal_base(cart, files, nf, sounds, set, ns, mark, what, t, &step);
     GUARD_END
     if (rc) {
         raise_rc(rc);
     }
     return mp_obj_new_int_from_uint(step);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 6, 6, mod_journal_base);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 7, 7, mod_journal_base);
 
 static mp_obj_t mod_journal_follow(mp_obj_t cart_o, mp_obj_t files_o, mp_obj_t ts_o) {
     const char *cart = path_arg(cart_o);
@@ -1286,14 +1305,6 @@ static mp_obj_t mod_journal_done(mp_obj_t cart_o) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_done_obj, mod_journal_done);
 #endif
-
-// A file's text: a str or a Text (`tree_text`).
-static const char *text_arg(mp_obj_t o, size_t *n) {
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(o, &bi, MP_BUFFER_READ);
-    *n = bi.len;
-    return bi.buf;
-}
 
 // A step as Python gives it: ts, step (0 opens one), at (None: where the file
 // stands), set (None or names), note (None or JSON text), exact.
@@ -1688,16 +1699,6 @@ static mp_obj_t mod_shelf_take(mp_obj_t root, mp_obj_t folder) {
     return mp_obj_new_str(gone, strlen(gone));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_shelf_take_obj, mod_shelf_take);
-
-// shelf_gone(cart) -- the cart folder at `cart` is about to be deleted (moy_gone.h's THE DELETED).
-static mp_obj_t mod_shelf_gone(mp_obj_t cart) {
-    const char *p = path_arg(cart);
-    GUARD_BEGIN
-    moy_gone_note(p);
-    GUARD_END
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_shelf_gone_obj, mod_shelf_gone);
 
 // shelf_written(root, folder) -> the folder of the files that cart wrote.
 static mp_obj_t mod_shelf_written(mp_obj_t root, mp_obj_t folder) {
@@ -2798,7 +2799,6 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_shelf_without), MP_ROM_PTR(&mod_shelf_without_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_remove), MP_ROM_PTR(&mod_shelf_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_take), MP_ROM_PTR(&mod_shelf_take_obj) },
-    { MP_ROM_QSTR(MP_QSTR_shelf_gone), MP_ROM_PTR(&mod_shelf_gone_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_written), MP_ROM_PTR(&mod_shelf_written_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_find), MP_ROM_PTR(&mod_shelf_find_obj) },
     { MP_ROM_QSTR(MP_QSTR_removed_load), MP_ROM_PTR(&mod_removed_load_obj) },

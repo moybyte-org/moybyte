@@ -12,8 +12,12 @@
 #
 #   1. `<root>/.publish` <- ONE line naming the file about to be published and
 #      its stamp: "#moyfs1 <chars> <crc32> <path>\n". One marker per store root,
-#      overwritten in place, never cleared -- the next save overwrites it. Only
-#      one publish is ever in flight, so one line says everything.
+#      overwritten in place, never cleared -- the next save overwrites it. A
+#      second line names an earlier save whose file is not known whole yet, for
+#      as long as it cannot be finished: another file's save in the middle of
+#      this one's (the saver lets the store go between two pieces), or a
+#      healing the memory or the medium refused. Such a marker is written
+#      aside and renamed, since it has a save to lose.
 #   2. `<folder>/.<name>.moybak` <- a STAMP LINE ("#moyfs1 <chars> <crc32>\n") +
 #      the new text. The stamp describes the text that follows it, so the backup
 #      can say whether it is whole. The name is the store's alone (moy_fs.h's
@@ -29,9 +33,9 @@
 # -- and on littlefs a path lookup is the expensive op (#198: 98 block reads), so
 # a P4 boot, which reads every manifest in the store through `_read_recover`,
 # measured +6.0s of boot-to-desk and +25% of store scan for it (75 carts). The
-# marker turns that per-file lookup into ONE read per process: the reader loads
-# the line lazily, and a path the line does not name is returned with no extra
-# lookup at all. The T-Deck's FAT never showed the cost -- two reads per lookup
+# marker turns that per-file lookup into ONE read per process, made as the root
+# is registered, and a path it does not name is returned with no extra lookup
+# at all. The T-Deck's FAT never showed the cost -- two reads per lookup
 # there -- which is exactly why this is a marker and not a per-board tune.
 #
 # The backup is a redo log for ONE failure, and `_read_recover` is deliberately
@@ -65,8 +69,26 @@
 #                    redo log's value is the FAT torn write, which nothing else
 #                    can see.
 #
-# One marker a root, so the first publish after a boot reads the file it names
-# before it names another: that save may be the one the power cut.
+# THE START FINISHES IT. Registering a root (`set_publish_root`, which
+# moy_store_base.ensure_dirs calls before the store's first read) reads the
+# marker and republishes the file it names where that one is short, so EVERY
+# reader under the root finds whole files: the cart loader, a plain `_read`, a
+# sheet, a map or a sound, and C that knows no marker. Nothing under a store is
+# read before its root is registered. A start where nothing is torn writes
+# nothing and pays, over the marker's read, two stats on a card (the file's
+# length against its backup's, which a card's folder takes only as the file is
+# closed) and one on littlefs, where a cut write leaves the old file, or a new
+# one empty. A
+# file that is not there stays away: a write leaves its file there, however
+# short, so that one was never begun, or was moved or deleted.
+#
+# One marker a root, so a publish asks of the save it names whether that file
+# is KNOWN whole -- written or compared since the start -- before the marker
+# moves on, and compares it, once, where it is not.
+#
+# So a file a cut may not cost is written by `_write_atomic` (or `_write_bytes`,
+# aside and renamed), never in place by `_write` or `open(path, "w")`: those are
+# for a folder nobody reads until it is whole.
 #
 # The marker is best-effort at the writing end: if it cannot be written the save
 # still goes through, one save without torn-write detection rather than a save
@@ -85,10 +107,9 @@
 #
 # A torn backup is refused rather than published -- garbage never overwrites a
 # whole file -- and so is one that is not the save the marker names (outside
-# every root, one stamped whole): a file removed with its backup stays gone. A
-# backup with no stamp at all is the sync's rotation (moy_sync_apply.c's
-# publish_tmp: the previous file renamed aside), read as raw text, and only
-# for a file that is gone.
+# every root, one stamped whole): a file removed with its backup stays gone,
+# and the start of a stamp line, all that a cut in a file's first save can
+# leave, is nobody's text.
 #
 # `_forget_bak` is the same drop, done by the writer rather than the next reader:
 # a foreign writer that calls it leaves nothing stale behind at all, and the

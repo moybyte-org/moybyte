@@ -179,6 +179,8 @@ def test_a_timer_that_ends_under_a_warning_waits_for_it(hand):  # noqa: F811
     hand.lua("SOUNDS = {}; SHIFT = SHIFT + 5")
     _until(hand, lambda: hand.value("SOUNDS[1]") == "1")
     assert _title() == "Warning"
+    _until(hand, lambda: hand.value(SHOWN + "warn_ok") == "true")
+    hand.frames(3)
     hand.tap(640, FOOT)
     _until(hand, lambda: _title() == "Timer" and hand.value(SHOWN + "rung_is") == "up")
     _until(hand, lambda: hand.value("SOUNDS[#SOUNDS]") == "0")

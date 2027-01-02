@@ -520,7 +520,8 @@ def _save(path, files, sounds=(), walk=None, note=None, done=True):
     ({name: bytes or None}), as `ProjectStore._commit_asset` makes one."""
     from runtime import moy_journal as j
     sounds = dict(sounds)
-    j.journal_base(path, list(files), list(sounds), mark=len(files) + len(sounds) > 1)
+    j.journal_base(path, list(files), list(sounds), mark=len(files) + len(sounds) > 1,
+                   what=list(files.values()) + list(sounds.values()))
     step = 0
     for name, pcm in sounds.items():
         step = step or j.journal_sound(path, name, pcm, step=step, files=walk, note=note) or 0
@@ -1007,7 +1008,7 @@ def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
         _save(path, {"a.txt": s, "b.txt": s})
     mc.journal_undo(path)
     j.journal_done(path)
-    j.journal_base(path, ("a.txt", "b.txt"), mark=True)
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True, what=("3", "3"))
     (Path(path) / "a.txt").write_text("3")
     assert j.journal_recover(path)
     j.journal_done(path)
@@ -1016,12 +1017,77 @@ def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
     # and with the first file's entry in, its number no older one's
     mc.journal_undo(path)
     j.journal_done(path)
-    j.journal_base(path, ("a.txt", "b.txt"), mark=True)
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True, what=("3", "3"))
     (Path(path) / "a.txt").write_text("3")
     mc.journal_append(path, "a.txt", "3", files=("a.txt", "b.txt"))
     assert j.journal_recover(path)
     j.journal_done(path)
     assert _reads(path, "a.txt", "b.txt") == ["1", "1"]
+
+
+@pytest.mark.parametrize("told", [True, False])
+@pytest.mark.parametrize("by", ["a save", "the store's saver", "another program"])
+def test_what_was_saved_since_is_never_taken_back(tmp_path, by, told):
+    """A step of two files the store refused, its first written: the second
+    lands by itself, or somebody writes one of them. The mark is no more, or
+    says nothing of what is there now."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    (Path(path) / "a.txt").write_text("1")
+    (Path(path) / "b.txt").write_text("1")
+    (Path(path) / "c.txt").write_text("1")
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True, what=("2", "2") if told else None)
+    (Path(path) / "a.txt").write_text("2")
+    j.journal_append(path, "a.txt", "2")
+    text = "2" if by != "another program" else "3"
+    if by == "the store's saver":
+        j.save_step(path, 1, [("b.txt", "2", True)], base=True)
+        j._native.save_wait(path) if hasattr(j._native, "save_wait") else None
+        assert [r[3] for r in j.save_steps()] == [0]
+    else:
+        if by == "a save":
+            j.journal_base(path, ("b.txt",))
+        (Path(path) / "b.txt").write_text(text)
+        if by == "a save":
+            j.journal_append(path, "b.txt", text)
+    assert j.journal_recover(path) is None
+    assert _reads(path, "a.txt", "b.txt") == ["2", text]
+    assert not (Path(path) / "journal" / "open.json").exists()
+
+
+def test_a_save_drops_no_mark_but_its_files(tmp_path):
+    """Two steps refused, each with its first file written: one of them made
+    again leaves the other's mark, by which a cut takes it back."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for f in "abcd":
+        (Path(path) / (f + ".txt")).write_text("1")
+    for one, two in (("a.txt", "b.txt"), ("c.txt", "d.txt")):
+        j.journal_base(path, (one, two), mark=True, what=("2", "2"))
+        (Path(path) / one).write_text("2")
+    j.journal_base(path, ("b.txt",))
+    (Path(path) / "b.txt").write_text("2")
+    j.journal_append(path, "b.txt", "2")
+    assert sorted(j.journal_recover(path)["files"]) == ["c.txt", "d.txt"]
+    j.journal_done(path)
+    assert _reads(path, "a.txt", "b.txt", "c.txt", "d.txt") == ["2", "2", "1", "1"]
+
+
+def test_an_edit_the_power_cut_after_an_undo_ends_every_files_redo(tmp_path):
+    """Two steps undone, a file written and its entry not: redo brings nothing
+    undone back over the edit."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for f, t in (("a.txt", "1"), ("a.txt", "2"), ("b.txt", "1"), ("b.txt", "2"), ("a.txt", "3")):
+        _save(path, {f: t}, walk=("a.txt", "b.txt"))
+    assert mc.journal_undo(path) and mc.journal_undo(path)
+    assert _reads(path, "a.txt", "b.txt") == ["2", "1"]
+    (Path(path) / "a.txt").write_text("4")
+    j.journal_follow(path)
+    assert mc.journal_undo(path) and _reads(path, "a.txt", "b.txt") == ["2", "1"]
+    while mc.journal_redo(path):
+        pass
+    assert _reads(path, "a.txt", "b.txt") == ["4", "1"]
 
 
 def test_a_step_closed_after_its_saves_leaves_no_mark(tmp_path):

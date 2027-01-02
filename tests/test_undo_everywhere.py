@@ -396,9 +396,9 @@ def test_a_new_level_cut_before_its_map_is_taken_back_whole(tmp_path):
     p.tilemap.mset(1, 1, 7)
     man, _ = moy_carts.manifest_scene(ws.cart, "new", True)
     names = ("scenes/new.moyscene", "scenes", "map.moymap")
-    moy_catalogue.journal_base(h, names, (), True)
+    moy_catalogue.journal_base(h, names, (), True, None, ("[]", man, p.tilemap.to_hex()))
     moy_catalogue.save_step(h, 1 << 20, (("scenes/new.moyscene", "[]", True), ("manifest.json", man, False),
-                                         ("scenes", "", True)), mark=False)
+                                         ("scenes", "", True)), mark=True)
     assert "new" in moy_carts.load(_cart(ws)["path"])["scene_names"]
     ws = _boot(tmp_path)
     ws.open_in_editor(_cart(ws))

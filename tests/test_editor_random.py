@@ -1,8 +1,8 @@
 """A random person in the Editor: seeded edits over its tabs, left by a random
 way, the game opened again on a fresh console or, with `--same`, in the one it
 was left in, and every file and every tab compared with what the person saw; at
-the end everything undone, back to the start. On a handheld and on a desk. A
-failing run is shrunk to the shortest steps that fail the same way.
+the end everything undone, back to the start, or as far as a history that gave
+up its oldest steps goes. On a handheld and on a desk. A failing run is shrunk to the shortest steps that fail the same way.
 
 The tests play a few fixed seeds. More of them, by hand:
 
@@ -60,6 +60,7 @@ class Clock:
 
 
 CLOCK = Clock()
+ROOMY = 50                          # a journal this long may have given up its start since (moy_journal.h, THE BUDGET)
 SAVER = [False]                     # whether the saver is a board's, its writes behind the frame that asks
 
 
@@ -191,6 +192,9 @@ def in_ram(ws):
     for n in () if p.cart.get("blocks") else moy_carts.cart_sources(p.cart):
         if moy_carts.source_text(p.cart, n) is not None:
             out["code:" + n] = moy_carts.source_text(p.cart, n)
+    main = p.cart.get("main", "main.py")
+    if front and main in ws.history.owed_files():           # undone, and not written yet
+        out["code:" + main] = moy_carts.source_text(p.cart, main)
     if ws.editor is not None and not ws.editor.read_only:
         out["code:" + ws.text.code_file_name()] = ws.editor.text()
     if ws.paint is not None and ws.paint.sheet is p._sheet:
@@ -387,7 +391,7 @@ EDITS = {"code": edit_code, "paint": edit_paint, "map": edit_map, "scene": edit_
 
 
 class Run:
-    was_full = pushed = named = False
+    was_full = pushed = named = long = False
 
     def __init__(self, root, desk, kind, room):
         self.root, self.desk, self.kind, self.room = root, desk, kind, room
@@ -460,6 +464,8 @@ class Run:
     def step(self, s):
         ws, op = self.ws, s[0]
         app = ws.editor_app
+        if op == "tab" and not self.long:
+            self.long = len(moy_journal.journal_list(str(self.path))) >= ROOMY
         if op != "leave" and ws.wm.input_kind() != "menu":
             return                      # the keys stayed with the other game: nothing reaches the Editor
         if op == "tab":
@@ -502,6 +508,14 @@ class Run:
         elif op == "full":
             self.room.full = bool(s[1])
             self.was_full = True
+        elif op == "restart" and self.desk:     # the game started anew beside the Editor, and the Editor pressed
+            want = self.parses(self.seen())
+            app.leave(restart=True, keys=False)
+            frames(ws, 4)
+            ws.wm.move_focus("menu")
+            frames(ws, 2)
+            if ws.wm.input_kind() == "menu":
+                differ(want, self.seen(), "after Restart beside", self.made(self.seen()))
         elif op == "away" and self.desk:
             self.away(s[1], s[2])
         elif op == "push":
@@ -780,9 +794,12 @@ class Run:
                "open again after %s%s" % (way, "" if fresh or again is None else " in the same console, by " + again), skip)
 
     def unwind(self):
-        """Every tab undone to its floor: the start, in every file."""
+        """Every tab undone to its floor: the start, in every file, where the history still has it."""
+        whole = len(moy_journal.journal_list(str(self.path))) < ROOMY and not self.long
         for t in self.tabs:
             self.tab(t)
+            if not whole:
+                self.walk("undo", 400)      # (no other tab moves)
             for f in (self.ws.text.code_sources() if t == "code" else (None,)):
                 if f is not None and not self.ws.text.open_code_file(f):
                     raise Bad("the script %s does not open" % f)
@@ -794,8 +811,8 @@ class Run:
                 frames(self.ws, 1)
         self.leave("home")
         end = on_card(self.path)
-        if self.pushed:
-            return                      # (its history begins at what another wrote)
+        if self.pushed or not whole:
+            return                      # (its history begins at what another wrote, or later than the start)
         skip = [k for k in end if k.startswith("scene:") and k != "scene:main"]
         differ(self.start, end, "undone to the start", skip + ["grad"])
 
@@ -815,7 +832,7 @@ AGAIN = ("shelf", "projects", "other", "played", "fix")
 
 
 def steps_of(seed, n, desk, full=False, same=False):
-    r, q = random.Random(seed), random.Random(-seed)
+    r, q, z = random.Random(seed), random.Random(-seed), random.Random("beside %d" % seed)
     out = []
     for _ in range(n):
         k = r.random()
@@ -840,6 +857,8 @@ def steps_of(seed, n, desk, full=False, same=False):
             t = q.choice(TABS)
             out += [("tab", t), ("undo", q.randrange(1, 4)), ("edit", q.randrange(1 << 30)),
                     ("leave", q.choice(("home", "x", "other", "run")), q.choice(AGAIN))]
+        if same and desk and z.random() < .1:
+            out.append(("restart",))
         if same and q.random() < .1:
             out.append(("away", q.choice(("game", "settings", "projects")), q.randrange(1 << 30))
                        if desk and q.random() < .6 else ("push", q.randrange(1 << 30)))
@@ -922,6 +941,13 @@ def test_it_is_there_with_a_boards_saver_too(body, seed):
 def test_it_is_there_in_the_console_it_was_left_in(body, seed):
     got = one(seed, 30, body == "desk", full=seed >= 100, same=True)
     assert got is None, got
+
+
+@pytest.mark.parametrize("seed", (160200, 160201))
+def test_a_long_life_loses_nothing(seed):
+    """Past the history's budget, its oldest steps given up."""
+    why = play(steps_of(seed, 600, False), False, KINDS[seed % len(KINDS)])
+    assert why is None, why
 
 
 def main():

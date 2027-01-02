@@ -1,8 +1,14 @@
 """A change a full card refused, and its game opened again on the same console:
 the change is there, whichever way the game was left (the notice on the way
 out says to delete a cart first, and then there is room)."""
+import array
+import json
+from pathlib import Path
+
 import pytest
 
+from runtime import moy_journal
+from tests.junior_child import Child
 from tests.store_room import Room
 from tests.test_editor_unsaved import EDITS, _cart, _desk, _quiet
 from tests.test_undo_everywhere import _boot, _frames, _fresh, _holds, _show
@@ -52,3 +58,97 @@ def test_a_refused_change_is_there_when_its_game_is_opened_again(tmp_path, monke
     _frames(ws)
     now = _holds(ws)
     assert [k for k in was if now[k] != was[k] and k != "files"], "the change is gone"
+
+
+@pytest.mark.parametrize("full", ["as it is saved", "since before its tile"])
+@pytest.mark.parametrize("body", ["hand", "desk"])
+def test_a_recording_in_junior_a_full_card_refused_once_is_there_the_next_day(tmp_path, monkeypatch, body, full):
+    """Its sound is written and the list that names it is refused; saved once
+    there is room, both stay when the game is next opened."""
+    room = Room(monkeypatch)
+    c = Child(tmp_path, body, "new")
+    c.do_draw(0, 1, 1)
+    c.do_rule(0, 0, 0)
+    strip = c._strip(0, 0)
+    assert strip is not None
+    if full == "since before its tile":
+        c.ws.still_now()
+        c.frames(4)
+        room.full = True
+    c.take(("add", strip[1], -1))
+    assert "sfx" in c.j.legal()
+    c.take(("pick", "sfx"))             # the tile's rule waits to be saved with it
+    acts = c.j.strips()[strip[1]].acts
+    c.take(("tile", strip[1], len(acts) - 1))
+    c.j.musicview().rec_kept(array.array("h", [900, -900] * 400).tobytes())
+    c.ws.mark_dirty()
+    c.frames(2)
+    room.full = True
+    c.frames(3)
+    c.ws.keep_everything()
+    room.full = False
+    assert c.ws.keep_everything() == []
+    c.frames(3)
+    c.ws.home.go_home()
+    c.frames(3)
+    path = Path(c.path)
+
+    def heard():
+        f = path / "sounds.json"
+        sounds = json.loads(f.read_text())["sfx"] if f.exists() else []
+        named = [s["clip"] for s in sounds if s.get("clip")]
+        return named, sorted(f.name for f in path.glob("*.pcm"))
+    was = heard()
+    assert was[0] and was[0] == was[1], "the recording was not saved"
+    c.fresh()
+    c.frames(3)
+    assert heard() == was
+
+
+@pytest.fixture
+def held_saver():
+    """A test's `late` child holds the store's saver, which ends with it."""
+    yield
+    moy_journal._native._save_hold(False)
+
+
+@pytest.mark.usefixtures("held_saver")
+@pytest.mark.parametrize("body", ["hand", "desk"])
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("stuck", ["sprites.moygfx", "scene", "blocks.json"])
+def test_what_landed_of_a_refused_step_stays_as_the_rest_lands_later(tmp_path, monkeypatch, body, late, stuck):
+    """A rule, a drawing, a stamp and a recording of one step: the card is full,
+    then has room but for one file, and then for it too. Each was saved in the
+    end, so the next start takes none of it back."""
+    room = Room(monkeypatch)
+    c = Child(tmp_path, body, "new", late)
+    c.do_draw(0, 1, 1)
+    c.do_rule(0, 0, 0)
+    c.ws.still_now()
+    c.frames(4)
+    c.ws.keep_everything()
+    path = Path(c.path)
+    hard = next((path / "scenes").iterdir()) if stuck == "scene" else path / stuck
+    room.full = True
+    c.do_draw(0, 3, 2)
+    c.ws.cart_error = None
+    c.do_rule(0, 1, 1)
+    c.ws.cart_error = None
+    c.do_stamp(1, 3, 3)
+    c.ws.cart_error = None
+    c.take(("tab", "music"))
+    c.j.musicview().rec_kept(array.array("h", [900, -900] * 400).tobytes())
+    c.ws.keep_everything()
+    was = c.game()
+    assert was["clips"]
+    room.full = False
+    hard.chmod(0o444)
+    assert c.ws.keep_everything() == ["Editor"]
+    hard.chmod(0o644)
+    c.ws.cart_error = None
+    assert c.ws.keep_everything() == []
+    assert not (path / "journal" / "open.json").exists()
+    c.ws.home.go_home()
+    c.frames(3)
+    c.fresh()
+    assert c.differ(was, c.game()) == ""

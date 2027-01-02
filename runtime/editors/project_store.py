@@ -184,6 +184,8 @@ class _Step:
     def __enter__(self):
         if self.depth == 0 and not self.p.ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
+        if self.depth == 0:
+            self.refused = False
         self.depth += 1
         return self
 
@@ -194,7 +196,7 @@ class _Step:
         if self.depth == 0:
             if self.failed:
                 self.failed = False
-                if isinstance(exc, Exception):
+                if exc is None or isinstance(exc, Exception):
                     self._hand()
                 return False
             if self.parts:
@@ -216,9 +218,10 @@ class _Step:
         if self.h:
             self.h = self.cart["h"]
 
-    def base(self, files, hist=None, sounds=()):
+    def base(self, files, hist=None, sounds=(), what=None):
         """Before `files` and the recordings `sounds` are written: what each
-        holds, once per cart opened (the journal follows every write since).
+        holds, once per cart opened (the journal follows every write since);
+        `what` each becomes (moy_journal.journal_base).
         Answers the step the document stands at in `hist`, the tab's History,
         to give `append` (`History.undone`)."""
         p = self.p
@@ -232,7 +235,8 @@ class _Step:
         opened = hist is not None and not hist.knows()
         names = list(files) + list(sounds)
         if mark or opened or any(n not in known for n in names):
-            step = self._call(moy_catalogue.journal_base, files, sounds, mark, self.walk)
+            step = self._call(moy_catalogue.journal_base, files, sounds, mark, self.walk,
+                              what)
             if step is not None:
                 known.update(names)
                 self.marked = self.marked or mark
@@ -260,7 +264,7 @@ class _Step:
         if hist is not None and hist.strayed():
             p.saver_wait()      # the step it stands at may still be the saver's to say
             if not hist.knows():                # undone before its first save
-                self.base([f[0] for f in files if f[2]], hist)
+                self.base([f[0] for f in files if f[2]], hist, (), [f[1] for f in files if f[2]])
         at = hist.undone() if hist is not None else None
         part = _Part(what, files, hist, again, at)
         for f in files:
@@ -320,6 +324,11 @@ class _Step:
                 self.refused = True
                 self.p.refused("Can't save " + q.what, rc)
                 q.again()
+        if rc:                  # what it wrote before is whole with the next save
+            s = self.p._step
+            if s is None:
+                s = self.p._step = self
+            s.marked = True
         if not rc:
             self.p.ws.history.landed()
         if seq:
@@ -379,14 +388,18 @@ class _Sounds:
         self.gone = [n for n in sorted(old - {None}) if n not in now]
         self.names = self.new + self.gone
 
+    def texts(self):
+        """What each of `names` becomes."""
+        return [self.held[n] for n in self.new] + [None] * len(self.gone)
+
     def write(self, st, at):
         for n in self.new:
             st.sound(n, self.held[n], at)
-        self.bank.unsaved.clear()
 
     def retire(self, st, at):
         for n in self.gone:
             st.sound(n, None, at)
+        self.bank.unsaved.clear()
 
 
 def _has_clips(sounds):
@@ -457,6 +470,7 @@ class ProjectStore:
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
         self._bank = None             # the AudioBank its editors hold: `bank`
+        self._heard = None            # ...and what sounds.json says, while a save of it is refused
         self._pmem = None             # Pmem (persistent cart store): `pmem`
         self._pmem_later = False      # built at its first read (`defer_world`)
         self._pmem_run = None         # the run in C holding the cells (`run_pmem`)
@@ -882,7 +896,7 @@ class ProjectStore:
     def bank_afresh(self):
         """The cart's sounds were read again, or are to be: the bank is made
         of them at its next read."""
-        self._bank = None
+        self._bank = self._heard = None
 
     def _build_audio(self):
         """Open the run's audio session (#16, owner "cart"; focused where the
@@ -893,6 +907,8 @@ class ProjectStore:
         for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
+        if ws.run.player.owner is None:
+            return              # a run that plays nothing (`Procs.idle_run`)
         cart = self.cart
         data = cart.get("sounds") if cart else None
         # a lean load's bank stays in its folder, where the kernel reads it
@@ -942,6 +958,14 @@ class ProjectStore:
             s.walk = walk
             s.note = note
         return s
+
+    def step_over(self):
+        """A step the store refused part of, and nothing of it is wanted any
+        more: what it wrote stays."""
+        s = self._step
+        if s is not None and not s.depth and s.marked and not s.saves and not self.unsaved:
+            s._call(moy_catalogue.journal_done)
+            self._step = None
 
     # -- the saver, and main.py after its blocks ------------------------------------
 
@@ -1047,6 +1071,13 @@ class ProjectStore:
         if moy_carts.store_full(OSError(rc)):
             return _ui_draw.s("notice.store_full")
         return "The store refused it (error %d)" % rc
+
+    def refusal(self, exc):
+        """The errno of a save that raised `exc`, and what it says to a kid."""
+        rc = getattr(exc, "errno", None)
+        if rc is None and isinstance(exc, OSError) and exc.args and isinstance(exc.args[0], int):
+            rc = exc.args[0]
+        return rc or 12, self.why(rc) if rc or self.cart.get("gone") else _err_text(exc)
 
     def _stats(self, files=None):
         """{file: (its size, its time)} of `files`, or of every one the cart
@@ -1501,7 +1532,7 @@ class ProjectStore:
             if shown:       # the live burst is one op, the document's place its commit's step
                 ws.history.close_code_burst()
             with self.step(self.code_walk(name)) as st:
-                at = st.base((name,), ws.history.code_op_history() if shown else None)
+                at = st.base((name,), ws.history.code_op_history() if shown else None, (), (src,))
                 _t_base = _ticks_diff(_ticks_ms(), _t0)
                 # moy_carts.save_code always returns a (status, message) 2-tuple.
                 status, smsg = ws.with_sd(
@@ -1549,9 +1580,9 @@ class ProjectStore:
                 ws.spine.forgive_wallpaper(self.cart)
             return True
         except Exception as exc:  # noqa: BLE001
-            txt = GONE if self.cart.get("gone") else _err_text(exc)
             self.save_failed = True
-            self.unsaved[name] = getattr(exc, "errno", None) or 12
+            self.unsaved[name], txt = self.refusal(exc)
+            self.based(self.cart.get("h")).discard(name)
             moy_carts.set_source(self.cart, name, src)      # the script, when it is opened again
             self.owe(name, lambda: name in self.unsaved
                      and self.commit_code(src, name, quiet, force, True))()
@@ -1575,19 +1606,21 @@ class ProjectStore:
         try:
             with self.step(walk) as st:
                 if sounds is not None and sounds.names:
-                    at = st.base([f[0] for f in rows], hist, sounds.names)
+                    at = st.base([f[0] for f in rows], hist, sounds.names,
+                                 [f[1] for f in rows] + sounds.texts())
                     sounds.write(st, at)
                     for f, text, _ in rows:
                         ws.with_sd(lambda: ws.carts_store.write_text(self.cart, f, text))
-                        self.look((f,))
+                        self.now_saved((f,))
                         st.append(f, text, at)
                     sounds.retire(st, at)
+                    ws.history.landed()
                 else:
                     st.save(what, rows, hist, again)
         except Exception as exc:  # noqa: BLE001
-            rc = getattr(exc, "errno", None)
-            txt = self.why(rc) if rc else _err_text(exc)
-            self.unsaved.update((f[0], rc or 12) for f in rows)
+            rc, txt = self.refusal(exc)
+            self.unsaved.update((f[0], rc) for f in rows)
+            self.based(self.cart.get("h")).difference_update(f[0] for f in rows)
             self.save_failed = True
             ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
@@ -1818,7 +1851,8 @@ class ProjectStore:
             return
         bank = me.bank
         bank_dict = bank.to_dict()
-        sounds = _Sounds(bank, self.sounds_data())
+        was = self._heard if self._heard is not None else self.sounds_data()
+        sounds = _Sounds(bank, was)
         self.cart["sounds"] = bank_dict
 
         owe = self.owe("sounds.json",       # an editor another game's opening drops holds it no more
@@ -1826,7 +1860,9 @@ class ProjectStore:
 
         def again():
             me.dirty = True
+            self._heard = was
             owe()
         me.dirty = False
+        self._heard = None
         self._commit_asset("sounds", [("sounds.json", tree_text(bank_dict), True)], hist, again,
                            sounds=sounds)
