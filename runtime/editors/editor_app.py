@@ -5,7 +5,7 @@
 #   EditorApp.bar_zone   the head row lent to the bar: tabs or workspaces, UNDO/REDO, PLAY
 #   EditorApp._activate_zone_tab  what a cell of the head row asks
 #   EditorApp.save_tab   route one tab's commit to its owner
-#   EditorApp.edited     whether the open project changed in RAM (a read-only one's test)
+#   EditorApp.unsaved    the tabs that hold a change, all one save takes
 #   EditorApp.refuse_edit  a read-only project's edit taken back, Make my own offered (`offer_own`)
 #   EditorApp.open_theme  the theme mode: a theme package's Config
 """The EDITOR app (Stage 3 of docs/history/shell_ux_technical_plan_v1.md).
