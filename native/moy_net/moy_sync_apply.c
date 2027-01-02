@@ -425,9 +425,11 @@ static void rmtree(op_t *o, size_t n, int depth) {
     moy_fs_remove(o->tree);
 }
 
-// The cart folder of an op whose file the journal keeps, in `o->b`, or NULL.
+// The cart folder of an op whose file the journal keeps, in `o->b`, or NULL. A
+// cart's picture is text, though it crosses as bytes.
 static const char *journaled(op_t *o) {
-    if (!o->s->journal || o->root != MOY_SYNC_CARTS || is_binary(last_seg(o))
+    if (!o->s->journal || o->root != MOY_SYNC_CARTS
+        || (is_binary(last_seg(o)) && strcmp(last_seg(o), "sprites.moygfx") != 0)
         || !path_of(o, 1, "", o->b, PATH_CAP)) {
         return NULL;
     }
@@ -785,6 +787,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             return 1;
         }
         mkdirs(o);
+        if (part < 0) {
+            journal_base(o);
+        }
         int rc = part < 0 ? moy_fs_write_bytes(full, raw, (size_t)rn)
                  : write_part(o, part, raw, (size_t)rn, 1);
         text_free((char *)raw, rcap);
@@ -794,6 +799,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         }
         if (part < 0) {
             prefs_landed(o, 0);
+            journal(o, NULL, 0, 0);
         }
         *shelf = part < 0 && shelf_dirty(o, new_item);
         o->fresh = new_item;
