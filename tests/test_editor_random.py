@@ -584,6 +584,8 @@ class Run:
             new = new[:at] + ("1" if new[at] != "1" else "2") + new[at + 1:]
             k = "paint" if name[0] == "s" else "map"
         where = r.choice(("editor", "editor", "home", "played") + (("beside",) if self.desk else ()))
+        if k == "title" and ws.run.project.meta_owed:
+            where = "editor"                # (nothing more is asked of it below)
         if where in ("home", "played"):
             ws.home.go_home()
         if where == "played":
