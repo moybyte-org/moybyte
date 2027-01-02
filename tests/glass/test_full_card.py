@@ -4,21 +4,22 @@ step of Undo. The host's tests refuse a write where they are told to
 (tests/store_room.py); here FAT does, where it runs out of clusters, and a save
 may still find the one its own backup gives back.
 
-The room is taken by files of this check's own, `zz_fill_N` in the card's root,
-by allocation alone (a seek past the end). They go at the end, and where a
-reset or a failure left them, at the next start. One board of the round runs
-it: the filling takes about 80 s on a 16 GB card, and another card may be
-somebody's."""
+The room is taken once for all of it, by files of this check's own, `zz_fill_N`
+in the card's root, by allocation alone (a seek past the end). They go at the
+end. Beside them lies `zz_fill_note`, written first and taken off last: the
+free bytes there were, the games made and the theme that was on, so what a run
+that was cut short left goes at the next start. A file of that name the note
+does not account for is somebody's: the check fails and touches nothing."""
 import time
 
 import pytest
 
-import glass
+import glass_over
 from glass import junior_board, needs
 from glass.test_junior import _home_back, _made_off, _until
 
-BOARDS = ("elecrow_p4",)
 ROOM = 64 << 20             # what `room` gives back: the rest stays taken till the end
+FILL_S = 120                # a card that takes longer to fill is left alone
 
 ON_THE_CONSOLE = junior_board.ON_THE_CONSOLE.split("class _Child:")[0] + """
 import os
@@ -28,19 +29,44 @@ class _Full:
     def free(self):
         s = os.statvfs('/sd')
         return s[1] * s[3]
+    def names(self):
+        return [f for f in os.listdir('/sd') if f.startswith('zz_fill_')]
     def take(self, name, n):
+        # a piece at a time, each on the card before the next: a reset loses none of the chain
         try:
             with open('/sd/zz_fill_' + name, 'wb') as f:
-                f.seek(n - 1)
-                f.write(b'z')
+                at = 1
+                while True:
+                    f.seek(at - 1)
+                    f.write(b'z')
+                    f.flush()
+                    if at >= n:
+                        break
+                    at = min(n, at + (16 << 20))
         except OSError:
             pass
         return self.free()
     def give(self, start='zz_fill_'):
-        for f in os.listdir('/sd'):
-            if f.startswith(start):
+        for f in self.names():
+            if f.startswith(start) and f != 'zz_fill_note':
                 os.remove('/sd/' + f)
         return self.free()
+    def found(self):
+        # (the names nothing accounts for, the note)
+        try:
+            with open('/sd/zz_fill_note') as f:
+                note = json.load(f)
+        except (OSError, ValueError):
+            note = None
+        def ours(f):
+            f = f[8:]
+            return note is not None and (f.isdigit() or f in ('note', 'last_0', 'last_1'))
+        return [f for f in self.names() if not ours(f)], note
+    def note(self, **k):
+        note = self.found()[1] or {}
+        note.update(k)
+        with open('/sd/zz_fill_note', 'w') as f:
+            json.dump(note, f)
     def read(self, f):
         with open(self.path + '/' + f) as h:
             return h.read()
@@ -115,6 +141,12 @@ class Person:
     def __init__(self, board):
         self.board, self.made = board, []
 
+    def own(self, path):
+        """The folder `path` is this check's, and goes with it."""
+        self.made.append(path)
+        self.do("ws._fc.note(made=%r)" % self.made, 0)
+        return path
+
     def val(self, expr, timeout=60):
         return self.board.pyval(expr, timeout=timeout, strict=True)
 
@@ -139,9 +171,7 @@ class Person:
     # -- the games --
 
     def new(self, kind):
-        path = self.val("ws.carts.new(%r)['path']" % kind)
-        self.made.append(path)
-        return path
+        return self.own(self.val("ws.carts.new(%r)['path']" % kind))
 
     def open(self, path, tab):
         self.do("ws._fc.path = %r\nws.open_in_editor(ws._fc.cart())" % path)
@@ -192,20 +222,49 @@ class Person:
 @pytest.fixture(scope="module")
 def card(board):
     """The card with no more than ROOM left."""
-    if glass.BOARD not in BOARDS:
-        pytest.skip("the full card is filled on %s alone" % ", ".join(BOARDS))
+    def val(expr):
+        return board.pyval(expr, timeout=300, strict=True)
     board.pyexec(ON_THE_CONSOLE, timeout=30, strict=True)
-    free = board.pyval("ws._fc.give()", timeout=300, strict=True)       # a run cut short left them
+    strange, note = val("ws._fc.found()")
+    assert not strange, "%s on the card: no run of this check says they are its own" % ", ".join(strange)
+    if note:
+        _cleared(board, note)
+        glass_over.stored("had a full-card run cut short on it: %d bytes free before it, %d now"
+                          % (note["free"], val("ws._fc.free()")))
+    free, t0 = val("ws._fc.free()"), time.monotonic()
+    val("ws._fc.note(free=%d, made=[], theme=None) or 1" % free)
+    full, left, n = None, free, 0
     try:
-        n, left = 0, free
-        while left > 2 * ROOM and n < 64:
-            left = board.pyval("ws._fc.take('%d', %d)" % (n, min(left - ROOM, 1 << 30)), timeout=300, strict=True)
+        while left > 2 * ROOM:
+            left = val("ws._fc.take('%d', %d)" % (n, min(left - ROOM, 1 << 30)))
             n += 1
+            took = time.monotonic() - t0
+            whole = took * free / max(1, free - left)
+            if whole > FILL_S:
+                pytest.skip("%d GB free: filling them would take %d s of the %d allowed"
+                            % (free >> 30, whole, FILL_S))
+        full = time.monotonic()
         yield
     finally:
-        after = board.pyval("ws._fc.give()", timeout=300, strict=True)
+        t1 = time.monotonic()
+        _cleared(board, {})
+        after = val("ws._fc.free()")
         board.pyexec("ws._fc = None", timeout=20)
-    assert abs(after - free) < ROOM // 8, "the card had %d bytes free, and has %d" % (free, after)
+        if full is not None:
+            glass_over.stored("was full for the Editor's steps: %d s to fill, %d s the steps, %d s to empty"
+                              % (full - t0, t1 - full, time.monotonic() - t1))
+    assert after == free, "the card had %d bytes free, and has %d" % (free, after)
+
+
+def _cleared(board, note):
+    """The room given back, and what `note` names; the note itself last."""
+    board.pyval("ws._fc.give()", timeout=300, strict=True)
+    for path in note.get("made") or ():
+        _made_off(board, path)
+    if note.get("theme"):
+        board.pyexec("ws.look.set_theme(%r)" % note["theme"], timeout=30, strict=True)
+    board.pyexec("os = __import__('os')\nif 'zz_fill_note' in os.listdir('/sd'):\n    os.remove('/sd/zz_fill_note')",
+                 timeout=30, strict=True)
 
 
 @pytest.fixture
@@ -217,6 +276,7 @@ def person(board, card):
     _home_back(board)
     for path in p.made:
         _made_off(board, path)
+    board.pyexec("ws._fc.note(made=[], theme=None)", timeout=30, strict=True)
 
 
 DESK = needs("console", "desktop", "sd", "esp32p4")
@@ -345,8 +405,9 @@ def test_a_themes_text_is_said_and_kept(person, way):
     if p.val("any(str(c.get('path')).endswith('/custom.moy') for c in ws.carts.all)"):
         pytest.skip("the board has a theme of somebody's own")
     try:
+        p.do("ws._fc.note(theme=%r)" % was)
+        p.own(p.val("str(ws.carts_root)").rstrip("/") + "/custom.moy")
         p.do("ws._fc.theme()", 1.5)
-        p.made.append(p.val("str(ws.carts_root)").rstrip("/") + "/custom.moy")
         p.full()
         for n in range(1, 9):
             p.do("ws._fc.theme(%d)" % n, 2.0)
@@ -381,8 +442,7 @@ def test_a_copy_is_whole_or_not_there(person):
     assert p.val("sorted(__import__('os').listdir(str(ws.carts_root)))") == had, "half a copy is left"
     p.room()
     p.do("ws._fc.got = ws.carts.dup(ws._fc.cart())", 1.0)
-    copy = p.val("ws._fc.got['path']")
-    p.made.append(copy)
+    copy = p.own(p.val("ws._fc.got['path']"))
     for f in ("main.py", "blocks.json"):
         assert p.val("ws._fc.read(%r) == open(%r).read()" % (f, copy + "/" + f)), f
 
