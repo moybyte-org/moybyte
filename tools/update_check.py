@@ -66,6 +66,7 @@ for _p in (HERE, ROOT):
 
 import board                                                        # noqa: E402
 import board_caps                                                   # noqa: E402
+import board_config                                                 # noqa: E402
 import board_flash                                                  # noqa: E402
 import board_session                                                # noqa: E402
 import p4_autotest as pa                                            # noqa: E402
@@ -152,7 +153,7 @@ def store_format(label):
 def retired():
     """The built-ins' folders this tree's firmware takes off a store
     (moy_seed.RETIRED_FOLDERS), whose going is the update's work."""
-    with open(os.path.join(ROOT, "runtime", "carts", "moy_seed.py"), encoding="utf-8") as f:
+    with open(board_config.runtime_file("moy_seed.py"), encoding="utf-8") as f:
         m = re.search(r"^RETIRED_FOLDERS = (\(.*?\))", f.read(), re.M | re.S)
     return set(ast.literal_eval(m.group(1)))
 
