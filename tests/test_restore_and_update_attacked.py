@@ -5,9 +5,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+from cart_store_fixtures import MemNet, Repo
 from test_backups_page import _page, _press, _s, _until, held  # noqa: F401
+from test_cart_store import BASE, _cart, _install, _session
 from ws_helpers import build_ws
 
+from runtime import cart_index as ci
 from runtime import moy_fs
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,3 +48,115 @@ def test_a_restored_note_stays_as_it_was_restored_at_the_next_start(tmp_path):
     assert _s(ws, "said") == "Restored." and note.read_text() == "Dear diary"
     _started_again(ws.carts_root)
     assert note.read_text() == "Dear diary"
+
+
+def _installed(tmp_path):
+    root = tmp_path / "moybyte" / "carts"
+    root.mkdir(parents=True)
+    root = str(root)
+    repo = Repo(BASE)
+    repo.add("dm", name="Dungeon", modules=(), extra={"level.txt": b"one"})
+    assert _install(_cart(repo, "dm"), root, MemNet(repo.routes())).error is None
+    repo.add("dm", version=2, name="Dungeon", modules=(), extra={"level.txt": b"two"})
+    return root, _cart(repo, "dm"), MemNet(repo.routes())
+
+
+def _refused(*_a, **_k):
+    raise OSError(5)
+
+
+def test_an_update_whose_last_rename_is_refused_leaves_the_old_copy_on_the_shelf(tmp_path, monkeypatch):
+    """The old copy is set aside, the card refuses the rename that follows."""
+    root, cart, net = _installed(tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(ci._shelf, "adopt", _refused)
+        job = _install(cart, root, net)
+    assert job.error == ci.NO_WRITE
+    assert (Path(root) / "dm.moy" / "manifest.json").exists(), "gone, and nothing says so"
+
+
+@pytest.mark.parametrize("what", ["the record", "the record of a first install", "the saves between",
+                                  "the old copy's end", "the way back too"])
+def test_a_landing_the_store_refuses_leaves_what_was_there(tmp_path, monkeypatch, what):
+    root, cart, net = _installed(tmp_path)
+    here = Path(root) / "dm.moy"
+    record = Path(ci._sibling_path(root, ci.RECORD_NAME))
+    if what.endswith("first install"):
+        ci.remove(root, "dm.moy")
+    else:
+        (here / "pmem.bin").write_bytes(b"saves")
+    was = record.read_text()
+    with monkeypatch.context() as m:
+        if what == "the old copy's end":
+            m.setattr(ci, "discard_steps", _refused)
+        elif what == "the way back too":
+            renames = []
+
+            def rename(a, b, real=os.rename):
+                renames.append(a)
+                if len(renames) > 1:
+                    raise OSError(5)
+                real(a, b)
+            m.setattr(ci._shelf, "adopt", _refused)
+            m.setattr(ci.os, "rename", rename)
+        else:
+            def refused(*_a):
+                if what == "the saves between":     # the running game's, in the new copy
+                    (here / "pmem.bin").write_bytes(b"newer")
+                raise OSError(28)
+            m.setattr(ci, "_write_atomic_steps", refused)
+        job = _install(cart, root, net)
+    left = sorted(os.listdir(ci.stage_root(root)))
+    if what == "the old copy's end":            # it is in: what is left is recover's
+        assert job.error is None and job.path and (here / "level.txt").read_bytes() == b"two"
+        assert ci.load_record(root)["dm.moy"]["version"] == 2
+        ci.recover(root)
+        assert (here / "level.txt").read_bytes() == b"two"
+        return
+    if what == "the way back too":
+        assert job.error == ci.BACK_LATER and not here.exists()
+        from runtime import moy_seed
+        moy_seed.settle_install(root)           # the next start
+        assert (here / "level.txt").read_bytes() == b"one"
+        return
+    assert job.error == ci.FULL and not job.path and not job.took and left == []
+    assert record.read_text() == was
+    if what.endswith("first install"):
+        assert not here.exists()
+    else:
+        assert (here / "level.txt").read_bytes() == b"one"
+        assert (here / "pmem.bin").read_bytes() == (b"newer" if what == "the saves between" else b"saves")
+        assert _install(cart, root, net).error is None
+
+
+def test_an_old_copy_that_goes_first_comes_back_where_its_record_is_refused(tmp_path, monkeypatch):
+    """`over`: nothing of it is deleted yet, so the page's "Nothing changed."
+    is true. The settings put by for the new copy go too, or the next look at
+    Get Carts would put them over later ones."""
+    from test_cart_store import PartNet
+    root, cart, _net = _installed(tmp_path)
+    here = Path(root) / "dm.moy"
+    (here / "config.json").write_text('{"speed": 9}')
+    was = {str(p.relative_to(here)): p.read_bytes() for p in here.rglob("*") if p.is_file()}
+    plan = ci.plan(cart, "esp32s3", 2)
+    plan["over"] = True
+    job = ci.Install(cart, plan, PartNet(_net.routes), root, _session, ())
+    monkeypatch.setattr(ci, "_write_atomic_steps", _refused)
+    while job.step():
+        pass
+    assert job.error == ci.NO_WRITE and not job.took
+    assert {str(p.relative_to(here)): p.read_bytes() for p in here.rglob("*") if p.is_file()} == was
+    assert ci.load_record(root)["dm.moy"]["version"] == 1 and os.listdir(ci.stage_root(root)) == []
+
+
+def test_a_folder_that_will_not_move_in_leaves_the_one_it_was_to_replace(tmp_path):
+    """`moy_store.adopt`, a restore's and an import's: the one there is aside
+    when the second rename is refused."""
+    import moy_store
+    here = tmp_path / "carts" / "a.moy"
+    here.mkdir(parents=True)
+    (here / "main.py").write_text("mine")
+    (tmp_path / "install").mkdir()
+    with pytest.raises(OSError):
+        moy_store.adopt(str(tmp_path / "install" / "none"), str(here))
+    assert (here / "main.py").read_text() == "mine"

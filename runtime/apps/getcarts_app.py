@@ -2286,7 +2286,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                 "Keep both saves yours as a copy and gets the new one."])
         if ph == "failed":
             lines = [self.why]
-            if self.why != _ci.NOT_UPDATED and not self.why.endswith(_ci.OLD_OFF):
+            if self.why not in (_ci.NOT_UPDATED, _ci.BACK_LATER) and not self.why.endswith(_ci.OLD_OFF):
                 off = self.job is not None and getattr(self.job, "took", False)
                 lines.append(_ci.OLD_OFF if off else "Nothing changed.")
             if self.why_detail:

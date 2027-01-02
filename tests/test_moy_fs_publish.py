@@ -321,7 +321,7 @@ def test_python_puts_no_file_in_place_by_os_rename():
     staged names."""
     import re
     from pathlib import Path
-    may = {"carts/cart_index.py": 3, "carts/moy_seed.py": 4, "carts/moy_pack.py": 1}
+    may = {"carts/cart_index.py": 6, "carts/moy_seed.py": 4, "carts/moy_pack.py": 1}
     root = Path(__file__).resolve().parent.parent / "runtime"
     found = {}
     for f in root.rglob("*.py"):
