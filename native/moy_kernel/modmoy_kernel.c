@@ -24,7 +24,8 @@
 //                                  (None: not reached): exit, vm, imports, ws,
 //                                  wired, frame
 //   moy_kernel.kpool()             (high-water bytes, misses, bytes, the high
-//                                  water less THE CABLE'S RING, moy_kernel.h)
+//                                  water less THE CABLE'S RING, moy_kernel.h,
+//                                  bytes in use)
 //                                  of the kernel's small-block pool, THE REGION
 //                                  (moy_kmem.h), None on a board that keeps none
 //   moy_kernel.netpool()           (high-water bytes, misses, bytes, bytes in
@@ -567,10 +568,11 @@ static mp_obj_t mod_kpool(void) {
     if (!moy_kpool_stats(&size, &high, &misses)) {
         return mp_const_none;
     }
-    mp_obj_t t[4] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
+    mp_obj_t t[5] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
                       mp_obj_new_int_from_uint(size),
-                      mp_obj_new_int_from_uint(moy_kpool_high_less_ring(high)) };
-    return mp_obj_new_tuple(4, t);
+                      mp_obj_new_int_from_uint(moy_kpool_high_less_ring(high)),
+                      mp_obj_new_int_from_uint(moy_kpool_used()) };
+    return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 

@@ -259,6 +259,8 @@ size_t moy_kpool_size(const void *p);
 // (its bytes, bytes in use at the high water, allocations the pool could not
 // take); false, the size and high water 0, when there is no pool.
 bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses);
+// The bytes in use now, 0 when there is no pool.
+size_t moy_kpool_used(void);
 // THE CABLE'S RING: the stdin ring a console takes from the pool at its first
 // push over the cable and keeps until a restart (native/moy_serial, 32 KB
 // where MOY_SERIAL_RING_BYTES asks for it). A console nobody pushes to never
