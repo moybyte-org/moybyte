@@ -37,6 +37,7 @@ import pytest  # noqa: E402
 from runtime import blocks as B, host_app, moy_carts, moy_journal, ticks  # noqa: E402
 from runtime.editors_scene import SceneEditor  # noqa: E402
 from runtime.editors_sheet import SpriteSheet, TileMap, tile_flags  # noqa: E402
+from runtime.project_store import ProjectStore  # noqa: E402
 from store_room import Room  # noqa: E402
 
 DT = 1 / 30
@@ -193,11 +194,12 @@ def in_ram(ws):
         if moy_carts.source_text(p.cart, n) is not None:
             out["code:" + n] = moy_carts.source_text(p.cart, n)
     main = p.cart.get("main", "main.py")
-    if front and main in ws.history.owed_files():           # undone, and not written yet
+    if front and main in ws.history.owed_files() or main in p.unsaved and p.left_blocks():
+        # undone and not written yet, or typed in a game of blocks and refused
         out["code:" + main] = moy_carts.source_text(p.cart, main)
     if ws.editor is not None and not ws.editor.read_only:
         out["code:" + ws.text.code_file_name()] = ws.editor.text()
-    if ws.paint is not None and ws.paint.sheet is p._sheet:
+    if ws.paint is not None and ws.paint.sheet is p._sheet or p._sheet is not None and "sprites.moygfx" in p.unsaved:
         out["paint"] = bytes(p._sheet.pix)
     if not p._world_later:
         out["flags"] = bytes(p._flags)
@@ -483,8 +485,7 @@ class Run:
                 EDITS[t](ws, random.Random(s[1]))
                 frames(ws, 1)
         elif op in ("undo", "redo"):
-            if not self.room.full:          # (an undo past what the store refused loses it)
-                self.walk(op, s[1])
+            self.walk(op, s[1])
         elif op == "wait":
             frames(ws, 2, 3000)
             frames(ws, 3, 400)
@@ -551,10 +552,9 @@ class Run:
 
     def push(self, seed):
         """Another writes a file of the game (a cable, the page): after the pause, or while an edit or an undo
-        waits for its save. One in the same file is asked about, and either answer is given."""
-        ws, r = self.ws, random.Random(seed)
-        if self.room.full:
-            return
+        waits for its save. One in the same file is asked about, and either answer is given. On a full card it
+        comes with room again: what a refused change kept from being read is read then."""
+        ws, r, full, late = self.ws, random.Random(seed), self.room.full, False
         settled = r.random() < .5
         if settled:
             ws.editor_app.save_current()
@@ -563,6 +563,8 @@ class Run:
             self.press("undo")
             frames(ws, 1)
         want, d = self.seen(), Path(self.path)
+        if self.named and not settled:      # the person's own title taken back: the one another gave is there
+            want.pop("title", None)
         names = [n for n in ("sprites.moygfx", "map.moymap", "main.lua") if (d / n).exists()]
         if self.kind == "py":
             names.append("main.py")
@@ -584,6 +586,8 @@ class Run:
             new = new[:at] + ("1" if new[at] != "1" else "2") + new[at + 1:]
             k = "paint" if name[0] == "s" else "map"
         where = r.choice(("editor", "editor", "home", "played") + (("beside",) if self.desk else ()))
+        if k == "title" and ws.run.project.meta_owed:
+            where = "editor"                # (nothing more is asked of it below)
         if where in ("home", "played"):
             ws.home.go_home()
         if where == "played":
@@ -603,6 +607,7 @@ class Run:
         frames(ws, 2)
         theirs, mine = on_card(self.path), want
         if k == "title" and ws.run.project.meta_owed:
+            self.named = True
             return
         want = dict(want)
         want[k] = theirs[k]
@@ -616,16 +621,21 @@ class Run:
         elif where == "home":
             ws.open_in_editor(cart_of(ws))
         elif where == "beside":
+            asked = ws.editor_app.asked
             ws.wm.move_focus("menu")
             frames(ws, 1)
+            if asked and not ws.editor_app.asked:       # gone back to with no answer: the person's stays
+                want = mine
             if ws.confirm.open:
                 ws.confirm.cancel()
             if r.random() < .5 or ws.editor_app.strayed():      # its window closed, and the game opened again
+                if ws.editor_app.asked:
+                    want = mine
                 ws.wm.close_window_kind("menu")
                 ws.open_in_editor(cart_of(ws))
         frames(ws, 3)
         if ws.editor_app.asked:
-            if settled or where != "editor":
+            if (settled or where != "editor") and not full:
                 raise Bad("asked about another's %s with nothing unsaved (%s)" % (name, where))
             if r.random() < .5:
                 ws.confirm.picked(0)
@@ -634,10 +644,23 @@ class Run:
                 ws.confirm.picked(1)
                 if k == "paint":
                     want["flags"] = theirs["flags"]     # the tab's other file
+                late = full
             frames(ws, 3)
+            late = late and ws.run.project.unread
+        if full:
+            self.room.full = False
+            self.pause()
+            if self.parses({"code:": 0}) == {}:     # it waits for the Editor to be left
+                ws.editor_app.save_current()
+                frames(ws, 3)
+            if ws.run.project.unsaved or ws.run.project.unread or ws.editor_app.asked:
+                raise Bad("with room again %s is not saved, %s read" % (
+                    ws.run.project.unsaved, "not" if ws.run.project.unread else "all"))
         for t in self.tabs:
             self.tab(t)
         got = on_card(self.path)
+        if late and dict(got, **in_ram(ws)).get(k) == mine.get(k):
+            want = mine         # the new one, picked while another refused change kept it from being read: not yet kept
         differ(want, dict(got, **in_ram(ws)), "the Editor after another wrote %s (%s)" % (name, where), self.made(got))
 
     def pause(self):
@@ -701,7 +724,15 @@ class Run:
         """The bar's Undo or Redo: its press arms the idle save, as the routers do."""
         ws = self.ws
         ws.history.edit_ms = CLOCK.t
-        return getattr(ws.history, verb)()
+        p = ws.run.project
+        lit, owed, busy, why = getattr(ws.history, "can_" + verb)(), dict(p.unsaved), p.saver_busy(), ws.history._why
+        took = getattr(ws.history, verb)()
+        if p.unsaved == owed and not busy and ws.history._why == why:       # (a save refused just now darkens it)
+            if lit and not took:
+                raise Bad("%s is lit and does nothing" % verb)
+            if took and not lit and owed:
+                raise Bad("%s is dark and moves" % verb)
+        return took
 
     def leave(self, way, again=None):
         """Left by `way`, and open again in a fresh console (but for play and other), or where `again` names
@@ -747,6 +778,10 @@ class Run:
             fresh = False
         elif way == "run":              # another game, played from the home or the desk
             ws.open(cart_of(ws, "Other"))
+            if ws.confirm.open:             # no room for one more game: the Editor is not left
+                ws.confirm.cancel()
+                frames(ws, 1)
+                return
         elif way == "play":
             ws.editor_app.leave()
             frames(ws, 3)
@@ -868,6 +903,25 @@ def steps_of(seed, n, desk, full=False, same=False):
     return out
 
 
+def _told(mp, wrong):
+    """A save over an undone step that the page itself saved trusts the place
+    (`ProjectStore.stands_at`): here it is held against the page as a step
+    told is."""
+    ask = ProjectStore.stands_at
+
+    def stands_at(self, hist, step, files):
+        if hist.sure():
+            path = self.cart["path"]
+            for f, text in files:
+                if f != "manifest.json" and not f.endswith(".pcm") and moy_journal.journal_snap(path, max(
+                        [e["seq"] for e in moy_journal.journal_list(path, f)] or [0])) is not None:
+                    was = self._step_text(path, f, step)
+                    if not self._same_page(f, text, was):
+                        wrong.append("step %s of %s is not the page's" % (step, f))
+        return ask(self, hist, step, files)
+    mp.setattr(ProjectStore, "stands_at", stands_at)
+
+
 def play(steps, desk, kind, late=False):
     """None, or what went wrong."""
     root = Path(tempfile.mkdtemp(prefix="redit_"))
@@ -876,12 +930,16 @@ def play(steps, desk, kind, late=False):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ticks, "time", CLOCK)
         mp.setattr(host_app, "_seed_system_carts", moy_carts.ensure_dirs)   # the run's own carts alone
+        wrong = []
+        _told(mp, wrong)
         try:
             r = Run(root, desk, kind, Room(mp))
             moy_journal._native._save_hold(late)
             for at in steps:
                 if at[0] != "tab" or at[1] in r.tabs:
                     r.step(at)
+                if wrong:
+                    raise Bad(wrong[0])
             at = "the end"
             r.leave("home")
             at = "the undoing"

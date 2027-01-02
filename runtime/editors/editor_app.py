@@ -852,6 +852,7 @@ class EditorApp:
                                        cols=ws.code_layout.cols,
                                        rows=ws.code_layout.rows,
                                        clip=ws.clipboard)
+                ws.text.code_home = (ws.editor, ws.cart.get("path"))
                 ws.editor.read_only = self.code_read_only()
                 ws.code_layer.reset()   # fresh keyboard-edge tracker for the new editor
                 # A crash marker belongs to the FILE that raised. Marking line N
@@ -1356,7 +1357,7 @@ class EditorApp:
         if owed is not None:
             return not owed
         if tab == "code":
-            ed = ws.editor
+            ed = p.editor("code")
             if ed is None or not p.cart:
                 return True
             return (self._code_is_src(ed, _carts.source_text(p.cart, ws.text.code_file_name()))
@@ -1367,13 +1368,13 @@ class EditorApp:
         if tab == "map":
             return p._tilemap is None or not p._tilemap.dirty and _quiet(p._map_history())
         if tab == "blocks":
-            blk = getattr(ws.built("block_ui"), "blocks_ed", None)
+            blk = p.editor("blocks")
             return blk is None or not blk.dirty
         if tab == "scene":
-            se = getattr(ws.built("scene_ui"), "sceneedit", None)
+            se = p.editor("scene")
             return se is None or not se.dirty and _quiet(p._scene_history())
         if tab == "music":
-            me = getattr(ws.built("music_ui"), "musicedit", None)
+            me = p.editor("music")
             return me is None or not me.dirty and _quiet(p._music_history())
         if tab == "cards":
             # No editor core: the config IS the document. It's clean when the
@@ -1430,8 +1431,10 @@ class EditorApp:
             ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "doc"),
                               lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
         elif self._tab_was is None:     # (else `come_back` asks again)
-            self._take_files(moved, False)
-            ws.notices.notice(MOVED, MOVED_SHOWN)
+            if self._take_files(moved, False):
+                ws.notices.notice(MOVED, MOVED_SHOWN)
+            else:
+                self.say_unsaved()
 
     def _under(self, tab, moved):
         """Whether one of the `moved` files is tab `tab`'s. In Junior each is:
@@ -1450,15 +1453,13 @@ class EditorApp:
         """The tabs on the files as they are now: the `moved` ones as the
         person had them (`mine`), over what was written, which the undo
         history keeps, or as they were written. What is unsaved in another
-        file is saved."""
+        file is saved; where that is refused, those it keeps from being read
+        are read once it is not (`ProjectStore.unread`). True where the tabs
+        show all of them."""
         p, history = self.project, self.ws.history
         j = self._junior()
         p.based_anew()
         if mine:
-            for t in self.unsaved():
-                h = p.history_for(t)
-                if h is not None and self._under(t, moved):
-                    h.afresh()          # what was undone in it goes over theirs as an edit does
             rest = moved.difference(*[history.tab_files(t) or () for t in self.unsaved()])
             if p.read_only or not history.settle(wait=False):
                 pass
@@ -1470,6 +1471,8 @@ class EditorApp:
                     self._save_tabs(False)
             self.save_current()
         elif not p.read_only:
+            if not moved.isdisjoint(p.PAINT_FILES):
+                moved = moved.union(p.PAINT_FILES)      # one tab's, kept or dropped together
             history.drop_step(moved)
             p.forget(moved)
             history.settle(wait=False)      # a step undone in another file, not written yet
@@ -1480,15 +1483,20 @@ class EditorApp:
         p.saver_wait()
         if self._tab_was is not None:
             return                      # behind another cart: `come_back` reads them
-        read = history.readable(moved, p.unsaved) if p.unsaved else None
+        waits = set(p.unsaved).union(history.owed_files(), *[
+            history.tab_files(t) or () for t in self.unsaved() if mine or not self._under(t, moved)])
+        read = history.readable(moved, waits) if waits else None
         history.reload_files(read)
         self.build_tab(self.tab)        # where another window has the keys
         if j is not None:
             j.reread()
-        # one that could not be read yet is asked about when the shelf is read again
-        p.look(None if read is None else read | moved.intersection(p.unsaved))
+        known = read if read is None else read | moved.intersection(waits)
+        p.look(known)
+        left = known is not None and not moved.issubset(known)
+        p.unread = p.unread or left
         history._rerun()
         self.ws.mark_dirty()
+        return not left
 
     def offer_own(self):
         """The card a read-only project answers an edit with: it is a Moybyte

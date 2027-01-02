@@ -541,6 +541,7 @@ class BlockEditorUI:
         # kid sees the last-good program), but renders read-only + celebrates, and
         # SAVE/graduate refuse to overwrite the diverged main.py (see save_blocks).
         self.blocks_ed = BlockEditor(_blocks_mod, prog)
+        self.blocks_ed.home = ws.run.project.cart.get("path")
         self.blk_slot = 0
         self.blk_menu = None
         if self.blk_graduated:

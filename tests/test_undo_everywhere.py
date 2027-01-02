@@ -430,6 +430,39 @@ def test_an_edit_over_an_undone_step_ends_redo_at_once(tmp_path):
     assert not ws.history.redo()
 
 
+def test_a_drawing_and_a_flag_undone_to_the_first_and_redone_are_both_on_the_card(tmp_path):
+    """Two steps of one page in two files, with a save at each stop."""
+    ws = _open(tmp_path, "py", "paint")
+    _stroke(3, 9)(ws)
+    _idle(ws)
+    _flag(ws)
+    _idle(ws)
+    now = _holds(ws)
+    for press in ("undo", "redo", "undo", "redo"):
+        assert getattr(ws.history, press)() and getattr(ws.history, press)()
+        _idle(ws)
+    assert _holds(ws) == now
+    ws = _then(ws, tmp_path, "paint", "restarted")
+    assert _doc(ws, "paint").strip() == now["sprites"]
+
+
+def test_an_eraser_on_an_empty_cell_leaves_redo(tmp_path):
+    ws = _open(tmp_path, "blocks", "map")
+    _put(3, 5)(ws)
+    ws = _then(ws, tmp_path, "map", "restarted")
+    now = _holds(ws)
+    assert ws.history.undo()
+    me = ws.map_ui.mapedit
+    me.begin_edit()
+    me.erase(9, 9)
+    me.end_edit()
+    assert ws.history.can_both() == (False, True)
+    _idle(ws)
+    assert ws.history.redo()
+    _idle(ws)
+    assert _holds(ws) == now
+
+
 def test_the_arrow_of_an_undo_not_saved_yet(tmp_path):
     """All of it taken back in RAM, with the file still holding it: nothing is
     left to undo, and the arrow says so."""
@@ -453,6 +486,28 @@ def test_undo_takes_back_the_code_that_left_the_blocks(tmp_path):
     _idle(ws)
     assert not ws.cart["graduated"]
     assert not moy_carts.load(_cart(ws)["path"]).get("graduated")
+
+
+@pytest.mark.parametrize("make", ["recorded over", "deleted"])
+@pytest.mark.parametrize("when", ["autosave", "reopened", "restarted"])
+def test_a_recording_taken_back_to_the_day_before_can_be_redone(tmp_path, when, make):
+    ws = _open(tmp_path, "blocks", "music")
+    assert ws.music_ui.musicedit.add_clip(bytes([1]) * 4000, "rec")
+    _idle(ws)
+    ws = _then(ws, tmp_path, "music", "restarted")
+    was, me = _holds(ws), ws.music_ui.musicedit
+    me.view, me.sfx_idx = me.SFX_VIEW, [bool(s.clip) for s in me.bank.sfx].index(True)
+    me.delete_sound() if make == "deleted" else me.recut_clip(bytes([2]) * 3000)
+    _idle(ws)
+    now = _holds(ws)
+    assert now != was
+    assert ws.history.undo()
+    _idle(ws)
+    assert _holds(ws) == was
+    ws = _then(ws, tmp_path, "music", when)
+    assert ws.history.can_both()[1] and ws.history.redo()
+    _idle(ws)
+    assert _holds(ws) == now
 
 
 def test_a_recording_past_its_room_says_it_is_gone(tmp_path, monkeypatch):

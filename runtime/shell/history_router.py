@@ -42,6 +42,11 @@ as they were first, so Redo comes back to them. A step is shown from its texts
 written at the tab's quiet moment or before anything else is (`settle`): a card
 takes longer to write one than a press may.
 
+A change the store refused is in RAM alone, and (2) has no step of it: no walk
+goes past one (`_held_back`), and the arrow is dark till it is saved. What
+something else wrote into a file since the Editor read it is a step of (2)
+before a save goes over it (`_Step._meet`, project_store.py).
+
 ## The walk is SCOPED to the active tab's files
 
 `active_tab_files()` is the #111 owner decision: the journal walk sees only the
@@ -171,9 +176,9 @@ class HistoryRouter:
         self._new = None                    # the newest step, till another (`stepped`)
         self._going = False                 # ...is on its way to its files
         self._stand = None                  # (cart, its files, the step they stand at, those it changed) not written
-        self._why = 0                       # ...the errno the store refused it with
-        self._jb = [None, None, -1, None, None]     # _journal_both's: cart, files, journal_gen,
-                                                    # step, answer
+        self._why = 0                       # ...the errno the store refused it with, if it did
+        self._jb = [None, None, -1, None, None, None]   # _journal_both's: cart, files, journal_gen,
+                                                        # step, answer, the files refused
         # The idle-typing debounce (Stage 7 of
         # docs/history/shell_ux_technical_plan_v1.md). `edit_ms` is the ticks of
         # the last keystroke in the code editor (None = no pending edit) and is
@@ -505,7 +510,8 @@ class HistoryRouter:
         (undo, redo) of one read, kept while the cart, its files, the step and
         the journals hold. A document undone in RAM and not saved yet stands
         at the step of its History's place (`History.undone`), or past it with
-        that step behind it; one with edits not saved has nothing ahead. The
+        that step behind it; one with edits not saved has nothing ahead, and
+        one the store refused neither (`ProjectStore.waits`). The
         shared `StoreHandle` is the guard: no store, no root or no writes means
         there is no journal to walk, and a read-only project
         (`ProjectStore.read_only`) walks none."""
@@ -515,9 +521,13 @@ class HistoryRouter:
         h = ws.cart.get("h")
         if not h:
             return (False, False)
-        if ws.run.project.saver_busy():
+        p = ws.run.project
+        if p.waits(files) or self._why and self._stand is not None and hist is not None and (
+                hist.edited() or hist.walked):
+            return (False, False)
+        if p.saver_busy():
             return (True, False)        # a step on its way: the last one
-        ws.run.project.journal_follow(h)
+        p.journal_follow(h)
         at = hist.undone() if hist is not None else None
         if at is None:
             at = self.stands(h, files)
@@ -532,19 +542,37 @@ class HistoryRouter:
                     break
             else:
                 return (True, False)
-        if not (jb[0] == h and jb[1] == files and jb[2] == g and jb[3] == at):
+        held = tuple(p.unsaved)
+        if not (jb[0] == h and jb[1] == files and jb[2] == g and jb[3] == at and jb[5] == held):
             try:
                 got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files, at))
+                if held:
+                    got = tuple([can and not self._held_back(files, self.store.call(
+                        lambda redo=redo: moy_catalogue.journal_look(h, redo, files, at)))
+                        for redo, can in enumerate(got)])
             except Exception as exc:  # noqa: BLE001 -- a check failure must never crash the shell
                 print("Moybyte journal check failed:", _err_text(exc))
                 return (False, False)
-            jb[0], jb[1], jb[2], jb[3], jb[4] = h, files, g, at, got
+            jb[0], jb[1], jb[2], jb[3], jb[4], jb[5] = h, files, g, at, got, held
         u, r = jb[4]
         if hist is not None and hist.undone() is not None and hist.between():
-            u = True
+            u = not self._held_back(files, go=True)
         if hist is not None and hist.edited():
             r = False
         return (u, r)
+
+    def _held_back(self, files, moved=None, go=False):
+        """Whether a step of `files` has to wait for what the store refused,
+        which is in RAM alone (`ProjectStore.waits`): it moves one of those
+        files, or is read from the card and not from `moved`, what
+        `journal_look` said of it. `go`: it is the one saved behind their
+        document's place, which is always read (`journal_go`)."""
+        p = self.ws.run.project
+        if not p.unsaved or p.waits(files):
+            return bool(p.unsaved)
+        if go:
+            return self.readable(set(files), p.unsaved) != set(files)
+        return moved is None or p.waits(moved["files"]) or not self._in_ram(moved["texts"])
 
     def stepped(self, h, files):
         """A save put a new step of `files` in the cart `h`'s journal: what
@@ -578,6 +606,9 @@ class HistoryRouter:
         elif app is not None:       # edits of its own: the walk goes from their save
             if self.stands(h, files) is None or not app._tab_is_clean(app.tab):
                 app.save_current(finish=False)
+                ws.run.project.saver_wait()
+                if not app._tab_is_clean(app.tab):
+                    return False        # not taken, as over an undone step that has no room
         go = at is not None and not redo and hist.between()  # the state saved behind its place
         moved = self.take_step(files, redo, at, go)
         if moved is None:
@@ -597,26 +628,34 @@ class HistoryRouter:
     def take_step(self, files, redo, at=None, go=False):
         """The step behind (`redo`: ahead of) where `files` stand in the open
         cart, taken in RAM and on the screen: what `moy_catalogue.journal_undo`
-        answers, or None. `at` and `go` as `journal_undo` and `journal_go` take
+        answers, or None, as where it has to wait for a refused change
+        (`_held_back`). `at` and `go` as `journal_undo` and `journal_go` take
         them. A step its files' texts tell whole is written by `settle`, the
         files standing at it till then (`stands`); any other is written now."""
         h = self.ws.cart["h"]
-        self.ws.run.project.saver_wait()
-        self.ws.run.project.journal_follow(h)
+        p = self.ws.run.project
+        p.saver_wait()
+        p.journal_follow(h)
         if at is None:
             at = self.stands(h, files)
         try:
             moved = None if go else self.store.call(
                 lambda: moy_catalogue.journal_look(h, redo, files, at))
+            if self._held_back(files, moved, go):
+                return None
             if moved is not None and self._in_ram(moved["texts"]):
                 self.reload_files(moved["files"], moved["texts"])
                 was = self._stand
                 if was is not None and was[1] != files:
-                    self.keep_step(self.ws.run.project)     # another tab's, which the store refused
+                    self.keep_step(p)   # another tab's, which the store refused
                     was = None
                 self._stand = (h, files, moved["at"], set(moved["files"]).union(was[3] if was else ()))
+                self._why = 0
                 self.edit_ms = _ticks_ms()
                 return moved
+            if p.moved():               # by something else: neither written over nor walked from
+                self.ws.editor_app.files_moved()
+                return None
             self.settle()
             fn = moy_catalogue.journal_go if go else (
                 moy_catalogue.journal_redo if redo else moy_catalogue.journal_undo)
@@ -627,6 +666,7 @@ class HistoryRouter:
             print("Moybyte journal walk failed:", _err_text(exc))
             return None
         if moved is not None:
+            self.drop_step(set(files))      # one the store refused lies behind what it wrote now
             self.ws.run.project.look(moved["files"])
             self.reload_files(moved["files"])
         return moved
@@ -666,6 +706,13 @@ class HistoryRouter:
         p = self.ws.run.project
         p.saver_look()
         s = self._stand
+        if (s is not None and not self._going and (p.cart or {}).get("h") == s[0]
+                and p.foreign(s[3].union(s[1] or ()))):
+            self._stand = None          # never over what something else wrote since:
+            for f in s[3]:              # a save as any other, which keeps theirs a step
+                p.owe_held(f, 5)
+            self.retry()
+            s = None
         if s is not None and not self._going:
             def said(rc):
                 self._going = False
@@ -895,8 +942,8 @@ class HistoryRouter:
         editor.dirty."""
         ws = self.ws
         ed = ws.editor
-        if ed is None or not getattr(ed, "dirty", False):
-            return
+        if ed is None or not ed.dirty and not ws.run.project.unsaved:
+            return                       # (a script read again holds what was refused, and no key)
         if (ws.carts_store is None or not ws.cart
                 or not ws.cart.get("path") or not ws.can_manage):
             ed.dirty = False              # nothing persistable (embedded/non-SD) -> disarm
@@ -954,7 +1001,7 @@ class HistoryRouter:
                         return True
                     if p.make_code(CODE_FRAME_MS):
                         return True
-            if p.world_owed and not p.saver_busy():
+            if p.world_owed and not p.saver_busy() and _ticks_diff(_ticks_ms(), p.owed_ms) >= 0:
                 p.follow_world()
             if not away:
                 break

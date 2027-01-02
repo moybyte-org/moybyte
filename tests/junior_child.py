@@ -271,7 +271,7 @@ class Child:
         self.past.append(now)
         self.at += 1
         self.thinned = self.thinned or len(moy_journal.journal_list(self.path)) > 55
-        if not self.j.can_undo():
+        if self.j.can_undo() == bool(self.ws.run.project.unsaved):      # (none past what a full card refused)
             raise Wrong("one step", "an edit Undo does not know: " + self.differ(was, now))
 
     def was(self, want, what):
