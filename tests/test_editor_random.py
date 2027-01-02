@@ -216,7 +216,8 @@ def in_ram(ws):
     if p.left_blocks():                 # with code the store refused, which has yet to say so
         out["grad"] = True
     be = getattr(ws.built("block_ui"), "blocks_ed", None)
-    if be is not None and not ws.block_ui.blk_graduated and not ws.block_ui.blk_protect:
+    if be is not None and not ws.block_ui.blk_protect and (not ws.block_ui.blk_graduated
+                                                           or "blocks.json" in p.unsaved):
         out["blocks"] = _prog(be.program)
     if p.config is not None:
         out["cards"] = _cards(p.config)

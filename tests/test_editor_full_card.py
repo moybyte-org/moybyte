@@ -275,6 +275,10 @@ def test_a_block_and_then_code_a_full_card_refused_both_land(blocks_game):
     _show(ws, "code")
     _typed(ws)
     typed = ws.editor.text()
+    _quiet(ws)
+    _show(ws, "paint")
+    _show(ws, "code")
+    assert ws.editor.text() == typed, "the blocks made the code again over it"
     _show(ws, "paint")
     room.full = False
     _again(ws)
