@@ -200,13 +200,13 @@ class _Step:
                 if exc is None or isinstance(exc, Exception):
                     self._hand()
                 return False
+            self.p._step = None         # refused, it is the next save's again (`_saved`)
             if self.parts:
                 self._hand(done=True)
             elif self.marked and self.saves:
                 self._call(moy_catalogue.save_step, self.group, (), done=True)
             elif self.marked:
                 self._call(moy_catalogue.journal_done)
-            self.p._step = None
             if self.seq:
                 # an UNDO step is there to take: the bar's icons ask again (#88)
                 self.p.ws.bar_layer.invalidate()
@@ -1279,6 +1279,8 @@ class ProjectStore:
         with None the rest, tried once. True once nothing is owed."""
         if not self.code_owed():
             return True
+        if self._making is None and "blocks.json" in self.unsaved:
+            self._blocks_again()        # as the step they are: beside main.py they are none
         prog = self.cart["blocks"]
         if self._making is None or self._making[0] is not prog:
             self.fresh_next = False
@@ -1917,11 +1919,13 @@ class ProjectStore:
         store's saver, and main.py owed from here on (`make_code`)."""
         cart = self.cart
         text = text or tree_text(moy_carts.owed_program(program))
+        owe = self.owe("blocks.json", self._blocks_again)
 
         def again():
             be = self.editor("blocks")
             if be is not None:
                 be.dirty = True
+            owe()
         if not self._made_by:
             self._keep_code(cart, cart["blocks"], self._made_base)
             self._made_by = True
@@ -1933,6 +1937,16 @@ class ProjectStore:
         self.code_bad = None
         self.owed_ms = _ticks_ms()
         return not st.refused
+
+    def _blocks_again(self):
+        """The blocks the store refused, saved once more: as the open tab has
+        them by now, or as they were."""
+        be = self.editor("blocks")
+        if be is not None and be.dirty:
+            self.ws.editor_app.save_tab("blocks")
+        else:
+            self.commit_blocks(self.cart["blocks"])
+        self.saver_wait()
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
