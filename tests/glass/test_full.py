@@ -19,6 +19,11 @@ from glass import needs
 # 468 bytes, and eight holes of 2 KB are left in it before PSRAM is taken,
 # between blocks held to the end, so that no collection gives them back.
 #
+# The setting changed has its row before the memory is filled. One that has none
+# needs a larger table where the 8th, the 16th or the 32nd row took the last
+# place (native/moy_spine/moy_settings.c, reserve_row), and a full memory
+# refuses that with a MemoryError: how many a board keeps must not decide this.
+#
 # `at`: a change saved before the memory is filled, and the next one's write
 # begun that many ms after it.
 _FULL = """
@@ -29,8 +34,8 @@ def _full(at):
     def run():
         return max(r[2] for r in esp32.idf_heap_info(0x400))
     pool = moy_kernel.kpool
+    ws.system.set('zz_full', at, persist=False)
     if at:
-        ws.system.set('zz_full', at)
         ws.prefs.write_now()
     t0 = ticks_ms()
     try:
