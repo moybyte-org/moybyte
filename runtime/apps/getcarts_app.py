@@ -2282,11 +2282,11 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("moy", "Can't download now", [_ci.NET_MEMORY])
         if ph == "failed" and self._keeps():
             return ("moy", "You changed this cart", [
-                "It wasn't updated. Yours is safe.",
+                _ci.NOT_UPDATED,
                 "Keep both saves yours as a copy and gets the new one."])
         if ph == "failed":
             lines = [self.why]
-            if not self.why.endswith(_ci.OLD_OFF):
+            if self.why != _ci.NOT_UPDATED and not self.why.endswith(_ci.OLD_OFF):
                 off = self.job is not None and getattr(self.job, "took", False)
                 lines.append(_ci.OLD_OFF if off else "Nothing changed.")
             if self.why_detail:

@@ -1925,22 +1925,27 @@ static int copy_file(const char *src, const char *dst) {
     moy_vol_t a, b;
     const char *ra, *rb;
     moy_vol_file_t *fi, *fo;
-    if (moy_vol_at(src, &a, &ra) != 0 || moy_vol_open(&a, ra, MOY_VOL_READ, &fi) != 0) {
-        return 0;
+    int rc = moy_vol_at(src, &a, &ra);
+    if (rc == 0) {
+        rc = moy_vol_open(&a, ra, MOY_VOL_READ, &fi);
     }
-    int rc = moy_vol_at(dst, &b, &rb);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = moy_vol_at(dst, &b, &rb);
     if (rc == 0) {
         rc = moy_vol_open(&b, rb, MOY_VOL_WRITE, &fo);
     }
     if (rc != 0) {
         moy_vol_close(fi);
-        return rc == MOY_ENOSPC ? rc : 0;
+        return rc;
     }
     char *buf = moy_store_alloc(4096u);
     rc = buf == NULL ? MOY_ENOMEM : 0;
     while (rc == 0) {
         size_t got = 0;
-        if (moy_vol_read(fi, buf, 4096u, &got) != 0 || got == 0) {
+        rc = moy_vol_read(fi, buf, 4096u, &got);
+        if (rc != 0 || got == 0) {
             break;
         }
         rc = moy_vol_write(fo, buf, got);
@@ -1948,67 +1953,58 @@ static int copy_file(const char *src, const char *dst) {
     moy_store_free(buf, 4096u);
     moy_vol_close(fi);
     int rc2 = moy_vol_close(fo);
-    if (rc == 0) {
-        rc = rc2;
-    }
-    return rc == MOY_ENOSPC ? rc : 0;
+    return rc ? rc : rc2;
 }
 
+// What the copy of a cart leaves out of the cart's own folder; further down
+// it leaves out the store's list alone.
 static int skip(const char *name, size_t n, const char *main) {
-    static const char *const names[] = { "manifest.json", "config.json", "pmem.bin",
-                                         "cursor.json", "s" };
+    static const char *const names[] = { "manifest.json", "config.json", "pmem.bin" };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         if (strcmp(name, names[i]) == 0) {
             return 1;
         }
     }
-    return strcmp(name, main) == 0 || strncmp(name, "journal", 7) == 0 || moy_store_skip(name, n, 1);
+    return strcmp(name, main) == 0 || moy_store_skip(name, n, 0);
 }
 
-int moy_cat_copy(const char *src, const char *dst, const char *main) {
+// `main` NULL below the cart's own folder. A tree past TREE_DEPTH or
+// TREE_FOLDERS is an error here, where rmtree stops: a copy is whole.
+static int copy_tree(const char *src, const char *dst, const char *main, int depth, int *folders) {
     arena_t a;
     memset(&a, 0, sizeof a);
     lst_t l = { &a, NULL, 0, 0 };
     moy_vol_t v;
     const char *rest;
-    int rc = 0;
-    if (moy_vol_at(src, &v, &rest) != 0 || moy_vol_list(&v, rest, collect, &l) != 0) {
-        afree(&a);
-        return 0;
+    int rc = depth > TREE_DEPTH || --*folders < 0 ? MOY_EINVAL : moy_vol_at(src, &v, &rest);
+    if (rc == 0) {
+        rc = moy_vol_list(&v, rest, collect, &l);
     }
     for (size_t i = 0; i < l.len && rc == 0; i++) {
-        if (skip(l.e[i].name, l.e[i].n, main)) {
+        const ent_t *e = &l.e[i];
+        int out = main != NULL ? skip(e->name, e->n, main) : moy_store_skip(e->name, e->n, 1);
+        if (out) {
             continue;
         }
-        char *s = ajoin(&a, src, l.e[i].name), *d = ajoin(&a, dst, l.e[i].name);
+        char *s = ajoin(&a, src, e->name), *d = ajoin(&a, dst, e->name);
         if (s == NULL || d == NULL) {
             rc = MOY_ENOMEM;
-            break;
-        }
-        if (!l.e[i].dir) {
+        } else if (!e->dir) {
             rc = copy_file(s, d);
-            continue;
-        }
-        lst_t kids = { &a, NULL, 0, 0 };
-        moy_vol_t kv;
-        const char *kr;
-        if (moy_vol_at(s, &kv, &kr) != 0 || moy_vol_list(&kv, kr, collect, &kids) != 0) {
-            continue;
-        }
-        moy_fs_mkdir(d);
-        for (size_t k = 0; k < kids.len && rc == 0; k++) {
-            char *ks = ajoin(&a, s, kids.e[k].name), *kd = ajoin(&a, d, kids.e[k].name);
-            if (ks == NULL || kd == NULL) {
-                rc = MOY_ENOMEM;
-                break;
-            }
-            if (!kids.e[k].dir) {
-                rc = copy_file(ks, kd);
+        } else {
+            rc = moy_fs_mkdir(d);
+            if (rc == 0 || rc == MOY_EEXIST) {
+                rc = copy_tree(s, d, NULL, depth + 1, folders);
             }
         }
     }
     afree(&a);
-    return rc == MOY_ENOSPC ? rc : 0;
+    return rc;
+}
+
+int moy_cat_copy(const char *src, const char *dst, const char *main) {
+    int folders = TREE_FOLDERS;
+    return copy_tree(src, dst, main, 0, &folders);
 }
 
 // -- a Lua cart's scripts in load order (moy_cat.h) ----------------------------

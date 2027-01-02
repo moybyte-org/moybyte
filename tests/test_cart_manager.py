@@ -473,17 +473,15 @@ def test_the_full_store_line_says_what_to_do_and_fits_the_t_decks_notice():
     assert len(line) <= 33, line
 
 
-def test_a_copy_that_fails_for_another_reason_stays_quiet(tmp_path, monkeypatch):
-    """Only a full store is the banner: an unreadable asset is still skipped
-    (degrade-don't-throw), and an unexpected failure prints, as before."""
+def test_a_copy_that_fails_for_another_reason_says_it_did_not_work(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     target = _first_real(ws)
 
-    def _broken(cart, root):
-        raise OSError(5, "I/O error")
+    def _broken(*_a, **_k):
+        raise MemoryError()
     monkeypatch.setattr(moy_carts, "duplicate", _broken)
-    ws.carts.dup(target)
-    assert ws.notice_up is None
+    assert ws.carts.dup(target) is None
+    assert ws.notice_up == ("Can't copy", "It didn't work. Try again.", "warn")
 
 
 def test_the_store_knows_a_full_store_from_every_other_failure():

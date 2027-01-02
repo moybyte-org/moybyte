@@ -470,26 +470,29 @@ def set_graduated(cart_or_path, value=True):
 # again. The same read-modify-write as manifest_meta: every other
 # field kept, atomic.
 
-def editor_of(cart_dir):
-    """The manifest's `moybyte.editor` ("junior", "grown"), else None."""
+def _vendor_of(cart_dir):
+    """The Moybyte fields of the cart at `cart_dir`, {} where its manifest
+    does not read."""
     try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+        return vendor(json.loads(_read_recover(cart_dir + "/manifest.json")))
     except (OSError, ValueError):
-        return None
-    ven = vendor(man)
-    got = ven.get("editor")
+        return {}
+
+
+# What one field says: `ven` where the caller holds the manifest's Moybyte
+# fields already (`_kept`), else read here.
+
+def editor_of(cart_dir, ven=None):
+    """The manifest's `moybyte.editor` ("junior", "grown"), else None."""
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("editor")
     return got if isinstance(got, str) else None
 
 
-def junior_of(cart_dir):
+def junior_of(cart_dir, ven=None):
     """The manifest's Editor Junior field `moybyte.junior`
     (docs/junior_learning_2026-12.md §8.3: the hero and the challenges),
     else {}."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return {}
-    got = vendor(man).get("junior")
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("junior")
     return got if isinstance(got, dict) else {}
 
 
@@ -498,27 +501,19 @@ def junior_of(cart_dir):
 PAUSE = ("top_right", "top_left", "bottom_left", "bottom_right", "own")
 
 
-def pause_of(cart_dir):
+def pause_of(cart_dir, ven=None):
     """The manifest's `moybyte.pause`, "" where it names none of PAUSE."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return ""
-    got = vendor(man).get("pause")
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("pause")
     return got if got in PAUSE else ""
 
 
 RESTART = ("on-crash", "always")        # what `moybyte.restart` may ask (scheduler.py's RESTART POLICIES)
 
 
-def restart_of(cart_dir):
+def restart_of(cart_dir, ven=None):
     """The manifest's `moybyte.restart`, whether its service starts again
     after an end nobody asked for: "" where it names none of RESTART."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return ""
-    got = vendor(man).get("restart")
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("restart")
     return got if got in RESTART else ""
 
 
@@ -541,14 +536,10 @@ def set_junior(cart, field):
     _write_atomic(path, json.dumps(man))
 
 
-def world_of(cart_dir):
+def world_of(cart_dir, ven=None):
     """The manifest's `moybyte.world` (docs/moy_cart_api.md, "The event
     world"), else None."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return None
-    return vendor(man).get("world")
+    return (_vendor_of(cart_dir) if ven is None else ven).get("world")
 
 
 def set_editor(cart_dir, editor):
@@ -1309,7 +1300,8 @@ def _made_aside(d, fill):
     install folder and one rename puts it on the shelf, so a cut leaves no
     part of it there (cart_index.recover_steps takes what it left aside), and
     an error takes the folder with it: a cart missing its module or its main
-    is one the shelf would list and the Player could never run."""
+    is one the shelf would list and the Player could never run. One that does
+    not load once it landed goes too, as the caller is told it was not made."""
     root, folder = d.rsplit("/", 1)
     stage = _sibling_path(root, "install")
     at = stage + "/" + folder + ".new"
@@ -1325,7 +1317,11 @@ def _made_aside(d, fill):
         except OSError:
             pass
         raise
-    return load(d)
+    made = load(d)
+    if made is None:
+        _rmtree(d)
+        raise OSError(5, "the cart made does not load: " + d)
+    return made
 
 
 def _unique_dir(root, base, ns=USER_NS):
@@ -1423,13 +1419,13 @@ def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
 
 
 def _copy_cart_files(src, dst, main):
-    """Copy a cart folder's asset files (one level of subfolders -- images/,
-    scenes/, docs/) into a fresh copy, leaving out what the copy writes itself
-    or must not inherit: its manifest, config and `main`, the original's saves
-    and undo journal, thumbs/, and the crash-safety leftovers (a copied backup
-    would "recover" the source's bytes over the copy's own file, #154). An
-    unreadable entry is skipped; a store that is full raises: a copy that ran
-    out of room is not a copy. native/moy_store/moy_cat.c's moy_cat_copy."""
+    """Copy a cart folder's asset files, every folder deep, into a fresh copy,
+    leaving out what the copy writes itself or must not inherit: its manifest,
+    config and `main`, the original's saves and undo journal, thumbs/, and the
+    crash-safety leftovers (a copied backup would "recover" the source's bytes
+    over the copy's own file, #154). Any other file that does not copy raises:
+    a copy is whole or it is not there (`_made_aside` takes away what was
+    begun). native/moy_store/moy_cat.c's moy_cat_copy."""
     _native.copy_files(src, dst, main)
 
 
@@ -1453,11 +1449,13 @@ def _kept(cart):
     kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
     path = cart.get("path")
     if path:
-        editor, junior, world = editor_of(path), junior_of(path), world_of(path)
-        pause = pause_of(path)
+        # one read, and its error the copy's: none of them goes missing unsaid
+        ven = vendor(json.loads(_read_recover(path + "/manifest.json")))
+        editor, junior, world = editor_of(path, ven), junior_of(path, ven), world_of(path, ven)
+        pause = pause_of(path, ven)
         if pause:
             kept["pause"] = pause
-        restart = restart_of(path)
+        restart = restart_of(path, ven)
         if restart:
             kept["restart"] = restart
         if editor:
@@ -1508,13 +1506,9 @@ def _keep_sources(path, names):
     """A copy's manifest names its scripts in the original's load order
     (`sources`), which create() does not write."""
     mpath = path + "/manifest.json"
-    try:
-        man = json.loads(_read(mpath))
-    except (OSError, ValueError):
-        return
-    if isinstance(man, dict):
-        man["sources"] = list(names)
-        _write(mpath, json.dumps(man))
+    man = json.loads(_read(mpath))
+    man["sources"] = list(names)
+    _write(mpath, json.dumps(man))
 
 
 def _duplicate_compiled(cart, root, new_title, ns=USER_NS):
@@ -1522,10 +1516,7 @@ def _duplicate_compiled(cart, root, new_title, ns=USER_NS):
     as the bytes it is, and the rest of the folder as `_copy_cart_files` takes
     it. create() is for carts whose main is text."""
     src_path = cart["path"]
-    try:
-        man = json.loads(_read_recover(src_path + "/manifest.json"))
-    except (OSError, ValueError):
-        return None
+    man = json.loads(_read_recover(src_path + "/manifest.json"))
     title = new_title or (cart["title"] + " copy")
     d = _unique_dir(root, slug(title), ns)
     man["title"] = title

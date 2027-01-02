@@ -305,6 +305,7 @@ FULL = "There's no room left on this console."
 NO_WRITE = "Can't write to this console's storage."
 NO_LICENCE = "Its licence wasn't accepted."
 CHANGED = "The copy here has your own changes, so it stays."
+NOT_UPDATED = "It wasn't updated. Yours is safe."
 TOO_BIG_HERE = "Too big for this console's storage."
 OFF_FIRST = "Removes the old version first. Your saves stay."
 OLD_OFF = "The old version is removed. Your saves are still here."
@@ -2881,7 +2882,8 @@ class Install:
         try:
             copy()
         except Exception as exc:  # noqa: BLE001 -- no copy, and both stay as they were
-            raise InstallError(FULL if store_full(exc) else NO_WRITE, "%s: no copy: %r" % (self.folder, exc))
+            raise InstallError(FULL if store_full(exc) else NOT_UPDATED,
+                               "%s: no copy: %r" % (self.folder, exc))
         self._seen = self.in_store(lambda: _stands(self.target))
 
     def _unchanged(self):
