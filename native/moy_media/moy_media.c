@@ -907,6 +907,13 @@ static void load_drop(load_t *l) {
 }
 
 #if MOY_MEDIA_CLIENT
+// moy_httpc_read_wait, `got` of a file's `clen` bytes in: one the client says
+// stopped short only ends here, and cut_short judges it.
+static int read_wait(int h, void *p, uint32_t n, uint32_t got, uint32_t clen) {
+    int k = moy_httpc_read_wait(h, p, n, MOY_MEDIA_WAIT_MS);
+    return k == -MOY_MEDIA_EIO && got < clen ? 0 : k;
+}
+
 static int load_open(load_t *l) {
     int status = 0;
     int h = moy_httpc_init() != 0 ? -MOY_MEDIA_ENOMEM
@@ -925,7 +932,7 @@ static int load_open(load_t *l) {
     }
     int k = 1;
     while (k != 0 && l->n < sizeof(l->buf)) {
-        k = moy_httpc_read_wait(h, l->buf + l->n, sizeof(l->buf) - l->n, MOY_MEDIA_WAIT_MS);
+        k = read_wait(h, l->buf + l->n, sizeof(l->buf) - l->n, l->n, l->clen);
         if (l->unwanted || (k < 0 && k != -MOY_HTTPC_EAGAIN)) {
             return k < 0 ? -k : MOY_MEDIA_EIO;
         }
@@ -2085,7 +2092,7 @@ static int read_url(media_t *m) {
     if (room < RD_BYTES) {
         return 0;
     }
-    int k = moy_httpc_read_wait(m->h, m->rd, RD_BYTES, MOY_MEDIA_WAIT_MS);
+    int k = read_wait(m->h, m->rd, RD_BYTES, m->got, m->clen);
     if (k == -MOY_HTTPC_EAGAIN) {
         // An announcement is short, and what plays waits under it: one whose
         // connection falls silent ends. A station may be quiet, and goes on.

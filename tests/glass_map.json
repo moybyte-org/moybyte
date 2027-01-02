@@ -1382,6 +1382,12 @@
   {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "guition_p4", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
   {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "guition_s3", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
   {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "p4", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
-  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "tdeck", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"}
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "tdeck", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
+  {"test": "tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road", "board": "tdeck", "target": "glass:tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road"},
+  {"test": "tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road", "board": "guition_s3", "target": "glass:tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road"},
+  {"test": "tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road", "board": "cores3", "target": "glass:tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road"},
+  {"test": "tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road", "board": "p4", "target": "glass:tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road"},
+  {"test": "tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road", "board": "guition_p4", "target": "glass:tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road"},
+  {"test": "tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road", "board": "elecrow_p4", "target": "glass:tests/glass/test_http_cut.py::test_an_answer_cut_short_is_a_failure_on_every_road"}
  ]
 }

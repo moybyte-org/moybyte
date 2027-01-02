@@ -4,7 +4,8 @@
 #   the_scheduler_stops_a_runaway_service         a service that never yields
 #   a_lua_service_runs_on_a_task_of_its_own       Lua services, their timers and an app's every-tick
 #   an_alarm_wakes_the_screen_and_at_logs         `at` and the alarms
-#   alarm_service, rang                           an alarm of a Lua service, and when it went off
+#   alarm_service                                 an alarm of a Lua service
+#   rang                                          when it went off
 #   a_gpio_lease_loses_no_tap                     a pin's lease under a burst
 #   a_lease_runs_a_driver_and_a_crash_leaves_it_safe  a leased driver
 #   stale_handle_is_refused_loudly                a handle that outlived its thing

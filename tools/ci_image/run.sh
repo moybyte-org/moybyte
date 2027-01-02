@@ -25,7 +25,9 @@
 # It runs as the host's UID and GID (baked into the image as user `ci`), so
 # what the suite writes into the tree is the owner's. CI=true, as on a runner:
 # the checks that skip on a bench without a tool fail here as they do there.
-# Everything else in the environment is the image's, not this shell's.
+# Everything else in the environment is the image's, not this shell's, but
+# MOYBYTE_CI_CPUS=<n>, which holds the container to n cores and xdist to n
+# workers: for a machine that drives boards at the same time.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -105,6 +107,9 @@ mounts+=(-v "${VOL_VENV}:$(readlink -f "${ROOT}/.venv")" -v "${VOL_BUILD}:${ROOT
 
 tty=()
 [ -t 0 ] && [ -t 1 ] && tty=(-it)
+cpus=()
+[ -n "${MOYBYTE_CI_CPUS:-}" ] \
+  && cpus=(--cpus "${MOYBYTE_CI_CPUS}" -e "PYTEST_XDIST_AUTO_NUM_WORKERS=${MOYBYTE_CI_CPUS}")
 
 # Another image wipes both volumes: its compiler built nothing in them. The
 # venv is CI's `make setup`, re-run when pyproject.toml moves.
@@ -120,6 +125,6 @@ if [ "$(cat .venv/.ci_stamp 2>/dev/null)" != "${stamp}" ]; then
 fi
 exec "$@"'
 
-exec docker run --rm --init "${tty[@]}" --shm-size=2g \
+exec docker run --rm --init "${tty[@]}" "${cpus[@]}" --shm-size=2g \
   --user "${uid}:${gid}" -e CI=true -e CI_IMAGE="${IMAGE}" -w "${ROOT}" "${mounts[@]}" \
   "${IMAGE}" bash -c "${setup}" ci-run "$@"
