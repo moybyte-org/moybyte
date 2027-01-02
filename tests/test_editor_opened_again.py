@@ -221,6 +221,34 @@ def _make(ws, tab, n):
     T._touch(ws, tab)
 
 
+@both
+@pytest.mark.parametrize("tab", ["music", "map", "scene", "cards", "paint"])
+@pytest.mark.parametrize("what", ["undone", "made"])
+def test_what_waits_for_its_save_stands_when_another_file_is_pushed(game, desk, tab, what):
+    """Within the pause: a step just undone, or one just made."""
+    r = game(desk, "py")
+    k = {"scene": "scene:main"}.get(tab, tab)
+    r.tab(tab)
+    for n in (1, 2):
+        _make(r.ws, tab, n)
+        T.frames(r.ws, 3, 3000)
+    r.leave("home")                     # the steps are the journal's
+    r.tab(tab)
+    was = r.seen()[k]
+    if what == "undone":
+        assert r.press("undo")
+    else:
+        _make(r.ws, tab, 3)
+    T.frames(r.ws, 1)
+    now = r.seen()[k]
+    assert now != was
+    _push(r, "main.py", (Path(r.path) / "main.py").read_text() + "# theirs\n")
+    assert not r.ws.confirm.open and r.seen()[k] == now
+    r.leave("home")
+    got = T.on_card(r.path)
+    assert got[k] == now and got["code:main.py"].endswith("# theirs\n")
+
+
 def _refused(r, tab):
     """An edit in `tab` with no room left on the store; what the game is with it."""
     r.tab(tab)

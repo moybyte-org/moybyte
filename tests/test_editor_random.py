@@ -808,6 +808,8 @@ SEEDS = {"handheld": (12, 16, 20, 47, 66, 113, 115, 116, 138, 139, 3020, 3093),
          "desk": (3, 7, 8, 9, 20, 116, 122, 123, 3165)}
 # ...and runs that lost what was made after an undo, where the saver writes beside the frames.
 LATE = {"handheld": (1, 10, 12, 13, 47), "desk": (9, 25, 31)}
+# ...and runs that lost it, or what another wrote, where the game was opened again in the same console.
+SAME = {"handheld": (3, 19, 20, 21, 103, 115), "desk": (7, 10, 30, 35, 46, 56)}
 WAYS = ("home", "x", "restart", "update", "other", "run", "play", "playout", "cut")
 AGAIN = ("shelf", "projects", "other", "played", "fix")
 
@@ -913,6 +915,12 @@ def test_what_a_person_made_is_there_when_the_game_opens_again(body, seed):
 @pytest.mark.parametrize("body, seed", [(b, n) for b in LATE for n in LATE[b]])
 def test_it_is_there_with_a_boards_saver_too(body, seed):
     got = one(seed, 30, body == "desk", full=False, late=True)
+    assert got is None, got
+
+
+@pytest.mark.parametrize("body, seed", [(b, n) for b in SAME for n in SAME[b]])
+def test_it_is_there_in_the_console_it_was_left_in(body, seed):
+    got = one(seed, 30, body == "desk", full=seed >= 100, same=True)
     assert got is None, got
 
 

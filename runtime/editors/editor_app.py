@@ -1439,6 +1439,8 @@ class EditorApp:
         elif not p.read_only:
             history.drop_step(moved)
             p.forget(moved)
+            history.settle(wait=False)      # a step undone in another file, not written yet
+            p.save_again()
             for t in self.unsaved():
                 if not self._under(t, moved):
                     self.save_tab(t)
