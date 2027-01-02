@@ -199,7 +199,7 @@ def in_ram(ws):
         out["code:" + main] = moy_carts.source_text(p.cart, main)
     if ws.editor is not None and not ws.editor.read_only:
         out["code:" + ws.text.code_file_name()] = ws.editor.text()
-    if ws.paint is not None and ws.paint.sheet is p._sheet:
+    if ws.paint is not None and ws.paint.sheet is p._sheet or p._sheet is not None and "sprites.moygfx" in p.unsaved:
         out["paint"] = bytes(p._sheet.pix)
     if not p._world_later:
         out["flags"] = bytes(p._flags)
@@ -722,9 +722,9 @@ class Run:
         ws = self.ws
         ws.history.edit_ms = CLOCK.t
         p = ws.run.project
-        lit, owed, busy = getattr(ws.history, "can_" + verb)(), dict(p.unsaved), p.saver_busy()
+        lit, owed, busy, why = getattr(ws.history, "can_" + verb)(), dict(p.unsaved), p.saver_busy(), ws.history._why
         took = getattr(ws.history, verb)()
-        if p.unsaved == owed and not busy:      # (a save refused just now darkens it)
+        if p.unsaved == owed and not busy and ws.history._why == why:       # (a save refused just now darkens it)
             if lit and not took:
                 raise Bad("%s is lit and does nothing" % verb)
             if took and not lit and owed:
