@@ -681,7 +681,8 @@ class Home:
             ws.release_editor()
         self.land()
         if not keep:
-            ws.run.project.cart = None
+            if _editor_app is None or ws.run.project not in _editor_app.waiting:
+                ws.run.project.cart = None
             # #66 fragmentation fix: ns = None alone kept the world alive through
             # player.update's closure; release clears the dict in place, and the
             # collect waits for the home to stand still.

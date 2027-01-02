@@ -16,7 +16,7 @@ from pathlib import Path
 
 import runtime  # noqa: F401  (registers the host's moy_ui)
 import moy_ui
-from runtime import iconsets, theme_editor, ui_draw
+from runtime import iconsets, theme_editor, ticks, ui_draw
 from ws_helpers import build_desktop_ws, build_ws
 
 
@@ -180,3 +180,22 @@ def test_the_desk_shows_config_alone(tmp_path):
     ws.wm.close_window_kind("menu")
     d = json.loads((_package(ws) / "theme.json").read_text())
     assert d["colors"]["dark"]["panel"] == 0
+
+
+def test_the_theme_is_saved_while_another_window_has_the_keys(tmp_path):
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, font_scale=1)
+    ws.home.open_desk()
+    ws.open_appearance()
+    _frames(ws)
+    _open(ws)
+    _frames(ws)
+    doc = ws.editor_app.theme
+    d = json.loads(doc.ed.text())
+    d["colors"]["dark"]["panel"] = 0
+    doc.ed.set_text(json.dumps(d, indent=2))
+    doc.ed.dirty = True
+    ws.history.edit_ms = ticks._ticks_ms() - 9999
+    ws.open_settings()
+    _frames(ws)
+    assert ws.wm.input_kind() != "menu" and ws.editor_app.theme is doc
+    assert json.loads((_package(ws) / "theme.json").read_text())["colors"]["dark"]["panel"] == 0

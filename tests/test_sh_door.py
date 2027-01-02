@@ -852,7 +852,10 @@ class Carts:
     def rehydrate(self, cart):
         return cart
 
-    def reslim(self, cart):
+    def borrow(self, cart):
+        return False
+
+    def give_back(self, cart, slim):
         pass
 
 

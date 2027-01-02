@@ -98,9 +98,9 @@ def _unasked(ws, cart):
     if consent is None:
         return False
     carts = ws.carts
-    full = carts.rehydrate(cart)            # the shelf holds it slim: its manifest whole, as a start reads it
-    carts.reslim(cart)
-    return app_perms.asks_first(full, consent.get(app_perms.app_id(full)))
+    slim = carts.borrow(cart)               # its manifest whole, as a start reads it
+    carts.give_back(cart, slim)
+    return app_perms.asks_first(cart, consent.get(app_perms.app_id(cart)))
 
 
 def _ram(name):

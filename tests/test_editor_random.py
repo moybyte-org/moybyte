@@ -1,14 +1,17 @@
 """A random person in the Editor: seeded edits over its tabs, left by a random
-way, the game opened again on a fresh console, and every file and every tab
-compared with what the person saw; at the end everything undone, back to the
-start. On a handheld and on a desk. A failing run is shrunk to the shortest
-steps that fail the same way.
+way, the game opened again on a fresh console or, with `--same`, in the one it
+was left in, and every file and every tab compared with what the person saw; at
+the end everything undone, back to the start. On a handheld and on a desk. A
+failing run is shrunk to the shortest steps that fail the same way.
 
 The tests play a few fixed seeds. More of them, by hand:
 
-    .venv/bin/python tests/test_editor_random.py [--desk] [--full] [--seed N] [--runs N] [--steps N] [--one SEED]
+    .venv/bin/python tests/test_editor_random.py [--desk] [--full] [--late] [--same] [--seed N] [--runs N] [--steps N] [--one SEED]
 
-`--full`: the store runs out of room now and then, and has it again.
+`--full`: the store runs out of room now and then, and has it again. `--late`:
+the saver writes beside the frames. `--same`: no restart between two openings,
+every way in, the keys elsewhere on the desk, and another's writes of the
+game's files.
 """
 
 import argparse
@@ -384,7 +387,7 @@ EDITS = {"code": edit_code, "paint": edit_paint, "map": edit_map, "scene": edit_
 
 
 class Run:
-    was_full = False
+    was_full = pushed = named = False
 
     def __init__(self, root, desk, kind, room):
         self.root, self.desk, self.kind, self.room = root, desk, kind, room
@@ -398,9 +401,26 @@ class Run:
         self.other = files(root)
 
     # -- the verbs
-    def open(self):
+    def open(self, how="shelf"):
+        """The game in the Editor, by the way in `how`."""
         ws = self.ws
-        ws.open_in_editor(cart_of(ws))
+        cart = cart_of(ws)
+        if how == "projects" and self.desk:
+            ws.home.open_projects()
+            frames(ws, 2)
+        elif how == "other":
+            ws.open_in_editor(cart_of(ws, "Other"))
+            frames(ws, 2)
+        elif how in ("played", "fix"):          # run first; `fix`: the pause card's Edit takes the run's own game
+            ws.open(cart)
+            frames(ws, 3)
+            if how == "fix":
+                cart = ws.cart or cart
+                ws.spine.exit_to_caller()
+            else:
+                ws.home.go_home()
+            frames(ws, 2)
+        ws.open_in_editor(cart)
         frames(ws, 3)
         if ws.cart is None or ws.editor_app.project is None:
             raise Bad("the Editor did not open the game")
@@ -463,9 +483,10 @@ class Run:
                 ws.text.open_code_file(names[s[1] % len(names)])
                 frames(ws, 1)
         elif op == "sync":              # the shelf read again: nothing of its own is taken for another's
+            up = ws.notice_up
             ws.carts.synced()
             frames(ws, 1)
-            if ws.confirm.open or app.asked or "changed" in str(ws.notice_up):
+            if ws.confirm.open or app.asked or ws.notice_up is not up and "changed" in str(ws.notice_up):
                 raise Bad("the Editor takes its own save for somebody else's: %s" % (ws.notice_up,))
         elif op == "beside" and self.desk:
             # another game opened in front of the Editor, looked at, and the Editor's window pressed
@@ -481,8 +502,143 @@ class Run:
         elif op == "full":
             self.room.full = bool(s[1])
             self.was_full = True
+        elif op == "away" and self.desk:
+            self.away(s[1], s[2])
+        elif op == "push":
+            self.push(s[1])
         elif op == "leave":
-            self.leave(s[1])
+            self.leave(*s[1:])
+
+    def away(self, how, seed):
+        """An edit, and the keys go elsewhere on the desk: the pause saves it all the same."""
+        ws, app = self.ws, self.ws.editor_app
+        if how == "game":
+            app.leave()
+            frames(ws, 3)
+            ws.wm.move_focus("menu")
+            frames(ws, 1)
+        if app.tab in EDITS:
+            EDITS[app.tab](ws, random.Random(seed))
+        frames(ws, 1)
+        want = self.parses(self.seen())
+        {"game": lambda: ws.wm.move_focus("desktop"), "settings": ws.open_settings,
+         "projects": ws.home.open_projects}[how]()
+        self.pause()
+        got = on_card(self.path)
+        if not self.was_full:
+            differ(want, got, "the files, the keys with %s" % how, self.made(got))
+        ws.wm.move_focus("menu")
+        frames(ws, 2)
+
+    def push(self, seed):
+        """Another writes a file of the game (a cable, the page): after the pause, or while an edit or an undo
+        waits for its save. One in the same file is asked about, and either answer is given."""
+        ws, r = self.ws, random.Random(seed)
+        if self.room.full:
+            return
+        settled = r.random() < .5
+        if settled:
+            ws.editor_app.save_current()
+            frames(ws, 2)
+        elif r.random() < .5:
+            self.press("undo")
+            frames(ws, 1)
+        want, d = self.seen(), Path(self.path)
+        names = [n for n in ("sprites.moygfx", "map.moymap", "main.lua") if (d / n).exists()]
+        if self.kind == "py":
+            names.append("main.py")
+        name = r.choice(names + ["manifest.json"])
+        f, k = d / name, None
+        if name == "manifest.json":
+            man = json.loads(f.read_text())
+            man["title"] = "Table %d" % r.randrange(90, 99)
+            new, k = json.dumps(man), "title"
+        elif name.startswith("main"):
+            new = f.read_text() + ("--" if name == "main.lua" else "#") + " theirs %d\n" % r.randrange(99)
+            k = "code:" + name
+        else:
+            new = f.read_text()
+            rows = new.find("\n")          # (the first line is what the file is)
+            at = r.choice([i for i, c in enumerate(new) if c in "0123456789abcdef" and i > rows] or [None])
+            if at is None:
+                return                  # cleared
+            new = new[:at] + ("1" if new[at] != "1" else "2") + new[at + 1:]
+            k = "paint" if name[0] == "s" else "map"
+        where = r.choice(("editor", "editor", "home", "played") + (("beside",) if self.desk else ()))
+        if where in ("home", "played"):
+            ws.home.go_home()
+        if where == "played":
+            ws.open(cart_of(ws))
+        elif where == "beside":
+            ws.open(cart_of(ws, "Other"))
+        frames(ws, 3)
+        if ws.confirm.open:                 # no room for one more game
+            ws.confirm.cancel()
+            frames(ws, 1)
+        f.write_text(new)
+        t = _time.time_ns() + 2 * 10 ** 9 + seed
+        os.utime(f, ns=(t, t))
+        ws.carts.synced([d.name])
+        frames(ws, 2)
+        theirs, mine = on_card(self.path), want
+        if k == "title" and ws.run.project.meta_owed:
+            return
+        want = dict(want)
+        want[k] = theirs[k]
+        self.pushed = True
+        self.named = self.named or k == "title"
+        if where == "played":
+            cart = ws.cart
+            ws.spine.exit_to_caller()
+            frames(ws, 1)
+            ws.open_in_editor(cart)
+        elif where == "home":
+            ws.open_in_editor(cart_of(ws))
+        elif where == "beside":
+            ws.wm.move_focus("menu")
+            frames(ws, 1)
+            if ws.confirm.open:
+                ws.confirm.cancel()
+            if r.random() < .5 or ws.editor_app.strayed():      # its window closed, and the game opened again
+                ws.wm.close_window_kind("menu")
+                ws.open_in_editor(cart_of(ws))
+        frames(ws, 3)
+        if ws.editor_app.asked:
+            if settled or where != "editor":
+                raise Bad("asked about another's %s with nothing unsaved (%s)" % (name, where))
+            if r.random() < .5:
+                ws.confirm.picked(0)
+                want = mine
+            else:
+                ws.confirm.picked(1)
+                if k == "paint":
+                    want["flags"] = theirs["flags"]     # the tab's other file
+            frames(ws, 3)
+        for t in self.tabs:
+            self.tab(t)
+        got = on_card(self.path)
+        differ(want, dict(got, **in_ram(ws)), "the Editor after another wrote %s (%s)" % (name, where), self.made(got))
+
+    def pause(self):
+        """What the idle save is given to write in."""
+        ws = self.ws
+        frames(ws, 2, 3000)
+        frames(ws, 3, 400)
+        frames(ws, 20, 100)
+        if self.was_full:               # a refused save waits a minute at the most
+            frames(ws, 140, 1000)
+
+    def parses(self, want):
+        """`want` but for the code that does not parse, which waits in RAM by design (#154)."""
+        ws = self.ws
+        ed = ws.editor
+        if ed is not None and not ws.carts_store.runtime_compile_check(ws.cart, ed.text())[0]:
+            want = {k: v for k, v in want.items() if not k.startswith("code:")}
+        return want
+
+    def made(self, got):
+        """What the files say that the person did not: the code the blocks make."""
+        return ("grad",) + (("code:main.py",) if self.kind == "blocks" and not got["grad"] else ())
 
     def walk(self, op, n):
         """Undo or redo, `n` of them, and the same back: what it gives is what was, and no other tab moves."""
@@ -504,6 +660,8 @@ class Run:
         # edits no save had seen are one step once an undo went past them: back is as far as `was`
         mine = {k: v for k, v in was.items() if k.startswith(own) and k != "grad"
                 and not (k.startswith("code:") and self.kind == "blocks")}
+        if self.named:                  # (the history has no step of the name another gave)
+            mine.pop("title", None)
         came = 0
         for _ in range(went):
             if all(self.seen().get(k) == v for k, v in mine.items()):
@@ -524,12 +682,14 @@ class Run:
         ws.history.edit_ms = CLOCK.t
         return getattr(ws.history, verb)()
 
-    def leave(self, way):
-        """Left by `way`, and open again in a fresh console (but for play, other, home and x: in this one too)."""
+    def leave(self, way, again=None):
+        """Left by `way`, and open again in a fresh console (but for play and other), or where `again` names
+        a way in, in this one."""
         ws = self.ws
         want = self.seen()
-        fresh = True
-        if self.room.full:
+        fresh = again is None or way in ("restart", "update", "cut")
+        waits = self.room.full and not fresh and way != "play"      # the console holds what the store refused
+        if self.room.full and not waits:
             if way == "restart":        # a restart with no room asks, where anything waits
                 card = on_card(self.path)
                 left = ws.keep_everything()
@@ -575,16 +735,10 @@ class Run:
             frames(ws, 3)
             ws.home.go_home()
         elif way == "cut":              # the power, after the idle save had its time
-            ed = ws.editor              # code that does not parse waits in RAM by design (#154)
-            if ed is not None and not ws.carts_store.runtime_compile_check(ws.cart, ed.text())[0]:
-                want = {k: v for k, v in want.items() if not k.startswith("code:")}
-            frames(ws, 2, 3000)
-            frames(ws, 3, 400)
-            frames(ws, 20, 100)
-            if self.was_full:           # a refused save waits a minute at the most
-                frames(ws, 140, 1000)
+            want = self.parses(want)
+            self.pause()
         frames(ws, 2)
-        held = [] if way in ("cut", "run") else ws.editor_app.unsaved()
+        held = [] if waits or way in ("cut", "run") else ws.editor_app.unsaved()
         if way == "play" and ws.cart_error and held == ["cards"]:
             held = []       # what a game that stopped at its start was given is saved as the Editor is left
         if held == ["blocks"] and self.was_full and on_card(self.path)["grad"]:
@@ -604,9 +758,10 @@ class Run:
             differ(want, self.seen(), "back from Play")
             return
         got = on_card(self.path)
-        skip = ("grad",) + (("code:main.py",) if self.kind == "blocks" and not got["grad"] else ())
-        differ(want, got, "the files after %s" % way, skip)
-        if len(skip) > 1 and way != "cut":
+        skip = self.made(got)
+        if not waits:
+            differ(want, got, "the files after %s" % way, skip)
+        if not waits and len(skip) > 1 and way != "cut":
             if not B.source_roundtrips(moy_carts.load(str(self.path))["blocks"], got["code:main.py"] or ""):
                 raise Bad("main.py is not what the blocks make, after %s" % way)
         if files(self.root) != self.other:
@@ -617,11 +772,12 @@ class Run:
             self.other = b
         if fresh:
             self.ws = ws = boot(self.root, self.desk)
-        self.open()
+        self.open("shelf" if fresh or again is None else again)
         for t in self.tabs:
             self.tab(t)
         frames(ws, 2)
-        differ(want, dict(on_card(self.path), **in_ram(self.ws)), "open again after %s" % way, skip)
+        differ(want, dict(on_card(self.path), **in_ram(self.ws)),
+               "open again after %s%s" % (way, "" if fresh or again is None else " in the same console, by " + again), skip)
 
     def unwind(self):
         """Every tab undone to its floor: the start, in every file."""
@@ -638,6 +794,8 @@ class Run:
                 frames(self.ws, 1)
         self.leave("home")
         end = on_card(self.path)
+        if self.pushed:
+            return                      # (its history begins at what another wrote)
         skip = [k for k in end if k.startswith("scene:") and k != "scene:main"]
         differ(self.start, end, "undone to the start", skip + ["grad"])
 
@@ -650,11 +808,14 @@ SEEDS = {"handheld": (12, 16, 20, 47, 66, 113, 115, 116, 138, 139, 3020, 3093),
          "desk": (3, 7, 8, 9, 20, 116, 122, 123, 3165)}
 # ...and runs that lost what was made after an undo, where the saver writes beside the frames.
 LATE = {"handheld": (1, 10, 12, 13, 47), "desk": (9, 25, 31)}
+# ...and runs that lost it, or what another wrote, where the game was opened again in the same console.
+SAME = {"handheld": (3, 19, 20, 21, 103, 115), "desk": (7, 10, 30, 35, 46, 56)}
 WAYS = ("home", "x", "restart", "update", "other", "run", "play", "playout", "cut")
+AGAIN = ("shelf", "projects", "other", "played", "fix")
 
 
-def steps_of(seed, n, desk, full=False):
-    r = random.Random(seed)
+def steps_of(seed, n, desk, full=False, same=False):
+    r, q = random.Random(seed), random.Random(-seed)
     out = []
     for _ in range(n):
         k = r.random()
@@ -673,7 +834,15 @@ def steps_of(seed, n, desk, full=False):
         elif k < .9:
             out.append(("beside", r.randrange(2)) if desk and r.random() < .3 else ("wait",))
         else:
-            out.append(("leave", r.choice(WAYS)))
+            out.append(("leave", r.choice(WAYS)) + ((q.choice(AGAIN),) if same else ()))
+        if same and out[-1][0] == "leave" and q.random() < .5:
+            # a step of the day before taken back, and something else made in its place
+            t = q.choice(TABS)
+            out += [("tab", t), ("undo", q.randrange(1, 4)), ("edit", q.randrange(1 << 30)),
+                    ("leave", q.choice(("home", "x", "other", "run")), q.choice(AGAIN))]
+        if same and q.random() < .1:
+            out.append(("away", q.choice(("game", "settings", "projects")), q.randrange(1 << 30))
+                       if desk and q.random() < .6 else ("push", q.randrange(1 << 30)))
     return out
 
 
@@ -726,10 +895,10 @@ def shrink(steps, why, desk, kind, late=False, budget=120):
     return steps, why
 
 
-def one(seed, n, desk, full, late=False):
+def one(seed, n, desk, full, late=False, same=False):
     """None, or what the run of `seed` found, shrunk."""
     kind = KINDS[seed % len(KINDS)]
-    steps = steps_of(seed, n, desk, full)
+    steps = steps_of(seed, n, desk, full, same)
     why = play(steps, desk, kind, late)
     if why is None:
         return None
@@ -749,11 +918,18 @@ def test_it_is_there_with_a_boards_saver_too(body, seed):
     assert got is None, got
 
 
+@pytest.mark.parametrize("body, seed", [(b, n) for b in SAME for n in SAME[b]])
+def test_it_is_there_in_the_console_it_was_left_in(body, seed):
+    got = one(seed, 30, body == "desk", full=seed >= 100, same=True)
+    assert got is None, got
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     a.add_argument("--desk", action="store_true")
     a.add_argument("--full", action="store_true", help="the store runs out of room now and then")
     a.add_argument("--late", action="store_true", help="the saver writes beside the frames, as on a board")
+    a.add_argument("--same", action="store_true", help="opened again with no restart between")
     a.add_argument("--seed", type=int, default=1, help="the first")
     a.add_argument("--runs", type=int, default=20)
     a.add_argument("--steps", type=int, default=30)
@@ -763,7 +939,7 @@ def main():
     bad, t = 0, _time.time()
     for seed in seeds:
         with contextlib.redirect_stdout(io.StringIO()):
-            got = one(seed, o.steps, o.desk, o.full, o.late)
+            got = one(seed, o.steps, o.desk, o.full, o.late, o.same)
         if got is not None:
             bad += 1
             print(got, flush=True)

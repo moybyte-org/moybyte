@@ -1556,7 +1556,7 @@ class Wallpaper:
             # #66 live-set diet: the slimmed cart rehydrates for this compile
             # (src/sheet bake into the preview ns), then re-slims -- the same
             # dance the look's `_show_wallpaper` does for the backdrop compile.
-            ws.carts.rehydrate(cart)
+            slim = ws.carts.borrow(cart)
             pv_run = self._pv_run
             if pv_run is not None:
                 self._pv_run = None
@@ -1566,8 +1566,7 @@ class Wallpaper:
                 ns, hosted = self._load(cart, pv, "wallpaper_pv", "<wallpaper-preview>",
                                         self._preview_quiet() if glass else None)
             finally:
-                if cart is not ws.run.fat_cart:
-                    ws.carts.reslim(cart)
+                ws.carts.give_back(cart, slim)
             self._pv_ns = ns
             self._pv_run = hosted
             if hosted is not None:
@@ -1608,12 +1607,11 @@ class Wallpaper:
         src = moy_carts.src_of(cart)
         if src is None:
             ws = self.ws
+            slim = ws.carts.borrow(cart)
             try:
-                ws.carts.rehydrate(cart)
                 src = moy_carts.source_text(cart)
             finally:
-                if cart is not ws.run.fat_cart:
-                    ws.carts.reslim(cart)
+                ws.carts.give_back(cart, slim)
         if src and cart.get("glass"):
             src = src + repr(self._preview_quiet())
         return text_sig(src) if src else None

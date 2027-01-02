@@ -1096,14 +1096,14 @@ class ProjectStore:
     def moved(self):
         """The cart's files something else wrote, added or took away since
         `look`: an update, a push over the cable, the computer that had the
-        card."""
+        card. None where nobody can tell."""
         if self._seen is None:
-            return set()
+            return None
         self.saver_wait()
         try:
             now = self.ws.with_sd(self._stats)
         except OSError:
-            return set()
+            return None
         was = self._seen
         return set(f for f in set(now) | set(was) if now.get(f) != was.get(f))
 
@@ -1239,7 +1239,7 @@ class ProjectStore:
         if self._based is not None:
             self._based[1].discard("main.py")       # changed with no entry of its own
         o = _Out(_Step(self), _group(), lambda _o, _s, rc: self._code_refused(prog, rc) if rc
-                 else self.look([r[0] for r in rows]))
+                 else self.now_saved([r[0] for r in rows]))
         ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], o.group, rows))
         _OUT.append(o)
         self.saver_look()
