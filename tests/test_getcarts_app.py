@@ -225,7 +225,8 @@ def test_an_update_to_a_cart_somebody_changed_offers_to_keep_both(tmp_path, monk
         monkeypatch.setattr(moy_catalogue, "duplicate", full)
     app._press("KEEP BOTH" if answer == "no room" else answer)
     if answer == "no room":
-        assert app.phase == "failed" and app.why == ci.FULL and app._current_verbs() == ("OK",)
+        until("failed")
+        assert app.why == ci.FULL and app._current_verbs() == ("OK",)
         assert (here / "main.lua").read_text() == "-- mine\n"
         return
     until("done" if answer == "KEEP BOTH" else "cart")
@@ -237,6 +238,69 @@ def test_an_update_to_a_cart_somebody_changed_offers_to_keep_both(tmp_path, monk
     assert (here / "main.lua").read_bytes() == b"-- version 2\n"
     assert (here / "pmem.bin").read_bytes() == b"saves"
     assert ci.load_record(root)["rock.moy"]["version"] == 2
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_keep_both_makes_one_copy_however_often_the_download_fails(tmp_path, monkeypatch, over):
+    """A try that ends before the old copy goes changes nothing, as its page
+    says; `over`, the store has no room for both and the old one goes first."""
+    from runtime import cart_index as ci
+    from test_cart_store import PartNet
+    files = lambda v: {"main.lua": b"-- version %d\n" % v, "manifest.json": json.dumps(
+        {"format": "moy-1", "title": "Rock Run", "runtime": "lua", "main": "main.lua", "type": "game"}).encode()}
+    new, old = (Repo("https://mit.example/carts", "Test carts") for _ in range(2))
+    new.add("rock", name="Rock Run", version=2, runtime="lua", files=files(2))
+    old.add("rock", name="Rock Run", version=1, runtime="lua", files=files(1))
+    root = str(tmp_path / "carts").replace("\\", "/")
+    net = PartNet(new.routes())
+    ws, app = _ws(tmp_path, net, [new.url("index.json")])
+    cart = ci.parse_index(old.index(), old.url("index.json"))[0]
+    job = ci.Install(cart, ci.plan(cart), MemNet(old.routes()), root, lambda fn: fn())
+    while job.step():
+        pass
+    here = tmp_path / "carts" / "rock.moy"
+    (here / "main.lua").write_text("-- mine\n")
+    ws.carts.rescan()
+    _open(ws, app)
+    app._tap_row(app.index("rock.moy"))
+    _frames(ws)
+
+    def until(*phases):
+        for _ in range(400):
+            _frames(ws, 1)
+            if app.phase in phases:
+                return
+        raise AssertionError(app.phase)
+
+    def both():
+        app.cur["plan"]["over"] = over
+        app._press("KEEP BOTH")
+        assert app.phase != "failed"
+
+    def copies():
+        return [(Path(c["path"]) / "main.lua").read_text() for c in ws.carts.all
+                if c["title"].startswith("Rock Run") and not c["path"].endswith("rock.moy")]
+    whole = dict(net.routes)
+    for _ in range(2):
+        app._press("UPDATE")
+        until("failed")
+        assert app._keeps()
+        for url in list(net.routes):
+            if url.endswith(".zip"):
+                del net.routes[url]
+        both()
+        until("failed")
+        assert not app._keeps() and "Nothing changed." in app._empty_words()[2]
+        assert copies() == [] and (here / "main.lua").read_text() == "-- mine\n"
+        net.routes.update(whole)
+        app._press("OK")
+        _frames(ws)
+    app._press("UPDATE")
+    until("failed")
+    both()
+    until("done")
+    assert app.job.took == over
+    assert copies() == ["-- mine\n"] and (here / "main.lua").read_bytes() == b"-- version 2\n"
 
 
 @pytest.mark.parametrize("tab", ["code", "paint"])

@@ -746,7 +746,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._tail = None             # (steps, then, failed): a landing's or a removal's, a frame a step
         self._sweep = None            # what install/ holds going, a store op a frame, no key held
         self.why = ""                 # the CAN'T GET THIS CART page's reason
-        self._copied = False          # the person's copy is a cart of its own by now (`Keep both`)
+        self._both = False            # the person's copy becomes a cart of its own (`Keep both`)
         self.why_detail = None        # ...and its cause exact, under it
         self.toast = None             # (text, icon, until ms): a passing message
         self.thumbs = {}              # cover sha256 -> True once the engine holds it, False: failed
@@ -1492,22 +1492,16 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         elif ph in _AWAY:
             self._check()
         elif verb == "KEEP BOTH":
-            try:
-                _pkg.keep_copy(self._inst, self.cur["cart"]["folder"])
-            except Exception as exc:  # noqa: BLE001 -- no copy, and both stay as they were
-                _ci._log("no copy: %r" % (exc,))
-                self._fail(_ci.FULL if _ci.store_full(exc) else _ci.NO_WRITE)
-                return
-            self._start(copied=True)
+            self._start(both=True)
         elif ph == "failed":
             self._go("cart" if self.cur is not None else "list")
             if self.cur is not None:
                 self._focus_go()
 
-    def _start(self, copied=False):
+    def _start(self, both=False):
         if self.blocker(self.cur) is not None:
             return
-        self._copied = copied
+        self._both = both
         self.job = None
         self.accepted = []
         self.supplied = {}
@@ -1690,11 +1684,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         mem = self._inst.memory()
         keep = "store" if (arc and mem is not None
                            and mem[1] < ARCHIVE_RAM_SHARE * arc) else "ram"
+        folder = row["cart"]["folder"]
         self.job = _ci.Install(row["cart"], row["plan"], self._inst.net(),
                                self._inst.root(), self._inst.op, self.accepted,
                                archive=keep, supplied=self.supplied,
                                keep=self._inst.keep(), ask=self._ask, vouch=_pkg.vouch,
-                               copied=self._copied)
+                               copy=(lambda: _pkg.keep_copy(self._inst, folder)) if self._both else None)
         self._go("getting")
         self.armed = True
 

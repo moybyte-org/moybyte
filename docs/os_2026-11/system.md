@@ -785,6 +785,6 @@ first** (2026-12-31), on every store alike: a CoreS3's internal one has 6.2 MB
 and Retro takes 2.8. `cart_index.make_room` says where that is so (`over`),
 the cart's page says it before Update, and `cart_index.py`'s module docstring
 has the order: what can be checked is checked while the old copy stands, a
-copy with a person's changes stays (Get Carts offers Keep both, which first
-makes it a cart of its own), and the saves and an edited config wait in
+copy with a person's changes stays (Get Carts offers Keep both, which makes
+it a cart of its own just before it goes), and the saves and an edited config wait in
 `install/<folder>.kept` through a cut until the cart is there again.

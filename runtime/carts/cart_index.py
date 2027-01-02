@@ -2624,8 +2624,9 @@ class Install:
     comes, whether or not anybody is still stepping it.
 
     An update finds a person's changes in the copy here (`_unchanged`) and
-    ends, CHANGED, with that copy as it was: `copied` says that it is kept as
-    a cart of its own by now, and may go.
+    ends, CHANGED, with that copy as it was, but where a `copy()` is given:
+    it makes that one a cart of its own, once all that can fail before the old
+    copy goes is behind, so a download that stops leaves no second cart.
 
     With the plan's `over` the copy here goes before the download (the module
     docstring): `took` is True from the moment it is off, and a job that ends
@@ -2635,7 +2636,7 @@ class Install:
 
     def __init__(self, cart, p, net, root, session, accepted=(), chunk=None,
                  step_ms=None, archive="ram", supplied=None, keep=None, ask=None,
-                 read=None, vouch=None, copied=False):
+                 read=None, vouch=None, copy=None):
         self.cart = cart
         self.ask, self.vouch = ask, vouch
         self.asking = None
@@ -2681,7 +2682,7 @@ class Install:
         self.over = bool(p.get("over")) and self.keep is None
         self.taking = False               # the copy here being taken off, a store op a step
         self.took = False                 # it is off
-        self._copied = copied             # the copy here is kept as another cart already
+        self._copy = copy                 # makes the copy here another cart, as it is about to go
         self._seen = None                 # where its undo history stood as the copy here was looked at
         self._ahead = 0                   # the new manifest is in: 1 to ask about, 2 agreed to
         self._agreed = None
@@ -2743,6 +2744,7 @@ class Install:
                         if self._ahead == 1 and self._ask_ahead():
                             return True
                         self._ahead = 0
+                        self._keep_copy()
                         self.taking = True
                         self._steps, self._then = self._take_off(), self._off
                         return True
@@ -2757,6 +2759,7 @@ class Install:
                             if lines is not None and lines != self._agreed:
                                 self.asking = lines
                                 return True
+                        self._keep_copy()
                         if self._seen is not None and self._seen != self.in_store(
                                 lambda: _stands(self.target)):
                             self._steps, self._then = self._unchanged(), self._commit
@@ -2865,12 +2868,21 @@ class Install:
         self._steps = self._ready()
 
     def _ready(self):
-        if self._copied:
-            self._seen = _stands(self.target)
-        elif _exists(self.target):
+        if self._copy is None and _exists(self.target):
             yield from self._unchanged()
             yield
         yield from self._fresh()
+
+    def _keep_copy(self):
+        """The copy here made a cart of its own (`copy`), as it stands now."""
+        copy, self._copy = self._copy, None
+        if copy is None:
+            return
+        try:
+            copy()
+        except Exception as exc:  # noqa: BLE001 -- no copy, and both stay as they were
+            raise InstallError(FULL if store_full(exc) else NO_WRITE, "%s: no copy: %r" % (self.folder, exc))
+        self._seen = self.in_store(lambda: _stands(self.target))
 
     def _unchanged(self):
         """The copy here holds nothing a person made, a piece of a file a step:
