@@ -688,13 +688,18 @@ class HistoryRouter:
 
     def _follow_blocks(self, cart):
         """The files brought back may hold code the blocks made before the event
-        world was, or after: the manifest follows it (moy_carts.follow_blocks)."""
+        world was, or after: the manifest follows it (moy_carts.follow_blocks).
+        Code of blocks undone since is made of the ones there are."""
+        p = self.ws.run.project
         if (cart.get("blocks") is None or cart.get("graduated")
-                or self.ws.run.project.read_only or not self.ws.carts.writable(cart)):
+                or p.read_only or not self.ws.carts.writable(cart)):
+            return
+        if p.code_strayed(cart):
+            cart["blocks"]["owed"] = 1
             return
         try:
             if self.store.call(lambda: moy_carts.follow_blocks(cart)):
-                self.ws.run.project.look(("manifest.json",))
+                p.look(("manifest.json",))
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 

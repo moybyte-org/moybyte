@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from blocks_helpers import go_to_insert
-from runtime import host_app, moy_carts, moy_catalogue, moy_journal
+from runtime import blocks, host_app, moy_carts, moy_catalogue, moy_journal
 from runtime.editors_scene import SceneEditor
 from runtime.project_store import ProjectStore
 
@@ -869,6 +869,46 @@ def test_a_long_undo_in_paint_leaves_the_map_alone(tmp_path):
     ws.home.go_home()
     _frames(ws)
     assert n > 30 and _holds(ws)["map"] == file
+
+
+def test_undo_past_two_stays_in_code_gives_the_code_of_the_blocks_shown(tmp_path):
+    """A block, a line of code, both undone in Blocks, a line of code again:
+    Undo to its end shows the blocks as they came, and the game's code is
+    theirs, so that it opens as a game of blocks again."""
+    ws = _open(tmp_path, "blocks", "blocks")
+    came = _doc(ws, "blocks")
+
+    def line():
+        _show(ws, "code")
+        ws.editor.goto_row(0, 0)
+        ws.editor.insert("x = 1\n")
+        _type(ws)
+        _save(ws)
+
+    def undone():
+        _show(ws, "blocks")
+        for _ in range(20):
+            if not ws.history.undo():
+                break
+            _frames(ws)
+        _save(ws)
+        assert _doc(ws, "blocks") == came
+
+    _block("red")(ws)
+    _save(ws)
+    line()
+    undone()
+    line()
+    assert ws.cart["graduated"]
+    undone()
+    ws.home.go_home()
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "blocks")
+    cart = moy_carts.load(_cart(ws)["path"])
+    assert not ws.block_ui.blk_graduated and not cart.get("graduated")
+    assert blocks.source_roundtrips(cart["blocks"], cart["src"])
 
 
 @pytest.mark.parametrize("tab,edit", EDITS)

@@ -1287,6 +1287,16 @@ class ProjectStore:
                     st.append(mainf, text, grad=grad)
         cart["graduated"] = True
 
+    def code_strayed(self, cart):
+        """Whether main.py, brought back by an undo, is of other blocks than
+        `cart` has: neither what they made last, nor the baseline, nor what
+        they make."""
+        import blocks as _blocks_mod
+        prog, src = cart["blocks"], moy_carts.src_of(cart)
+        return (src is not None and cart.get("main", "main.py") == "main.py"
+                and src != self._made_base and prog.get("made") != _blocks_mod.made_digest(src)
+                and not _blocks_mod.source_roundtrips(prog, src))
+
     def _made_for_world(self, cart, prog):
         """Whether main.py was made again: code from before the event world
         moves its things with verbs no cart has, so it is not kept."""
