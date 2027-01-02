@@ -995,7 +995,7 @@ class HistoryRouter:
                         return True
                     if p.make_code(CODE_FRAME_MS):
                         return True
-            if p.world_owed and not p.saver_busy():
+            if p.world_owed and not p.saver_busy() and _ticks_diff(_ticks_ms(), p.owed_ms) >= 0:
                 p.follow_world()
             if not away:
                 break

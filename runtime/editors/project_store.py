@@ -1382,10 +1382,14 @@ class ProjectStore:
         if self.world_owed:
             if not self.ws.carts.writable(cart):
                 return
-            self.world_owed = False
             self.saver_wait(manifest=True)
-            if self.ws.with_sd(lambda: store.follow_blocks(cart)):
-                self.look(("manifest.json",))
+            try:
+                if self.ws.with_sd(lambda: store.follow_blocks(cart)):
+                    self.look(("manifest.json",))
+                self.world_owed = False
+            except Exception as exc:  # noqa: BLE001 -- no room: owed still, as main.py is
+                self.owed_ms = _ticks_ms() + CODE_AGAIN_MS
+                print("Moybyte world not written:", _err_text(exc))
 
     def _make_steps(self, prog):
         import blocks as _blocks_mod

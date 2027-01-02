@@ -157,7 +157,7 @@ def test_what_landed_of_a_refused_step_stays_as_the_rest_lands_later(tmp_path, m
 @pytest.mark.usefixtures("held_saver")
 @pytest.mark.parametrize("body", ["hand", "desk"])
 @pytest.mark.parametrize("late", [False, True])
-@pytest.mark.parametrize("what", ["draw", "new", "level", "rule"])
+@pytest.mark.parametrize("what", ["draw", "new", "level", "rule", "backdrop"])
 @pytest.mark.parametrize("left", [False, True])
 def test_undo_in_junior_takes_what_was_refused_alone_once_it_is_saved(tmp_path, monkeypatch, body, late, what, left):
     """A drawing saved, and the next thing made with the card full: Undo is
@@ -171,7 +171,7 @@ def test_undo_in_junior_takes_what_was_refused_alone_once_it_is_saved(tmp_path, 
     c.frames(4)
     first = c.game()
     room.full = True
-    getattr(c, "do_" + what)(400, 500, 600)
+    getattr(c, "do_" + what)(402, 501, 607)
     c.ws.keep_everything()
     second = c.game()
     assert first != second and c.ws.run.project.unsaved
@@ -283,3 +283,21 @@ def test_a_block_and_then_code_a_full_card_refused_both_land(blocks_game):
     now = _holds(ws)
     assert now["src"] == typed and now["graduated"]
     assert json.dumps(now["blocks"], sort_keys=True) == made
+
+
+def test_a_world_the_full_card_had_no_room_for_is_written_later(blocks_game):
+    """The manifest's world, which the frames after a scene's save write."""
+    ws, room = blocks_game
+    cart, p = _cart(ws), ws.run.project
+    f = Path(cart["path"]) / "manifest.json"
+    man = json.loads(f.read_text())
+    man["extensions"].remove("moybyte.world")
+    f.write_text(json.dumps(man))
+    cart["extensions"] = list(man["extensions"])
+    p.world_owed = room.full = True
+    _frames(ws, 5)
+    assert p.world_owed and "moybyte.world" not in json.loads(f.read_text()).get("extensions", ())
+    room.full = False
+    p.owed_ms -= 9000                       # the wait before it is tried again
+    _frames(ws, 5)
+    assert not p.world_owed and "moybyte.world" in json.loads(f.read_text())["extensions"]
