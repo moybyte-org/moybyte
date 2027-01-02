@@ -42,6 +42,7 @@ def test_closed_it_is_told_once_and_is_over(glass):
     assert _title() == "Home" and glass.s("timing") == "false" and glass.told() == ["Time's up"]
 
 
+@pytest.mark.serial  # a timer of 5 s on the wall clock, and two starts inside it
 def test_opened_again_it_goes_on_and_rings_there(glass):
     _starts(glass, 5)
     _closed(glass)

@@ -52,6 +52,8 @@ LAYERS = (
 CROSSINGS = {
     "ticks": ("the clock shim: it imports only `time`",
               ("backup_job", "backup_out", "cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb")),
+    "moy_store_base": ("the host's seeding reads a built-in where the store keeps it (`cart_path`)",
+                       ("moy_store_binding",)),
     "moy_index": ("the C index's host binding raises the Python twin's errors and keeps its limits",
                   ("native_parts",)),
     "moybyte": ("a pref holds bytes as a message does: the app binding calls `_pack` and `_unpack`, as "

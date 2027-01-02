@@ -1251,7 +1251,7 @@ class Workstation:
         self.saver = None
         # Expensive-event counters (2026-07-26). See note_cost.
         self.costs = {}
-        self._quiet_frames = 0        # consecutive frames the redraw gate skipped
+        self.quiet_frames = 0        # consecutive frames the redraw gate skipped
         self._quiet_was = 0           # ...as they stood at the last that it did not
         self.heap_owed = False        # a run ended and its heap is not collected yet (`heap_tidy`)
         # The kernel's own draws (§15 of the surface model): the epoch this
@@ -4173,7 +4173,7 @@ class Workstation:
     def still_quiet(self):
         """The frame under way draws no more than a picture that lives: it ends no quiet, whose work a
         page that is never still would else wait for."""
-        self._quiet_frames = max(self._quiet_frames, self._quiet_was)
+        self.quiet_frames = max(self.quiet_frames, self._quiet_was)
 
     def _ptr_snap(self):
         """`ptr_state()` written into the list `last_ptr` keeps, in place:
@@ -4533,7 +4533,7 @@ class Workstation:
             # are built by the draw path, the prefetch is for the ones
             # off-screen); an app's idle step asks for the frame that shows
             # what it made, through its own damage.
-            self._quiet_frames += 1
+            self.quiet_frames += 1
             if (player.face.rests and player.cart_error is None and not self.pause.open
                     and self.wm.stack.has("desktop") and not procs.front_minimised()):
                 player.tick(dt, render=False)   # its messages and timers, whose change asks for a frame
@@ -4551,7 +4551,7 @@ class Workstation:
                 if not self._idle_warned:
                     self._idle_warned = True
                     print("Moybyte idle work failed:", _err_text(exc))
-            if self._quiet_frames > 2:
+            if self.quiet_frames > 2:
                 # NOTHING HERE MAY RAISE. This branch runs on a frame with no
                 # user waiting on it, which is exactly why it is the wrong place
                 # to end a session: on 2026-09-07 both S3 boards reached the desk
@@ -4571,7 +4571,7 @@ class Workstation:
                         if router is not None and router.rests():
                             self.heap_spent(HEAP_STALE)
                         return
-                    if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
+                    if not self.quiet_frames % HEAP_QUIET and self._heap_idle():
                         player.tidy()
                         if self.heap_tidy():
                             return              # a collection is a pass of its own
@@ -4606,8 +4606,8 @@ class Workstation:
                         self._idle_warned = True
                         print("Moybyte idle work failed:", _err_text(exc))
             return
-        if need and self._quiet_frames:     # (a wallpaper's picture ends no quiet)
-            self._quiet_was, self._quiet_frames = self._quiet_frames, 0
+        if need and self.quiet_frames:     # (a wallpaper's picture ends no quiet)
+            self._quiet_was, self.quiet_frames = self.quiet_frames, 0
         # What only a drawn frame reads, brought up to date before it draws:
         # the bar's screens indicator (`Screens.tick`) and the T-Deck's back
         # hint (`InputPolicy.hints`). Whatever moves either marks the frame,

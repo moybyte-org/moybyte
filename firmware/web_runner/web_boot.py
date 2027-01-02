@@ -1294,7 +1294,7 @@ def _step(dt, played):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(), "w": cv.w, "h": cv.h}
-    if painted and ws._quiet_frames:
+    if painted and ws.quiet_frames:
         out["pic"] = 1      # a picture that lives drew, and nothing else: the console is idle
     if clip is not None:
         out["clip"] = clip

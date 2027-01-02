@@ -1,3 +1,15 @@
+# Map (grep -n a name to jump there):
+#   op_bytes             what an op costs in memory
+#   OpCodec              what a surface supplies: apply, and invert or snapshot
+#   text_diff_op         two texts as one op
+#   TextEditCodec        code and written text
+#   SwapCodec            a document replaced whole
+#   ConfigCodec          the config cards
+#   History              one document's steps: record, undo, redo
+#   History.saved        the place it stood at when a step was written
+#   History.opened       where a reopened document stands in the card's history
+#   OpHistoryMixin       undo and redo for an app with one History
+#
 # Universal op-history core (#111 Phase 1): ONE undo/redo primitive shared by
 # every editor and Desk Lab app -- the in-RAM half of the keyframe+ops model.
 #

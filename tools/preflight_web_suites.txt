@@ -43,3 +43,4 @@ tests/test_site_flash.py
 tests/test_web_signin_phone_e2e.py
 tests/test_web_backup_e2e.py
 tests/test_site_video.py
+tests/test_web_wallpaper_e2e.py
