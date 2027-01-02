@@ -980,6 +980,33 @@ def bring_addon(src, root, want=None):
     return True
 
 
+LANDING = ".rec"                # install/<folder>.rec: a build's record entry, from before it lands
+
+
+def record_landed(root):
+    """The record given the entry of a build that landed where a cut came
+    before its record: its LANDING is there and its stage is not. Else the
+    update after it finds files the record does not know, which reads as a
+    person's own changes."""
+    stage = _sibling_path(root, "install")
+    have = _listing(stage) or ()
+    for n in have:
+        if not n.endswith(LANDING):
+            continue
+        folder = n[:-len(LANDING)]
+        try:
+            if folder not in have and _exists(cart_path(root, folder)):
+                text = _store.shelf_record(root)
+                rec = json.loads(text) if text is not None else {"version": 1, "carts": {}}
+                rec["carts"][folder] = json.loads(_read(stage + "/" + n))
+                _write_atomic(_sibling_path(root, RECORD_NAME), json.dumps(rec))
+        except OSError:
+            continue                    # a full card: the next start's
+        except ValueError:
+            pass
+        _remove(stage + "/" + n)
+
+
 def settle_install(root):
     """What a cut left aside in `install/` (moy_store.adopt's `.old`), a rename
     each: back where its place is empty, else a `.gone`, since half an old copy
@@ -987,6 +1014,7 @@ def settle_install(root):
     with what it held, is done with. Before the boot's scan, so no game is off the shelf
     until Get Carts next opens; the rest is cart_index.recover_steps'."""
     import os
+    record_landed(root)
     stage = _sibling_path(root, "install")
     have = _listing(stage) or ()
     for n in have:

@@ -12,7 +12,7 @@ from test_cart_store import BASE, _cart, _install, _session
 from ws_helpers import build_ws
 
 from runtime import cart_index as ci
-from runtime import moy_fs
+from runtime import moy_fs, moy_seed
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -115,7 +115,6 @@ def test_a_landing_the_store_refuses_leaves_what_was_there(tmp_path, monkeypatch
         return
     if what == "the way back too":
         assert job.error == ci.BACK_LATER and not here.exists()
-        from runtime import moy_seed
         moy_seed.settle_install(root)           # the next start
         assert (here / "level.txt").read_bytes() == b"one"
         return
@@ -160,3 +159,67 @@ def test_a_folder_that_will_not_move_in_leaves_the_one_it_was_to_replace(tmp_pat
     with pytest.raises(OSError):
         moy_store.adopt(str(tmp_path / "install" / "none"), str(here))
     assert (here / "main.py").read_text() == "mine"
+
+
+def _next(tmp_path, version):
+    repo = Repo(BASE)
+    repo.add("dm", version=version, name="Dungeon", modules=(), extra={"level.txt": b"v%d" % version})
+    return _cart(repo, "dm"), MemNet(repo.routes())
+
+
+def _cut(job, when):
+    """`job` stepped until `when()`, and the power gone there."""
+    while not when():
+        assert job.step()
+
+
+def test_an_update_the_record_did_not_follow_is_no_change_of_the_person_s(tmp_path):
+    """The power gone between the new copy's place and its record: nobody
+    touched the game, and the same version and a later one may take its place."""
+    root, cart, net = _installed(tmp_path)
+    level = Path(root) / "dm.moy" / "level.txt"
+    _cut(ci.Install(cart, ci.plan(cart, "esp32s3", 2), net, root, _session, (), step_ms=0),
+         lambda: level.exists() and level.read_bytes() == b"two")
+    assert ci.load_record(root)["dm.moy"]["version"] == 1
+    moy_seed.settle_install(root)
+    assert ci.load_record(root)["dm.moy"] == ci.record_entry(cart, ci.plan(cart, "esp32s3", 2))
+    ci.recover(root)
+    assert os.listdir(ci.stage_root(root)) == []
+    assert _install(cart, root, net).error is None
+    assert _install(*_next(tmp_path, 3)[:1], root, _next(tmp_path, 3)[1]).error is None
+
+
+def test_a_console_whose_record_fell_behind_before_it_was_kept_takes_the_same_version(tmp_path):
+    root, cart, net = _installed(tmp_path)
+    old = ci.load_record(root)
+    assert _install(cart, root, net).error is None
+    ci.save_record(root, old)
+    assert _install(cart, root, net).error is None
+    ci.save_record(root, old)
+    (Path(root) / "dm.moy" / "level.txt").write_bytes(b"mine")
+    assert _install(cart, root, net).error == ci.CHANGED
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_every_cut_of_a_landing_leaves_a_record_of_the_copy_there(tmp_path, first):
+    import shutil
+    root, cart, net = _installed(tmp_path)
+    if first:
+        ci.remove(root, "dm.moy")
+    base, keep = Path(root).parent, tmp_path / "keep"
+    shutil.copytree(base, keep)
+    at = done = 0
+    while not done:
+        shutil.rmtree(base)
+        shutil.copytree(keep, base)
+        job = ci.Install(cart, ci.plan(cart, "esp32s3", 2), net, root, _session, (), step_ms=0)
+        done = not all(job.step() for _ in range(at))
+        at += 1
+        moy_seed.settle_install(root)
+        ci.recover(root)
+        here = Path(root) / "dm.moy" / "level.txt"
+        rec = ci.load_record(root).get("dm.moy")
+        assert os.listdir(ci.stage_root(root)) == [] and here.exists() == (rec is not None), at
+        if rec is not None:
+            assert (rec["version"], here.read_bytes()) in ((1, b"one"), (2, b"two")), at
+    assert at > 8 and here.read_bytes() == b"two"

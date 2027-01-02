@@ -207,7 +207,7 @@ from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_gone, _sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
                             needs_why, screen_why)  # noqa: F401 -- Get Carts' lines, beside newer_why
-from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
+from moy_fs import (_exists, _mkdir, _read, _read_recover, _remove, _write, _write_atomic, _write_atomic_steps,
                     store_full)
 from moy_store_base import _write_sibling
 import cart_files as _cart_files
@@ -217,6 +217,7 @@ import app_imports as _app_imports
 # The record and the removal are native/moy_store/moy_shelf.h's on every tier
 # (the module `moy_store`).
 import moy_store as _shelf
+from moy_seed import LANDING, record_landed
 
 
 INDEX_VERSION = 1
@@ -1368,6 +1369,7 @@ def recover_steps(root):
     `.kept` stays until its cart is here again, by the boot's seed say, and
     then gives it what it holds. A cut anywhere leaves entries the next pass
     finishes."""
+    record_landed(root)
     base = stage_root(root)
     try:
         names = os.listdir(base)
@@ -2939,7 +2941,10 @@ class Install:
                                 yield
                                 left = UNCHANGED_STEP
                             n = f.readinto(buf)
-                    if _hex(h.digest()) != want.pop(fn, None) \
+                    sha = _hex(h.digest())
+                    # (one of the new version's is no change either: a cut before its record)
+                    if sha != want.pop(fn, None) \
+                            and sha != self.plan["files"].get(fn, {}).get("sha256") \
                             and (fn in steps or fn not in (MANIFEST, "cover.png")):
                         raise InstallError(CHANGED, "%s: %s is not the store's" % (self.folder, fn))
         gone = [fn for fn in want if fn in steps]
@@ -3194,6 +3199,7 @@ class Install:
             self._carry_saves()           # with the move aside: a save between is never left behind
             os.rename(self.target, aside)
         kept = self.stage + KEPT
+        landing = self.stage + LANDING
         landed = False
         back = not old and _exists(kept)
 
@@ -3202,6 +3208,8 @@ class Install:
             rec[self.folder] = entry
             return record_text(rec)
         try:
+            if not back:                  # said before it lands, for a cut before its record
+                _write(landing, json.dumps(entry))
             if back:                      # the copy before went first (`_take_off`)
                 for fn in (CONFIG, SAVES):
                     if _exists(kept + "/" + fn):
@@ -3215,10 +3223,12 @@ class Install:
             if not back:
                 yield
                 yield from _record_steps(self.root, made(), made)
+                _remove(landing)
         except Exception as exc:
             # (a record the store wrote short reads whole from its backup: then it is in)
             if load_record(self.root).get(self.folder) != entry or not landed:
                 if self._put_back(landed, aside if old else None, exc):
+                    _remove(landing)
                     raise
         try:
             if old:
@@ -3234,8 +3244,8 @@ class Install:
         """The landing that failed of `why` undone by renames, which need no
         room: the build off the shelf again if it `landed`, the old copy from
         `aside` (None: there was none) to its place with the newest saves.
-        False where the build stays: it is in, whole, and the record does not
-        say so."""
+        False where the build stays: it is in, whole, and the next start
+        gives the record its entry (moy_seed.record_landed)."""
         if landed:
             try:
                 os.rename(self.target, self.stage)
