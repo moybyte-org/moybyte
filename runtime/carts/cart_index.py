@@ -2875,8 +2875,9 @@ class Install:
     def _unchanged(self):
         """The copy here holds nothing a person made, a piece of a file a step:
         its files are the record's. Else CHANGED, and it stays. Passed over:
-        the saves and the config, which are carried, the undo history and the
-        marks a dot hides. The console writes the manifest and the cover
+        the saves and the config, which are carried, the undo history, the
+        marks a dot hides and what the console can make again (the store's one
+        list, moy_store_skip: a wallpaper's preview in thumbs/). The console writes the manifest and the cover
         itself too (Junior's field, a first game's cover), a file gone may be
         a damaged copy's, and the record knows nothing of a seed: there it is
         a person's change where the undo history has a step of it."""
@@ -2906,10 +2907,11 @@ class Install:
             for name in os.listdir(self.target + "/" + base if base else self.target):
                 yield
                 fn = base + name
+                if fn == "journal" or _shelf.skip(name, True):
+                    continue
                 path = self.target + "/" + fn
                 if _is_dir(path):
-                    if fn != "journal":
-                        dirs.append(fn + "/")
+                    dirs.append(fn + "/")
                 elif not name.startswith(".") and fn not in (SAVES, CONFIG):
                     h = hashlib.sha256()
                     with open(path, "rb") as f:
