@@ -773,6 +773,10 @@ class Run:
             fresh = False
         elif way == "run":              # another game, played from the home or the desk
             ws.open(cart_of(ws, "Other"))
+            if ws.confirm.open:             # no room for one more game: the Editor is not left
+                ws.confirm.cancel()
+                frames(ws, 1)
+                return
         elif way == "play":
             ws.editor_app.leave()
             frames(ws, 3)
