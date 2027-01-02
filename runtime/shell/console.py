@@ -1546,6 +1546,17 @@ class Workstation:
             self._editor_app.release()
         if self._history is not None:
             self._history.drop_code_history()       # of an editor no visit opens again
+        self.text.code_home = (None, None)
+        mu = self._music_ui
+        if mu is not None:
+            if mu.music_preview is not None:
+                mu._stop_music_preview()
+            mu.release_mic()
+        if self.wm.KEEPS_EDITOR_PARTS:
+            for attr in ("map_ui", "scene_ui", "music_ui", "block_ui", "paint_layer"):
+                ui = self.built(attr)
+                if ui is not None:
+                    ui.reset()      # (it may ask its page, which lets go of its store after)
         hosts = [page._ui for page in self._editor_pages()]
         hosts.extend(self.kept_hosts[k] for k in self.kept_hosts if k[:7] in ("editor_", "junior_"))
         hosts = [host for host in hosts if host.keeps_ctx()]
@@ -1553,19 +1564,10 @@ class Workstation:
         if hosts:       # once the frame that leaves them is painted: they may have drawn the one before
             self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
         if self.wm.KEEPS_EDITOR_PARTS:
-            for attr in ("map_ui", "scene_ui", "music_ui", "block_ui", "paint_layer"):
-                ui = self.built(attr)
-                if ui is not None:
-                    ui.reset()
             desk = self.built_editor_desk
             if desk is not None and desk.junior is not None:
                 desk.junior.reset()
             return
-        mu = self._music_ui
-        if mu is not None:
-            if mu.music_preview is not None:
-                mu._stop_music_preview()
-            mu.release_mic()
         for key in ("paint", "cards", "code"):
             self._content_layers.pop(key, None)
         code = self._code_layer

@@ -98,9 +98,12 @@ class Project(ProjectStore):
             own = ed.tilemap is self._tilemap
         elif tab == "music":
             own = ed.bank is self._bank
-        else:
-            of = ws.text.code_home if tab == "code" else (ed, ed.home)
-            own = of[0] is ed and of[1] == (self.cart or {}).get("path")
+        else:                       # (no tuple made here: a frame asks)
+            path = self.cart.get("path") if self.cart else ""
+            if tab == "code":
+                own = ws.text.code_home[0] is ed and ws.text.code_home[1] == path
+            else:
+                own = ed.home == path
         return ed if own else None
 
     def _paint_history(self):
