@@ -1739,6 +1739,7 @@ def test_a_palette_pick_puts_its_block_at_the_cursor_and_the_made_code_follows(b
     d.part_state["block cat"] = "looks"
     ws.mark_dirty()
     drv.frame(DT)
+    ws.history.idle_tick = lambda app=None: None     # no save, however long a frame takes
     items = Parts.palette_items(be, "looks")
     bx, by, bw, bh = d.part("palette").rect_of("items_view")
     _click(drv, bx + 20, by + 14)                # the category's first block
