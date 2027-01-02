@@ -1990,6 +1990,15 @@ static int follow(jr_t *j, const char *file, int sound, const char *const *set, 
     return rc == MOY_FS_NONE ? 0 : rc;  // there and not to be read: nothing said of it
 }
 
+// Whether `file` stands as step `at` left it: an entry undone is newer than its
+// position, and no newer than a step another file took since.
+static int as_step(jr_t *j, const char *file, int64_t at) {
+    const cur_t *c = cursor_of(j, file, strlen(file));
+    cur_t to = { .file = file, .file_n = strlen(file), .seq = c != NULL ? c->seq : 0 };
+    const jent_t *prev, *next;
+    return c == NULL || at_cursor(j, c, &prev, &next) == NULL || !stand_at(j, &to, at);
+}
+
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
                      size_t sounds, const char *const *set, size_t nset, int mark,
                      const moy_jfile_t *what, int64_t ts, uint32_t *step) {
@@ -2004,6 +2013,11 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
             if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
                 *step = (uint32_t)j.e[k].step;
             }
+        }
+    }
+    for (size_t i = 0; i < nfiles + nset && *step != 0; i++) {
+        if (!as_step(&j, i < nfiles ? files[i] : set[i - nfiles], *step)) {
+            *step = 0;
         }
     }
     if (rc == 0 && !mark) {

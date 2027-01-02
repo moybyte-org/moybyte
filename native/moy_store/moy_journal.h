@@ -102,6 +102,7 @@ typedef struct {
 // NULL: not told); without it a mark an earlier save of one of them left goes.
 // `*step` is the newest step they stand at, and the files `set` with them: the
 // editor's document is made of all of those, whichever of them the save writes.
+// It is 0 where no one step left them all so: one undone, another saved since.
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
                      size_t sounds, const char *const *set, size_t nset, int mark,
                      const moy_jfile_t *what, int64_t ts, uint32_t *step);

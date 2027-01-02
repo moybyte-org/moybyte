@@ -455,6 +455,28 @@ def test_undo_takes_back_the_code_that_left_the_blocks(tmp_path):
     assert not moy_carts.load(_cart(ws)["path"]).get("graduated")
 
 
+@pytest.mark.parametrize("make", ["recorded over", "deleted"])
+@pytest.mark.parametrize("when", ["autosave", "reopened", "restarted"])
+def test_a_recording_taken_back_to_the_day_before_can_be_redone(tmp_path, when, make):
+    ws = _open(tmp_path, "blocks", "music")
+    assert ws.music_ui.musicedit.add_clip(bytes([1]) * 4000, "rec")
+    _idle(ws)
+    ws = _then(ws, tmp_path, "music", "restarted")
+    was, me = _holds(ws), ws.music_ui.musicedit
+    me.view, me.sfx_idx = me.SFX_VIEW, [bool(s.clip) for s in me.bank.sfx].index(True)
+    me.delete_sound() if make == "deleted" else me.recut_clip(bytes([2]) * 3000)
+    _idle(ws)
+    now = _holds(ws)
+    assert now != was
+    assert ws.history.undo()
+    _idle(ws)
+    assert _holds(ws) == was
+    ws = _then(ws, tmp_path, "music", when)
+    assert ws.history.can_both()[1] and ws.history.redo()
+    _idle(ws)
+    assert _holds(ws) == now
+
+
 def test_a_recording_past_its_room_says_it_is_gone(tmp_path, monkeypatch):
     """Recordings have a share of the journal of their own: the oldest ones'
     bytes go first, and a step back to one still goes, and says so."""

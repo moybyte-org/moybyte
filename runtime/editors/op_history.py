@@ -287,8 +287,9 @@ class History(object):
         self._costs = []                # each op's of `_undo`...
         self._ahead = []                # ...and of `_redo`
         # The document's state is its place among the edits made (`_pos`), and
-        # `_marks` the journal's steps saved at them, [place, step] oldest first
-        # (`saved`, `at`).
+        # `_marks` the journal's steps saved at them, (place, step, whether this
+        # document made that step or was held against it) oldest first
+        # (`saved`, `at`, `sure`).
         self._pos = 0
         self._marks = []
         # Whether its first place is another document than the store holds
@@ -371,7 +372,7 @@ class History(object):
         m = self._marks
         while m and m[-1][0] >= self._pos:
             m.pop()
-        m.append((self._pos, step))
+        m.append((self._pos, step, True))
         self._left = self.walked = False
 
     def saving(self):
@@ -391,12 +392,13 @@ class History(object):
         if step is None:
             self.walked = self.walked or t[2]
         elif t[1]:                      # no edit has left that place behind
+            own = step != 0
             if step == 0 and m and m[-1][0] < t[0]:
                 step = m[-1][1]
             if step:
                 while m and m[-1][0] >= t[0]:
                     m.pop()
-                m.append((t[0], step))
+                m.append((t[0], step, own))
 
     def at(self):
         """The newest step saved at or before where the document stands, or
@@ -414,7 +416,7 @@ class History(object):
         """The document is what a step saved already: its place is that one's."""
         s = self.at()
         if s is not None and self._marks[-1][0] < self._pos:
-            self._marks.append((self._pos, s))
+            self._marks.append((self._pos, s, False))
         self._left = self.walked = False
 
     def opened(self, step):
@@ -423,7 +425,7 @@ class History(object):
         that step's, or where the document was another than theirs (`apart`)
         one after it, an edit not saved yet."""
         if not self._marks:
-            self._marks.append((-1 if self.apart else 0, step))
+            self._marks.append((-1 if self.apart else 0, step, False))
 
     def undone(self):
         """The step to save the document over: `at`, where an undo or a redo
@@ -453,12 +455,22 @@ class History(object):
         its text says."""
         return self._rev is not None and not self.between() and self._untouched()
 
+    def sure(self, held=None):
+        """Whether the step of the place it stands at is its own: one it
+        saved, or whose text it was held against (`held`: it is now)."""
+        for i, m in enumerate(self._marks):
+            if m[0] == self._pos:
+                if held:
+                    self._marks[i] = (m[0], m[1], True)
+                return bool(held) or m[2]
+        return False
+
     def back(self):
         """Whether it stands where undo and redo left it, edited no further:
         a walk of the journal goes on from `at`, and what it holds needs no
         save first."""
         return (self.walked and not self._left and bool(self._marks)
-                and self._untouched())
+                and self._untouched() and (self.between() or self.sure()))
 
     def owed(self):
         """The undone edits ahead of it, where the newest of them is in RAM

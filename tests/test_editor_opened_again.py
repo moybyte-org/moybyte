@@ -395,6 +395,66 @@ def test_undo_back_to_a_refused_change_keeps_it(game, desk, late, kind, tab, sav
     T.differ(want, T.on_card(r.path), "the files", r.made(T.on_card(r.path)))
 
 
+def _edit(r, tab, seed=0):
+    """An edit in `tab` that the game did not have; what it is with it."""
+    was = r.seen()
+    if tab == "code":
+        _type(r, "--%d\n" % seed)
+    elif tab == "blocks":
+        for n in range(seed, seed + 20):
+            T.edit_blocks(r.ws, random.Random(n))
+            if r.seen()["blocks"] != was["blocks"]:
+                break
+    else:
+        _make(r.ws, tab, 4 + seed % 4)
+    now = r.seen()
+    assert now != was
+    return now
+
+
+@both
+@pytest.mark.parametrize("day", [False, True])
+def test_an_actor_taken_back_before_the_game_was_left_stays_away(game, desk, day):
+    """The list of scenes is a file of its own in the history, and the save
+    of the scene without its actor had put it one further."""
+    r = game(desk, "blocks", late=True)         # it comes with a scene
+    for wait in (3000, 0):
+        r.tab("scene")
+        was = T.on_card(r.path)
+        _make(r.ws, "scene", 5)
+        T._touch(r.ws, "scene")
+        T.frames(r.ws, 3, wait)
+        T._touch(r.ws, "scene")
+        assert r.ws.history.undo()
+        T.frames(r.ws, 3, 3000)
+        T.differ(was, T.on_card(r.path), "undone")
+        r.leave("home", None if day else "shelf")
+    T.differ(was, T.on_card(r.path), "opened again")
+    T.differ(was, T.in_ram(r.ws), "the page")
+
+
+@pytest.mark.parametrize("tab", ["paint", "map", "scene", "code", "music", "blocks", "cards"])
+def test_a_step_told_wrong_is_not_written_for_what_the_page_shows(game, tab):
+    """What a page undone holds goes into its file, whatever step its place
+    is said to be: one told is held against the page first."""
+    r = game(False, "blocks" if tab in ("blocks", "cards") else "py")
+    r.tab(tab)
+    _edit(r, tab)
+    T.frames(r.ws, 3, 3000)
+    r.leave("home", "shelf")
+    r.tab(tab)
+    was = r.seen()
+    _edit(r, tab, 1)
+    T._touch(r.ws, tab)
+    assert r.ws.history.undo()
+    hist = r.ws.history.active_history()
+    hist.opened(0)
+    hist._marks[0] = (hist._pos, 1, False)      # the game before the first edit
+    hist.walked = True
+    T.frames(r.ws, 3, 3000)
+    T.differ(was, T.on_card(r.path), "on the card", ("grad", "code:main.py") if tab == "blocks" else ())
+
+
 @both
 @pytest.mark.parametrize("forgotten", [False, True])
 @pytest.mark.parametrize("tab", ["paint", "map", "scene", "code", "music", "cards"])

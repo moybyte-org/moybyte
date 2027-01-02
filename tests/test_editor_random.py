@@ -37,6 +37,7 @@ import pytest  # noqa: E402
 from runtime import blocks as B, host_app, moy_carts, moy_journal, ticks  # noqa: E402
 from runtime.editors_scene import SceneEditor  # noqa: E402
 from runtime.editors_sheet import SpriteSheet, TileMap, tile_flags  # noqa: E402
+from runtime.project_store import ProjectStore  # noqa: E402
 from store_room import Room  # noqa: E402
 
 DT = 1 / 30
@@ -867,6 +868,24 @@ def steps_of(seed, n, desk, full=False, same=False):
     return out
 
 
+def _told(mp, wrong):
+    """A save over an undone step that the page itself saved trusts the place
+    (`ProjectStore.stands_at`): here it is held against the page as a step
+    told is."""
+    ask = ProjectStore.stands_at
+
+    def stands_at(self, hist, step, files):
+        if hist.sure():
+            path = self.cart["path"]
+            for f, text in files:
+                if f not in ("scenes", "manifest.json") and not f.endswith(".pcm"):
+                    was = self._step_text(path, f, step)
+                    if not self._same_page(f, text, was):
+                        wrong.append("step %s of %s is not the page's" % (step, f))
+        return ask(self, hist, step, files)
+    mp.setattr(ProjectStore, "stands_at", stands_at)
+
+
 def play(steps, desk, kind, late=False):
     """None, or what went wrong."""
     root = Path(tempfile.mkdtemp(prefix="redit_"))
@@ -875,12 +894,16 @@ def play(steps, desk, kind, late=False):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ticks, "time", CLOCK)
         mp.setattr(host_app, "_seed_system_carts", moy_carts.ensure_dirs)   # the run's own carts alone
+        wrong = []
+        _told(mp, wrong)
         try:
             r = Run(root, desk, kind, Room(mp))
             moy_journal._native._save_hold(late)
             for at in steps:
                 if at[0] != "tab" or at[1] in r.tabs:
                     r.step(at)
+                if wrong:
+                    raise Bad(wrong[0])
             at = "the end"
             r.leave("home")
             at = "the undoing"

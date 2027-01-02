@@ -138,13 +138,14 @@ class _PmemSaver:
 class _Part:
     """What one editor saves in a step (`_Step.save`)."""
 
-    def __init__(self, what, files, hist, again, at):
+    def __init__(self, p, what, files, hist, again, at):
         self.what = what
         self.files = files
         self.hist = hist
         self.again = again
         self.at = at
-        self.exact = at is not None and hist.exact()
+        self.exact = at is not None and hist.exact() and p.stands_at(
+            hist, at, [f[:2] for f in files if f[2]])
         self.token = hist.saving() if hist is not None else None
 
 
@@ -241,11 +242,12 @@ class _Step:
             if step is not None:
                 known.update(names)
                 self.marked = self.marked or mark
-                if opened:
+                if opened and step:
                     hist.opened(step)
         self.hist = hist
         at = hist.undone() if hist is not None else None
-        self.exact = at is not None and hist.exact()
+        self.exact = at is not None and hist.exact() and p.stands_at(
+            hist, at, list(zip(names, what or ())))
         return at
 
     def _meet(self, hist, files):
@@ -274,7 +276,7 @@ class _Step:
             if not hist.knows():                # undone before its first save
                 self.base([f[0] for f in files if f[2]], hist, (), [f[1] for f in files if f[2]])
         at = hist.undone() if hist is not None else None
-        part = _Part(what, files, hist, again, at)
+        part = _Part(p, what, files, hist, again, at)
         for f in files:
             p._refused.pop(f[0], None)
         if at is not None:
@@ -1146,6 +1148,68 @@ class ProjectStore:
             return None
         was = self._seen
         return set(f for f in set(now) | set(was) if now.get(f) != was.get(f))
+
+    def stands_at(self, hist, step, files):
+        """Whether the journal's `step` left `files`, rows of (name, text), as
+        a page holds them that has gone back to it, so that the step's own
+        bytes may go into the files for the page's texts. A step that page
+        saved did; of one it was told (`History.sure`), each text is held
+        against the page's as a page opened on it would have it."""
+        if hist.sure():
+            return True
+        path = self.cart["path"]
+        try:
+            ok = self.ws.with_sd(lambda: all([self._same_page(
+                f, text, self._step_text(path, f, step))
+                for f, text in files if f not in ("scenes", "manifest.json")]))
+        except Exception as exc:  # noqa: BLE001 -- not to be read, or no room to
+            print("Moybyte journal step not read:", _err_text(exc))
+            return False
+        return ok and hist.sure(held=True)
+
+    def _step_text(self, path, file, step):
+        """What `file` held as the journal's `step` left it, or None (a
+        recording's too)."""
+        at = None
+        for e in moy_journal.journal_list(path, file):
+            if at is None or e.get("step", e["seq"]) <= step:
+                at = e["seq"]
+        return moy_journal.journal_snap(path, at) if at is not None else None
+
+    def _same_page(self, f, text, was):
+        """Whether a page opened where `f` holds `was` (None: no file) would
+        save `text`, which is what this one would."""
+        if was == text or text is None:
+            return was == text
+        if f == "sprites.moygfx":
+            return self._build_sheet({"sprites": was}).to_hex() == text
+        if f == "flags.moyflags":
+            return self.ws.carts_store.flags_to_hex(self._build_flags({"flags": was})) == text
+        if f == "map.moymap":
+            return self._build_tilemap({"map": was}).to_hex() == text
+        if f == "sounds.json":
+            try:
+                bank = AudioBank.from_dict(json.loads(was or ""))
+            except ValueError:
+                bank = AudioBank.default()
+            own = self.editor("music")
+            if own is not None:     # a Music tab gives an empty bank a first sound
+                type(own)(bank, own._sfx_factory, own._track_factory)
+            return bank.to_dict() == json.loads(text)
+        if f == "config.json":
+            cfg, now = moy_carts.read_config(self.cart["path"], was), json.loads(text)
+            for field in self.cart.get("edit") or ():
+                if isinstance(field, dict) and "key" in field:
+                    for c in (cfg, now):        # as its card shows one never set
+                        c.setdefault(field["key"], field.get("default"))
+            return cfg == now
+        if f.startswith("scenes/"):
+            from editors_scene import parse_rows
+            return parse_rows(was) == parse_rows(text)
+        if f == "blocks.json":
+            return was is not None and moy_carts.program_of(json.loads(was)) == moy_carts.program_of(
+                json.loads(text))
+        return was is not None and was.replace("\r\n", "\n") == text
 
     def apart(self, files):
         """Whether the Editor holds one of `files` as its file is not: a save
