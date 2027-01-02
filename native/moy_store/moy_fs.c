@@ -953,6 +953,16 @@ static void heal(const char *path, const moy_buf_t *b) {
     set_busy(path, 0);
 }
 
+int moy_fs_heal(const char *path) {
+    moy_buf_t b;
+    int rc = read_bak(path, &b);
+    if (rc == 0) {
+        heal(path, &b);
+        moy_buf_free(&b);
+    }
+    return rc;
+}
+
 static int read_in(const char *path, moy_vol_here_t *here, const char *name,
                    moy_buf_t *out, int strict);
 

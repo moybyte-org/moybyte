@@ -84,6 +84,25 @@ NETS = [{"ssid": "home", "password": "x" * 20}]
 writer("wifi", lambda: moy_docs.save_wifi(NETS, W),
        lambda: moy_docs.save_wifi(NETS + [{"ssid": "school", "password": "y" * 30}], W),
        lambda: {"nets": moy_docs.load_wifi(W)})
+def spoilt(junk):
+    """The known networks saved twice, then the file gone or nothing a reader knows."""
+    moy_docs.save_wifi(NETS[:1], W)
+    moy_docs.save_wifi(NETS, W)
+    p = Path(moy_docs.wifi_store_path(W))
+    p.unlink()
+    if junk:
+        p.write_bytes(junk)
+
+
+def mended():
+    """Whether the file is as it was spoilt, and what its reader gives."""
+    raw = read(moy_docs.wifi_store_path(W))
+    return {"spoilt": raw in (None, JUNK), "nets": moy_docs.load_wifi(W)}
+
+
+JUNK = b"[7, 7, 7]"
+writer("wifi read back from its backup", lambda: spoilt(None), lambda: moy_docs.load_wifi(W), mended)
+writer("wifi read back over junk", lambda: spoilt(JUNK), lambda: moy_docs.load_wifi(W), mended)
 writer("prefs", lambda: moy_docs.save_prefs_file("docs", json.dumps(settings(a=1)), W),
        lambda: moy_docs.save_prefs_file("docs", json.dumps(settings(a=2, b=3)), W),
        lambda: {"rows": [(ns, bytes(t) if not isinstance(t, str) else t)

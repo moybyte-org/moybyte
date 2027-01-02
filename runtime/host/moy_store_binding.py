@@ -91,6 +91,7 @@ _SIGS = (
     ("moy_fs_stamp", [_P, _S, _PU32, _PU32], None),
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
     ("moy_fs_forget_bak", [_P], None),
+    ("moy_fs_heal", [_P], c.c_int),
     ("moy_fs_unmark", [_P], None),
     ("moy_fs_replace", [_P, _P], c.c_int),
     ("moy_fs_let_go", [], None),
@@ -597,6 +598,9 @@ def binding():
 
     def forget_bak(path):
         _lib().moy_fs_forget_bak(_path(path))
+
+    def heal(path):
+        _lib().moy_fs_heal(_path(path))
 
     def unmark(path):
         _lib().moy_fs_unmark(_path(path))

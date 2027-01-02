@@ -130,6 +130,7 @@
       {"py": "crc_file(path, crc)", "hand": true},
       {"py": "claim(path, dest, stamp)", "hand": true},
       {"py": "forget_bak(path)", "hand": true},
+      {"py": "heal(path)", "hand": true},
       {"py": "replace(tmp, path)", "hand": true},
       {"py": "let_go()", "hand": true},
       {"py": "unmark(path)", "hand": true},

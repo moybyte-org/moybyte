@@ -681,6 +681,16 @@ static mp_obj_t mod_forget_bak(mp_obj_t path) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_forget_bak_obj, mod_forget_bak);
 
+// heal(path): the backup's text written over `path`, best effort (moy_fs_heal).
+static mp_obj_t mod_heal(mp_obj_t path) {
+    const char *p = path_arg(path);
+    GUARD_BEGIN
+    moy_fs_heal(p);
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_heal_obj, mod_heal);
+
 static mp_obj_t mod_unmark(mp_obj_t path) {
     moy_fs_unmark(path_arg(path));
     return mp_const_none;
@@ -2788,6 +2798,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_crc_file), MP_ROM_PTR(&mod_crc_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_claim), MP_ROM_PTR(&mod_claim_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget_bak), MP_ROM_PTR(&mod_forget_bak_obj) },
+    { MP_ROM_QSTR(MP_QSTR_heal), MP_ROM_PTR(&mod_heal_obj) },
     { MP_ROM_QSTR(MP_QSTR_unmark), MP_ROM_PTR(&mod_unmark_obj) },
     { MP_ROM_QSTR(MP_QSTR_remove), MP_ROM_PTR(&mod_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_mkdir), MP_ROM_PTR(&mod_mkdir_obj) },
