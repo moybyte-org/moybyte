@@ -83,3 +83,21 @@ def test_a_page_goes_on_under_a_banner_and_is_whole_once_it_went(home, bufs, whi
     for _ in range(bufs):               # every buffer, then the page drawn whole
         ws.mark_dirty()
         assert frame() == last
+
+
+def test_a_banner_s_paint_lets_the_surface_before_it_go(home):  # noqa: F811
+    """What the toolkit drew on before the banner is given back and not kept:
+    it may be a window's canvas, which goes with its window."""
+    from runtime.ui_draw import UI_TARGET
+    notices, before, seen = home.ws.notices, object(), []
+    paint = notices._paint
+
+    def painted(*a):
+        was, UI_TARGET[0] = UI_TARGET[0], before
+        paint(*a)
+        seen.append((UI_TARGET[0] is before, before in notices._was))
+        UI_TARGET[0] = was
+    notices._paint = painted
+    notices.notice("A notice", "over the page", "warn", ms=60000)
+    until(home, lambda: seen)
+    assert set(seen) == {(True, False)}

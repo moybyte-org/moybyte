@@ -427,6 +427,7 @@ class Notices:
             t[1] = was[1]
             t[2] = was[2]
             t[3] = was[3]
+            was[0] = was[1] = None      # a window's canvas is not kept past its window
 
     def put_overlay(self, which, name, v):
         """Overlay `which`'s word `name` (of `overlay_ui.s`) written where it
