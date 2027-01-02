@@ -38,9 +38,9 @@ local function show_step(n)
 end
 
 asking, waited = 0, 0         -- which question is out, and since when
-local function answered(text)
+local function answered(text)            -- (its page may lie under another by now)
     if not text then
-        s.said, s.answer = "told", "No answer: the connection to your home was lost."
+        s.said, s.answer = "told", "No answer from your home. It may still do what you asked."
         return
     end
     local got = STEPS.read(text)
@@ -51,7 +51,7 @@ local function answered(text)
     recipe = got.steps
     s.dish = got.title ~= "" and got.title or s.asked
     s.needs, s.steps, s.said = STEPS.kept(table.concat(got.needs, " \u{b7} ")), #recipe, "ask"
-    shut()
+    if not ui.close("ask") then return end      -- nobody waits for it
     show_step(1)
     ui.push("recipe")
 end
@@ -81,7 +81,7 @@ ui.action("ask", "Ask helper", function()
 end, { icon = "spark" })
 ui.action("ask_close", "Close", function()
     asking = asking + 1
-    shut()
+    ui.close("ask")
 end)
 ui.action("ask_go", "Ask", function()
     if s.question ~= "" then put_question(s.question) end
@@ -92,7 +92,7 @@ ui.action("ask_try", "Ask this", function(i)
 end, { takes = "arg" })
 ui.action("step_next", "Next", function() show_step(s.step_no + 1) end, { icon = "next", when = "!last_step", off = "grey" })
 ui.action("step_prev", "Back", function() show_step(s.step_no - 1) end, { icon = "prev", when = "!first_step", off = "grey" })
-ui.action("recipe_done", "Close", function() shut() end)
+ui.action("recipe_done", "Close", function() ui.close("recipe") end)
 
 -- Asking: the words at the head, and under them, in one place, what to try,
 -- the waiting and the answer.
@@ -193,7 +193,24 @@ end, { title = "{dish}", stay = true, reads = { "made", "needs" } })
 
 -- -- a timer --------------------------------------------------------------------
 
+-- It is kept from its start to its end: where no page of ours is left to ring it, the service tells of it.
 ends = 0
+function keep_timer()
+    prefs.set("timer", { at = ends, what = s.timer_for, text = s.timer_text, step = s.timer_step })
+    src.timer()
+end
+function drop_timer()
+    if prefs.get("timer") == nil then return end
+    prefs.clear("timer")
+    src.timer()
+end
+function timer_kept()                   -- one that ran as the app was closed goes on
+    local t = prefs.get("timer")
+    if type(t) ~= "table" or type(t.at) ~= "number" or moybyte.clock() - t.at > 3600 then return drop_timer() end
+    ends, s.timer_for, s.timer_text = t.at, tostring(t.what or ""), tostring(t.text or "")
+    s.timer_step, s.timing = math.tointeger(t.step) or 0, true
+    timer_key()
+end
 -- A step's key: it starts the step's wait, and stops the one that runs, whichever step it is of.
 function timer_key()
     s.timer_does = s.timing and "Stop" or s.step_wait
@@ -203,15 +220,18 @@ end
 ui.action("timer_key", "Start a timer", function()
     if s.timing then
         s.timing = false
+        drop_timer()
     else
         ends = moybyte.clock() + s.step_secs
         s.timer, s.timer_for, s.timer_step, s.timing = s.step_wait, s.dish, s.step_no, true
         s.timer_text = s.step
+        keep_timer()
     end
     timer_key()
 end, { when = "step_secs || timing", off = "hide" })
 ui.action("timer_stop", "Stop", function()
     s.timing = false
+    drop_timer()
     timer_key()
-    shut()
+    ui.close("rung")
 end, { icon = "timer" })

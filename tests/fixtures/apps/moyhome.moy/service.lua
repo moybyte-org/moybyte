@@ -9,11 +9,12 @@
 --   line:open(ids)         signs in, and hears of `ids` from then on
 --   line:want(ids)         hears of these too from now on, and at its next opening of these alone
 --   line:talk()            reads what came; line:tick(ms), its pauses
---   line:ask(msg, done)    one command: done(result), or done(nil, why); a fourth argument how long an
---                          answer may take, in ms
+--   line:ask(msg, done)    one command: done(result), or done(nil, why), and true where that is the
+--                          home's own word; a fourth argument how long an answer may take, in ms
 --   line:rooms(ids, done)  the room each is in, by its id: done(rooms), or done()
 --   line.up                signed in, and every one of `ids` told
 --   o.heard(e)             a thing's state object, as a request answers one
+--   o.gone(id)             one of `ids` is not in the home
 --   o.moved(is)            "up", "down" (it opens again by itself) or "refused"
 --                          (the token is wrong, and it never asks again: the
 --                          home counts wrong ones and shuts the address out)
@@ -33,7 +34,7 @@ local Line = {}
 Line.__index = Line
 
 function HomeLine(o)
-    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, moved = o.moved, step = o.step, news = o.news, up = false,
+    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, gone = o.gone, moved = o.moved, step = o.step, news = o.news, up = false,
                           now = 0, tries = 0, at = 0, n = 0, waits = {}, raw = {}, ids = {} }, Line)
 end
 
@@ -59,6 +60,9 @@ function Line:close()
     if self.s then self.s:close() end
     self.s, self.up = nil, false
 end
+
+-- The home has begun to say how all of it stands, and isn't through.
+function Line:begun() return self.s ~= nil and not self.up and next(self.raw) ~= nil end
 
 function Line:down(why)
     local waits = self.waits
@@ -97,7 +101,9 @@ function Line:entities(ev)
         if e then
             e.state = more.s or e.state
             for k, v in pairs(more.a or {}) do e.attributes[k] = v end
-            for _, k in ipairs(less.a or {}) do e.attributes[k] = nil end
+            for _, gone in ipairs({ less.a or {}, more.a and JSON.nulls[more.a] or {} }) do
+                for _, k in ipairs(gone) do e.attributes[k] = nil end
+            end
             self.heard(e)
         end
     end
@@ -122,6 +128,12 @@ function Line:signed_in()
             if why and self.s then self:down() end
         end, function(ev)
             self:entities(ev)
+            for _, id in ipairs(first > 0 and ids or {}) do
+                if self.raw[id] == nil then
+                    self.raw[id] = false
+                    self.gone(id)
+                end
+            end
             wait, first = wait - first, 0
             if not self.up and wait <= 0 then up() end
         end)
@@ -137,7 +149,7 @@ function Line:take(got)
     if not w then return end
     if got.type == "result" then
         if not got.success or not w.event then self.waits[got.id] = nil else w.till = nil end
-        if w.done then w.done(got.success and (got.result or true) or nil, not got.success and (got.error or {}).code or nil) end
+        if w.done then w.done(got.success and (got.result or true) or nil, not got.success and (got.error or {}).code or nil, not got.success) end
     elseif got.type == "event" and w.event then
         w.event(got.event or {})
     end
@@ -245,7 +257,8 @@ end
 --                          a lamp's, or a list of lamps' in one go: on, off,
 --                          level (1 to 100), white (in kelvin); done(true), or done(nil, why)
 --   src:guard(id, verb, code, done)   one lock, door or alarm told to move (doors.lua asks first):
---                          done(true), or done(nil, why); the code goes with it and is kept nowhere
+--                          done(true), or done(nil, why), "no answer" for all but the home's own word; the
+--                          code goes with it and is kept nowhere
 --   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
 --                          chose at the setup: done(answer), or done(nil, why);
 --                          `lang` its language, the home's own where none is said
@@ -255,7 +268,7 @@ end
 --                          piece() says that the last was taken; the one asked for before is dropped
 --   src.link               "start", "ok", "lost" or, the console itself on no network, "wifi" (it tries again by itself)
 --                          or "refused" (it does not: the home won't let it in)
---   src.heard(item)        called with each item that came, whole
+--   src.heard(item)        called with each item that came, whole; o.gone(id) with one the home hasn't
 --
 -- The home tells by its line where it has one, and is asked by
 -- requests where it has none; `o.all` names what the line is to tell of.
@@ -314,15 +327,32 @@ local MOVE = {
 }
 local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000, bell = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
+local DOUBT = 4000
+local HAND, DOOR, THINKS = 5000, 3000, 120000                   -- how long what a hand asked may wait to be sent, a
+                                                                -- door's too; how long who was asked may think
 
+-- What the home says, as the kind of value it is shown as: a number no measure of a home is past (a sensor
+-- nobody ever set says 3.4e38), and words, nil for none.
 local function number(v)
-    return type(v) == "number" and v or tonumber(v)
+    v = tonumber(v)
+    return v and math.abs(v) < 1e6 and v or nil
 end
+local function words(v)
+    v = type(v) == "number" and tostring(v) or v
+    return type(v) == "string" and v ~= "" and v or nil
+end
+local function list_of(list)
+    local out = {}
+    for _, v in ipairs(type(list) == "table" and list or {}) do out[#out + 1] = words(v) end
+    return out
+end
+local function share(v) return v and math.max(0, math.min(100, math.floor(v + 0.5))) end        -- in percent
 
 local function forecast(rows, day)
     local out = {}
     for i, r in ipairs(type(rows) == "table" and rows or {}) do
-        out[i] = { at = r.datetime, look = r.condition, rain = number(r.precipitation_probability) }
+        r = type(r) == "table" and r or {}
+        out[i] = { at = words(r.datetime), look = words(r.condition), rain = share(number(r.precipitation_probability)) }
         if day then
             out[i].hi, out[i].lo = number(r.temperature), number(r.templow)
         else
@@ -334,7 +364,8 @@ end
 
 -- Home Assistant's state object as an item, nil for what is not shown.
 local function item_of(e)
-    local id, a = e.entity_id, type(e.attributes) == "table" and e.attributes or {}
+    if type(e) ~= "table" then return nil end
+    local id, a, state = e.entity_id, type(e.attributes) == "table" and e.attributes or {}, words(e.state) or "unknown"
     if type(id) ~= "string" then return nil end
     local kind = KINDS[id:match("^[^.]+")]
     if kind == "temp" then kind = MEASURES[a.device_class] end
@@ -342,23 +373,24 @@ local function item_of(e)
     if domain == "binary_sensor" and a.device_class == nil then kind = "bell" end
     if domain == "event" and a.device_class and not RINGS[a.device_class] then return nil end
     if not kind or domain == "cover" and not DOORS[a.device_class] or kind == "warns" and not WARNS[a.device_class] then return nil end
-    local it = { id = id, kind = kind, name = a.friendly_name or id }
-    local there = e.state ~= "unavailable" and e.state ~= "unknown"
+    local it = { id = id, kind = kind, name = words(a.friendly_name) or id }
+    local there = state ~= "unavailable" and state ~= "unknown"
     if kind == "temp" or kind == "damp" then
         it.there = there
-        it.value, it.unit = there and number(e.state) or nil, a.unit_of_measurement
+        it.value, it.unit = there and number(state) or nil, words(a.unit_of_measurement)
     elseif kind == "sky" then
-        it.look, it.value, it.unit = there and e.state or nil, number(a.temperature), a.temperature_unit
+        it.look, it.value, it.unit = there and state or nil, number(a.temperature), words(a.temperature_unit)
     elseif kind == "player" then
         it.there = there
-        it.on = e.state == "playing"
-        it.title, it.artist = a.media_title, a.media_artist
-        it.volume = number(a.volume_level) and math.floor(a.volume_level * 100 + 0.5)
-        it.picks, it.group = a.source_list or {}, a.group_members or { id }
+        it.on = state == "playing"
+        it.title, it.artist = words(a.media_title), words(a.media_artist)
+        local loud = number(a.volume_level)
+        it.volume = loud and share(loud * 100)
+        it.picks, it.group = list_of(a.source_list), a.group_members and list_of(a.group_members) or { id }
         it.picture = a.entity_picture ~= nil or it.title ~= nil
     end
     if kind == "guard" then
-        it.there, it.is, it.can = there, e.state, math.tointeger(number(a.supported_features) or 0) or 0
+        it.there, it.is, it.can = there, state, math.tointeger(number(a.supported_features) or 0) or 0
         it.of = domain == "lock" and "lock" or domain == "cover" and DOORS[a.device_class] or "alarm"
         local form = type(a.code_format) == "string" and a.code_format      -- a lock's is a pattern
         it.code = form and ((form == "number" or not form:gsub("\\d", ""):find("%a")) and "digits" or "text") or nil
@@ -367,18 +399,19 @@ local function item_of(e)
     if kind == "bell" then
         it.there, it.of = there, domain == "event" and (RINGS[a.device_class] or "Button") or "Signal"
         if domain == "event" then
-            it.at, it.silent = e.state, a.device_class == "doorbell" and a.event_type ~= nil and a.event_type ~= "ring"
+            it.at, it.silent = state, a.device_class == "doorbell" and a.event_type ~= nil and a.event_type ~= "ring"
         else
-            it.on = e.state == "on"
+            it.on = state == "on"
         end
     end
-    if kind == "warns" then it.there, it.on, it.of = there, e.state == "on", WARNS[a.device_class] end
+    if kind == "warns" then it.there, it.on, it.of = there, state == "on", WARNS[a.device_class] end
     if kind == "lamp" then
         local modes = {}
         for _, m in ipairs(type(a.supported_color_modes) == "table" and a.supported_color_modes or {}) do modes[m] = true end
-        it.there, it.on = there, e.state == "on"
+        it.there, it.on = there, state == "on"
         it.dims = next(modes) ~= nil and not modes.onoff
-        it.level = it.on and (it.dims and number(a.brightness) and math.max(1, math.floor(a.brightness / 2.55 + 0.5)) or 100) or nil
+        local bright = it.dims and number(a.brightness)
+        it.level = it.on and (bright and math.max(1, share(bright / 2.55)) or 100) or nil
         if modes.color_temp then
             it.kelvin, it.lo, it.hi = number(a.color_temp_kelvin), number(a.min_color_temp_kelvin) or 2700,
                                       number(a.max_color_temp_kelvin) or 6500
@@ -392,35 +425,46 @@ local Src = {}
 Src.__index = Src
 
 -- `o`: address ("http://192.168.1.5:8123"), secret (the name its sign-in or
--- token is kept under, moybyte.sign_in and moybyte.secret_set), heard.
+-- token is kept under, moybyte.sign_in and moybyte.secret_set), heard, gone.
 function HomeAssistant(o)
     local self
     self = setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
-                          step = o.step, lamps = 0,
+                          gone = o.gone or function() end, step = o.step, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
-                          wait = 0 }, Src)
+                          wait = 0, no = 0 }, Src)
     self.all = o.all or {}
     if moybyte.socket then
-        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, news = o.news, heard = function(e)
+        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, news = o.news, gone = self.gone, heard = function(e)
             local it = item_of(e)
-            if it and it.kind ~= "sky" then return self.heard(it) end
-            if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with
-                self.told = it.id .. tostring(it.look) .. tostring(it.value)                -- its days, by request
+            if not it then return self.gone(e.entity_id) end        -- (no such thing any more: its kind was taken away)
+            if it.kind ~= "sky" then return self.heard(it) end
+            local says = it.id .. tostring(it.look) .. tostring(it.value)
+            if self.sky_said ~= says then               -- the weather comes with its days, by request
+                self.sky_said = says
                 if self.due[it.id] then self.due[it.id] = 0 end
             end
         end, moved = function(is)
             if is == "refused" then self:refused() end
-            if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
+            if is == "up" or self.link == "ok" then self.wait = 0 end      -- (is it still there? asked at once)
+            if is == "up" then self.link, self.tries, self.no = "ok", 0, 0 else self:again() end
         end })
         self.line:open(self.all)
     end
     return self
 end
--- What it holds open goes; it is asked nothing after that.
+-- What it holds open goes, and who still waits for an answer is told there will be none.
 function Src:close()
-    if self.line then self.line:close() end
+    local line, jobs, rooms, who = self.line, self.jobs, self.asks_rooms, self.asks_who
+    if self.job_now then jobs[#jobs + 1] = self.job_now end
     if self.r then self.r:close() end
-    self.line, self.r = nil, nil
+    self.line, self.r, self.jobs, self.job_now, self.asks_rooms, self.asks_who = nil, nil, {}, nil, nil, nil
+    if line then
+        line:close()
+        for _, w in pairs(line.waits) do if w.done then w.done(nil, "lost") end end
+    end
+    for _, j in ipairs(jobs) do if j.done then j.done(nil, "lost") end end
+    if rooms then rooms.done(nil, "lost") end
+    if who then who.done() end
 end
 
 function Src:watch(ids)
@@ -454,9 +498,22 @@ function Src:go_on()
 end
 function Src:busy() return self.r ~= nil or #self.jobs > 0 or self.asks_rooms ~= nil or self.asks_who ~= nil end
 
-function Src:job(j, first)
+function Src:job(j)
     if self.link == "refused" then return j.done and j.done(nil, "refused") end
-    table.insert(self.jobs, first and 1 or #self.jobs + 1, j)
+    self.jobs[#self.jobs + 1] = j
+end
+-- What a hand asked goes before what nobody waits for and after what a hand asked before it, and soon or not at all.
+function Src:hand(j, most)
+    if self.link ~= "ok" and self.link ~= "start" then return j.done(nil, self.link == "refused" and "refused" or "lost") end
+    local at = 1
+    while self.jobs[at] and self.jobs[at].hand do at = at + 1 end
+    j.once, j.hand, j.till = true, true, self.now + (most or HAND)
+    table.insert(self.jobs, at, j)
+end
+-- Whether the line takes it: not ahead of what waits for a request.
+function Src:direct()
+    local now, first = self.job_now, self.jobs[1]
+    return self.line and self.line.up and not (now and now.hand or first and first.hand)
 end
 -- The home won't let it in: nothing more is asked, and who waits is told.
 function Src:refused()
@@ -485,13 +542,13 @@ function Src:light(ids, verb, v, done)
             if self.due[id] then self.due[id] = got and self.now + 1500 or 0 end
         end
     end
-    if self.line and self.line.up then
+    if self:direct() then
         self.line:ask({ type = "call_service", domain = "light", service = how[1], service_data = body }, told)
         return true
     end
     local j = post("/api/services/light/" .. how[1], body)
-    j.once, j.done = true, told
-    self:job(j, true)               -- a hand is waiting
+    j.done = told
+    self:hand(j)
     return true
 end
 
@@ -502,16 +559,16 @@ function Src:act(id, verb, v, done)
     if not how or KINDS[id:match("^[^.]+")] ~= "player" then return false end
     local body = { entity_id = id }
     if how[2] then body[how[2]] = how[3] and how[3](v) or v end
-    if self.line and self.line.up then      -- what it changed comes by itself
+    if self:direct() then                   -- what it changed comes by itself
         self.line:ask({ type = "call_service", domain = "media_player", service = how[1], service_data = body }, function(got, why)
             done(got and true or nil, why)
         end)
         return true
     end
     local j = post("/api/services/media_player/" .. how[1], body)
-    j.once, j.done = true, function(changed, why)
+    j.done = function(changed, why)
         done(changed and true or nil, why)
-        for _, e in ipairs(changed or {}) do
+        for _, e in ipairs(type(changed) == "table" and changed or {}) do
             local it = item_of(e)
             if it then self.heard(it) end
         end
@@ -519,7 +576,7 @@ function Src:act(id, verb, v, done)
             if KINDS[other:match("^[^.]+")] == "player" then self.due[other] = self.now + 700 end
         end
     end
-    self:job(j)
+    self:hand(j)
     return true
 end
 
@@ -528,17 +585,17 @@ function Src:guard(id, verb, code, done)
     local how = MOVE[domain or ""] and MOVE[domain][verb]
     if not how then return false end
     local body = { entity_id = id, code = code }
-    local function told(got, why)
+    local function told(got, why, its)
         if self.due[id] then self.due[id] = 0 end
-        done(got and true or nil, why)
+        done(got and true or nil, its and why or "no answer")
     end
-    if self.line and self.line.up then
+    if self:direct() then
         self.line:ask({ type = "call_service", domain = domain, service = how, service_data = body }, told, nil, 40000)
         return true
     end
     local j = post("/api/services/" .. domain .. "/" .. how, body)
-    j.once, j.guard, j.done = true, true, told
-    self:job(j, true)
+    j.done = told
+    self:hand(j, DOOR)
     return true
 end
 
@@ -546,25 +603,37 @@ end
 -- other instruction, and to the built-in agent it would be part of the sentence.
 function Src:say(text, done, lang)
     if not self.talker then return done(nil, "nobody") end
-    local j = post("/api/conversation/process",
-                   { text = text .. (self.talker ~= STEPS.BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang })
-    j.once, j.done = true, function(got, why)
-        local r = got and got.response
-        if not r then return done(nil, why) end
-        self.talk = got.conversation_id
-        local plain = r.speech and r.speech.plain
-        done(plain and plain.speech or "", r.response_type)
+    local ask = { text = text .. (self.talker ~= STEPS.BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang }
+    local function told(got, why)
+        local r = type(got) == "table" and got.response
+        if type(r) ~= "table" then return done(nil, why) end
+        self.talk = words(got.conversation_id)
+        local plain = type(r.speech) == "table" and r.speech.plain
+        done(type(plain) == "table" and words(plain.speech) or "", r.response_type)
     end
-    self:job(j)
+    if self:direct() then                   -- a request ends after some seconds of silence
+        ask.type = "conversation/process"
+        return self.line:ask(ask, told, nil, THINKS)
+    end
+    local j = post("/api/conversation/process", ask)
+    j.done = told
+    self:hand(j)
 end
 
 function Src:look(done)
-    local items = {}
-    self:job({ path = "/api/states", list = JSON.each(function(e)
+    local items, any, tail = {}, false, ""
+    local each = JSON.each(function(e)
         local it = item_of(e)
+        any = true
         if it then items[#items + 1] = it end
-    end), done = function(ok, why)
+    end)
+    self:job({ path = "/api/states", list = function(piece)
+        tail = (tail .. piece):sub(-9)
+        return each(piece)
+    end, done = function(ok, why)
         table.sort(items, function(a, b) return a.id < b.id end)
+        -- (a page of something else's holds no thing at all, and one that was cut off has no end)
+        ok = ok and any and tail:find("%]%s*$") ~= nil
         if not ok or not self.line then return done(ok and items, why) end
         self.asks_rooms = { items = items, done = done, till = self.now + 4000 }
     end })
@@ -604,19 +673,31 @@ function Src:ask_who()
 end
 
 function Src:picture(id, piece, done)
-    for i = #self.jobs, 1, -1 do if self.jobs[i].raw then table.remove(self.jobs, i) end end
+    for i = #self.jobs, 1, -1 do
+        if self.jobs[i].raw then table.remove(self.jobs, i).done(nil, "another") end
+    end
     if self.job_now and self.job_now.raw then self:over(self.job_now, nil, "another") end
     self:job({ path = "/api/media_player_proxy/" .. id, raw = piece, left = 256 * 1024, once = true, done = done })
+end
+
+-- The home itself answered: no other machine at its address, and no proxy in its place.
+function Src:good()
+    if self.tries > 0 or self.link == "lost" then
+        self:again()
+        if self.line then self.line.at = 0 end      -- (its own next try can be a minute off)
+    end
+    self.tries, self.no, self.link = 0, 0, "ok"
 end
 
 function Src:poll(id)
     local kind = KINDS[id:match("^[^.]+")]
     -- a request a lamp, and never more of them than leave the rest its turn
     self.due[id] = self.now + math.max(EVERY[kind], kind == "lamp" and self.lamps * 750 or 0)
-    return { path = "/api/states/" .. id, done = function(e)
+    return { path = "/api/states/" .. id, poll = id, of = id, done = function(e, why)
+        if why == "none" then self.gone(id) end
         local it = e and item_of(e)
         if kind == "sky" and not (it and it.look) and self.due[id] then self.due[id] = self.now + 20000 end    -- a home that starts
-        if not it then return end
+        if not it then return e and self.gone(id) end
         -- asked before the line opened, it is older than what the line has said since: a smoke
         -- alarm's "off" would end its warning
         if kind ~= "sky" and self.line and self.line.s and self.line.raw[id] then return end
@@ -632,9 +713,10 @@ end
 
 function Src:forecast(id, type_, it)
     local j = post("/api/services/weather/get_forecasts?return_response", { entity_id = id, type = type_ })
+    j.of = id
     j.done = function(got)
-        local r = got and got.service_response and got.service_response[id]
-        if not r then return end
+        local r = type(got) == "table" and type(got.service_response) == "table" and got.service_response[id]
+        if type(r) ~= "table" then return end
         local f = self.sky[id] or {}
         self.sky[id] = f
         f[type_ == "daily" and "days" or "hours"] = forecast(r.forecast, type_ == "daily")
@@ -656,23 +738,35 @@ function Src:start(j)
     self.job_now, self.r, self.job_t = j, r, self.now
 end
 
--- What `j` came to: nil where its answer is no use, a `why` with it.
+-- What `j` came to: nil where its answer is no use, a `why` with it; `lost` where it is not the home's word.
 function Src:over(j, got, why, lost)
     if self.r then self.r:close() end
     self.r, self.job_now, self.reads, self.bit = nil, nil, nil, nil
     if lost then
         self.tries = math.min(self.tries + 1, #AGAIN)
         self.wait = self.now + AGAIN[self.tries]
-        if not (self.line and self.line.up) then self.link = why == "ABSENT" and "wifi" or "lost" end
+        if not (self.line and self.line.up) then
+            self.link = why == "ABSENT" and "wifi" or why == "DENIED" and "out" or "lost"      -- ("out": let in at another address)
+        end
+        if j.of and self.due[j.of] then self.due[j.of] = self.wait end      -- (the weather's turn is ten minutes)
         if not j.once and not j.list then return end        -- a poll comes round again
         -- what a person asked for is told lost, and never sent again
     end
-    if j.done then j.done(got, why) end
+    if j.done then j.done(got, why, not lost) end
 end
 
 function Src:tick(ms)
     self.now = self.now + ms
     if self.line then self.line:tick(ms) end
+    -- with no line, what stands is as good as the last answer
+    if self.link == "ok" and self.r and self.now - self.job_t > DOUBT and not (self.line and self.line.up) then self.link = "lost" end
+    for i = #self.jobs, 1, -1 do
+        local j = self.jobs[i]
+        if j.till and self.now > j.till then
+            table.remove(self.jobs, i)
+            j.done(nil, "lost")
+        end
+    end
     if self.asks_rooms then self:ask_rooms() end
     if self.asks_who then self:ask_who() end
     if self.r and not (self.reads or self.bit) then self:answer() end
@@ -692,7 +786,7 @@ function Src:answer()
     if self.reads then
         local through, got, why = self.reads()
         if through then self.reads = nil end
-        if through and not j.list then return self:over(j, got, why) end
+        if through and not j.list then return self:told(j, got, why) end
         return self.step()
     end
     local status, bad = r:state()          -- nil and an error's name, or nil while it runs
@@ -703,12 +797,14 @@ function Src:answer()
         return
     end
     if status == 401 or status == 403 then
+        -- one may be about this request alone: the line says whether the home lets it in, and with none a second in a row
+        if status == 401 and not j.once and not (self.line and self.line.up) then
+            self.no, self.wait = self.no + 1, self.now + AGAIN[1]
+        end
         self:over(j, nil, "refused")
-        if status == 401 and not j.guard then self:refused() end
+        if self.no > 1 then self:refused() end
         return
     end
-    if self.tries > 0 then self:again() end
-    self.tries, self.link = 0, "ok"
     if j.list and status == 200 then
         for _ = 1, 8 do
             local piece, cut = r:read()
@@ -727,7 +823,14 @@ function Src:answer()
         end
         return
     end
-    if status ~= 200 then return self:over(j, nil, "answered " .. status) end
+    if status ~= 200 then
+        local said = j.poll and status == 404 and JSON.read(r:body())
+        if type(said) == "table" and said.message then      -- the home's own word for a thing it hasn't
+            self:good()
+            return self:over(j, nil, "none")
+        end
+        return self:over(j, nil, "answered " .. status, j.poll ~= nil or status > 500)
+    end
     if j.raw then
         if not j.raw() then return end
         local piece, cut = r:read()
@@ -746,8 +849,16 @@ function Src:answer()
         self.reads = JSON.slowly(JSON.read, body)
         return self.step()
     end
-    local got, why = JSON.read(body)
-    return self:over(j, got, why)
+    self:told(j, JSON.read(body))
+end
+
+function Src:told(j, got, why)
+    if j.poll then
+        if type(got) ~= "table" or got.entity_id ~= j.poll then return self:over(j, nil, why or "not the home", true) end
+        self:good()
+    end
+    if j.hand and got == nil then got = true end        -- (taken, whatever was said with it)
+    self:over(j, got, why)
 end
 
 function Src:next()
@@ -775,15 +886,15 @@ end
 -- thing, and what must not be lost stands somewhere the beat finds it.
 
 local BEAT, SOON, LATE = 1000, 40, 1500 -- ms: its step; a look at a request's answer; how long a window has
+local HANDS = 4                         -- seconds
 
 -- What calls somebody.
 local bells
 local known, fresh, rings, ring_n = {}, {}, {}, 0       -- of a warning "told" or "seen"; those not told yet; rings not told yet
-local names, src = {}, nil
+local chosen, src = {}, nil             -- what the person chose, by its id
 local rows, warns
 
-local WORST = { Smoke = 1, ["Carbon monoxide"] = 2, Gas = 3, Alarm = 4, Water = 5 }
-local function name(it) return names[it.id] or it.name or it.id end
+local function name(it) return chosen[it.id] and chosen[it.id].name or it.name or it.id end
 
 local telling = false
 local function tell()
@@ -808,21 +919,26 @@ local function tells()
 end
 warns = Warns({
     calm = function() end,
-    raise = function(told)
+    raise = function(told, it)
         if told then return end
-        local it = warns.on[#warns.on]
         fresh[it.id] = it
         light()
         tells()
     end,
 })
 bells = Bells({ clock = moybyte.clock, ring = function(it)
-    ring_n = ring_n + 1
-    local key = "ring" .. ring_n
-    rings[key] = it
+    local key
+    for k, r in pairs(rings) do if r.id == it.id then key = k end end
+    local waits = key ~= nil            -- (its last ring still waits to be: a button that bounces has one timer)
+    if not waits then
+        ring_n = ring_n + 1
+        key = "ring" .. ring_n
+        rings[key] = it
+    end
     local looks = rows.window == "open"
     rows.put({ kind = "ring", id = it.id, key = key, name = it.name, told = not looks })
     light()
+    if waits then return end
     moybyte.after(looks and LATE or 1, function()
         if not rings[key] then return end
         rings[key] = nil
@@ -836,6 +952,8 @@ local function warning(it)
     end
 end
 local function heard(it)
+    local c = chosen[it.id]
+    if c and c.kind ~= it.kind then it = gone(c.id, c.kind, c.name) end        -- (a leak sensor that is a plain switch now)
     if it.kind == "bell" then return bells.heard(it) end
     local w = warning(it)
     if w then
@@ -845,78 +963,106 @@ local function heard(it)
 end
 
 -- The line: to all that was chosen while a window is there, else to what calls somebody.
-local address, all, call = nil, {}, {}
-local opening, began, asked = nil, 0, nil       -- the take under way, the beat it began at and its address
+local all, call = {}, {}
+local opening, began = nil, 0           -- the take under way, and the beat it began at
+local seeker, sought = nil, 0           -- Setup's own look at the address typed there, and the beat it was last asked at
 local waits, renewed, signed, beats = {}, nil, false, 0
 local house, housed, stands, said = Housing(), false, nil, nil
 local more, soon
 
 local function link(is)
+    if src and src.link == "lost" and src.line and src.line:begun() then return end      -- (said to be lost after that, all it told now would go)
     is = is or not src and "start" or signed and (let_in() == OUT or let_in() == ENDED) and "out"
         or signed and src.link == "refused" and "lost" or src.link
     local up = src ~= nil and src.line ~= nil and src.line.up
     if said == is .. tostring(up) then return end
     said = is .. tostring(up)
+    if not up then bells.lost() end
+    if is ~= "ok" and is ~= "start" then        -- what stood is not known to stand
+        rows.forget(function(it) return it.kind == "house" or warns.known[it.id] ~= nil end)
+    end
     rows.put({ kind = "link", id = "link", is = is, up = up })
 end
 local function wanted() return rows.window and all or call end
 local function let_go()
     if src then src:close() end
+    bells.lost()
     src, warns.on = nil, {}             -- the next line says again what stands
 end
 local ask
-local function take(at)
+local function take()
     let_go()
     local this = {}
     moybyte.after(1, function()
         if opening ~= this then return end
-        address = at or prefs.get("address")
-        all, call = {}, {}
-        local things = prefs.get("things")
-        for _, it in ipairs(type(things) == "table" and things or {}) do
-            if type(it.id) == "string" and not it.off then
-                all[#all + 1], names[it.id] = it.id, it.name
+        all, call, chosen = {}, {}, {}
+        for _, it in ipairs(chosen_things() or {}) do
+            if not it.off then
+                all[#all + 1], chosen[it.id] = it.id, it
                 if calls(it.id, it.kind) then call[#call + 1] = it.id end
             end
         end
         moybyte.after(1, function()
             if opening ~= this then return end
-            local talker = prefs.get("talker")
+            local address, talker = prefs.get("address"), prefs.get("talker")
             signed = let_in() ~= OUT
-            if type(address) == "string" and (signed or moybyte.secret_has("home")) and (at or #wanted() > 0) then
+            local let = type(address) == "string" and (signed or moybyte.secret_has("home"))
+            if let and #wanted() > 0 then
                 renewed = signed and (renewed or Renewals()) or nil
-                src = HomeAssistant({ address = address, secret = "home", all = wanted(), heard = heard, step = more, news = more,
+                src = HomeAssistant({ address = address, secret = "home", all = wanted(), heard = heard, gone = function(id)
+                    local c = chosen[id]
+                    if c then heard(gone(id, c.kind, c.name)) end
+                end, step = more, news = more,
                                       talker = type(talker) == "string" and talker or nil })
                 src:watch(wanted())
                 link()
             else
-                link("out")
+                link(let and "ok" or "out")
             end
             local held = waits
             opening, waits = nil, {}
             for _, a in ipairs(held) do ask(table.unpack(a, 1, a.n)) end
         end)
     end)
-    opening, began, asked = this, beats, at     -- (last: with no timer under it nothing would open)
+    opening, began = this, beats        -- (last: with no timer under it nothing would open)
 end
 
+local function sought_all()             -- Setup's own is done with
+    local old = seeker
+    seeker = nil
+    if old then old:close() end
+end
+-- The home at `address`, asked for Setup; nil the one shown.
+local function home_at(address, anew)
+    if not address then return src end
+    if anew or seeker and seeker.address ~= address then sought_all() end
+    seeker = seeker or HomeAssistant({ address = address, secret = "home", step = more, news = more })
+    sought = beats
+    return seeker
+end
+
+-- What a hand asked while this service stood still (the console pauses one that was busy too long) is not done late.
+local function late(at) return at and math.abs(moybyte.clock() - at) > HANDS end
 -- What the window asks for: each call of the source, its answer in rows.
-local parts                             -- what is left of a long answer, a part each time the window read the last
+local parts = {}                        -- what is left of long answers, a part each time the window read the last
+local window_n = 0                      -- which window asks: one that went is answered no more
 local ASKS = {
-    act = function(done, id, verb, v) if not src:act(id, verb, v, done) then done(nil, "none") end end,
-    guard = function(done, id, verb, code) if not src:guard(id, verb, code, done) then done(nil, "none") end end,
+    act = function(done, id, verb, v, at) if late(at) or not src:act(id, verb, v, done) then done(nil, "none") end end,
+    guard = function(done, id, verb, code, at)          -- (chosen, or not touched)
+        if late(at) or not chosen[id] or not src:guard(id, verb, code, done) then done(nil, "no answer") end
+    end,
     say = function(done, text, lang) src:say(text, done, lang) end,
-    who = function(done) src:who(function(user)
+    who = function(done, address) home_at(address):who(function(user)
         done(user and { is_admin = user.is_admin, is_owner = user.is_owner } or nil)
     end) end,
-    look = function(done, _, put)
-        src:look(function(items, why)
+    look = function(done, address, put)
+        home_at(address, true):look(function(items, why)
             if not items then return done(nil, why) end
-            parts = function()
+            parts[#parts + 1] = function()
                 put(table.move(items, 1, 12, 1, {}))
                 items = table.move(items, 13, #items, 1, {})
                 if #items == 0 then
-                    parts = nil
+                    table.remove(parts, 1)
                     done(true)
                 end
             end
@@ -935,14 +1081,14 @@ function ask(n, verb, ...)
         waits[#waits + 1] = table.pack(n, verb, ...)
         return
     end
-    local function done(ok, why) rows.put({ kind = "did", n = n, ok = ok, why = why }) end
-    if not (src and ASKS[verb]) then return done(nil, "lost") end
-    local a, b, c = ...
+    local asker = window_n
+    local function done(ok, why) if asker == window_n then rows.put({ kind = "did", n = n, ok = ok, why = why }) end end
+    local a, b, c, d = ...
+    if not ASKS[verb] or not src and not ((verb == "look" or verb == "who") and a) then return done(nil, "lost") end
     if verb == "look" or verb == "picture" then
-        c = nil
-        b = function(data) rows.put({ kind = "part", n = n, data = data }) end
+        b = function(data) if asker == window_n then rows.put({ kind = "part", n = n, data = data }) end end
     end
-    ASKS[verb](done, a, b, c)
+    ASKS[verb](done, a, b, c, d)
     soon()
 end
 
@@ -957,29 +1103,53 @@ function more()
         looks = false
         local from = os.clock()
         repeat
-            if not src then return end
             asked_on = false
-            src:go_on()
+            if src then src:go_on() end
+            if seeker then seeker:go_on() end
         until not asked_on or os.clock() - from > BRIEF
-        link()
+        if src then link() end
     end)
     looks = true
 end
 -- While an answer is under way it is looked for sooner than on the beat.
 local early, sooner = 0, false          -- `early`: what the beat's own look has had of its time
+local function busy() return parts[1] or src and src:busy() or seeker and seeker:busy() end
+local function look(ms)
+    if src then src:tick(ms) end
+    if seeker then seeker:tick(ms) end
+end
 function soon()
     if sooner then return end
     moybyte.after(SOON, function()
         sooner = false
-        if parts then
-            if rows.idle() then parts() end
-        elseif src then
+        if not parts[1] then
             early = early + SOON
-            src:tick(SOON)
+            look(SOON)
+        elseif rows.idle() then
+            parts[1]()
         end
-        if parts or src and src:busy() then soon() end
+        if busy() then soon() end
     end)
     sooner = true
+end
+
+-- A recipe's timer is kept from its start to its end (asking.lua), and a window rings it. One that is still
+-- kept a moment after its time has none to, and is told of here.
+local alarm = nil
+local function timer()
+    if alarm then moybyte.cancel(alarm) end
+    alarm = nil
+    local kept = prefs.get("timer")
+    local at = type(kept) == "table" and math.tointeger(kept.at) or nil
+    if not at then return end
+    if rows.window then at = at + 3 end
+    local late = moybyte.clock() - at
+    if late < 0 then
+        alarm = moybyte.at(at, timer)
+        return
+    end
+    prefs.clear("timer")
+    if late < 3600 then moybyte.notify("Time's up", tostring(kept.what or "")) end
 end
 
 -- What the home wants of the console as its device, a thing a call.
@@ -996,26 +1166,27 @@ local function beat()
     beats = beats + 1
     rows.beat()
     tells()
-    if opening and beats - began > 3 then take(asked) end       -- (one whose call was cut off opens nothing)
+    if opening and beats - began > 3 then take() end       -- (one whose call was cut off opens nothing)
     if housed then house.tell(true) end
     local is = housed and house.is() or ""
     if is ~= stands then
         stands = is
         rows.put({ kind = "house", id = "house", is = is })
     end
-    if rows.window or housed or opening or src and #call > 0 then
+    if rows.window or housed or opening or alarm or src and #call > 0 then
         alone = 0
     else                                -- nobody looks and nothing calls anybody: there is nothing to stay for
         alone = alone + 1
         if alone > 5 then return moybyte.exit() end
     end
+    if seeker and beats - sought > 30 and not seeker:busy() then sought_all() end
+    look(math.max(0, BEAT - early))
+    early = 0
+    if busy() then soon() end
     if not src then                     -- (let in since, or allowed to by now)
         if not opening and beats % 5 == 0 and #wanted() > 0 and (let_in() ~= OUT or moybyte.secret_has("home")) then take() end
         return
     end
-    src:tick(math.max(0, BEAT - early))
-    early = 0
-    if parts or src:busy() then soon() end
     -- asked while the line stands too, now and then: that keeps the sign-in fresh
     if renewed and beats % (src.link == "ok" and 300 or 3) == 0 and renewed(let_in(), src.link) then return take() end
     link()
@@ -1057,7 +1228,10 @@ end
 function moy_start()
     local function window(new, knows)
         for id, how in pairs(type(knows) == "table" and knows or {}) do warns.known[id] = warns.known[id] or how end
-        if new then rows.opens(true) end
+        if new then
+            window_n, waits = window_n + 1, {}
+            rows.opens(true)
+        end
         if not src and not opening then take() end
     end
     local HEARS = {
@@ -1075,7 +1249,10 @@ function moy_start()
             if src then src:watch(call) end
         end,
         got = function(n) rows.got(n) end,
-        take = function(at) take(at) end,
+        take = function()
+            sought_all()
+            take()
+        end,
         ["do"] = function(...) ask(...) end,
         seen = function(keys) for _, k in ipairs(keys) do fresh[k], rings[k] = nil, nil end end,
         read = function(keys)
@@ -1083,9 +1260,11 @@ function moy_start()
             warns.seen(keys)
         end,
         housed = offer,
+        timer = timer,
     }
     moybyte.on("tell", function(_, what, ...) HEARS[what](...) end)
     offer()
+    moybyte.after(1, timer)
     moybyte.every(BEAT, beat)
     take()
 end

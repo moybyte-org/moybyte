@@ -170,7 +170,6 @@
       {"py": "shelf_without(root, folder)", "hand": true},
       {"py": "shelf_remove(root, folder, text)", "hand": true},
       {"py": "shelf_take(root, folder)", "hand": true},
-      {"py": "shelf_gone(cart)", "hand": true},
       {"py": "shelf_written(root, folder)", "hand": true},
       {"py": "shelf_find(root, ident)", "hand": true},
       {"py": "removed_load(root)", "hand": true},

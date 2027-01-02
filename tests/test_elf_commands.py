@@ -442,6 +442,11 @@ def test_the_environment_folder_terminal_and_clocks(term):
     assert out(app, "elf.probe/probe time") == ["mono 1", "wall 1"]
 
 
+def test_an_alarm_goes_off_by_the_program_s_own_clock(term, running_clock):
+    _ws, app = term
+    assert out(app, "elf.probe/probe alarm") == ["set 1", "rang 1"]
+
+
 def test_cat_through_pipes_redirections_and_files(term, tmp_path):
     _ws, app = term
     assert out(app, "cd /files/Documents; printf 'one\\ntwo\\n' > a.txt; elf.cat/cat a.txt") == ["one", "two"]

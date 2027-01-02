@@ -16,8 +16,11 @@ method, path, its JSON), `home.up` (False hangs up on everyone), `home.slow`
 WebSocket: "whole", "old" with neither `subscribe_entities` nor templates, None
 for a home with none), `home.lines` (each connection of it, to `drop()`),
 `home.areas` (the room each entity is in), `home.user` (who every token stands
-for, `is_admin` in it), `home.given` (the access tokens a sign-in was given)
-and `home.kept` (its refresh tokens: one taken out is one signed out).
+for, `is_admin` in it), `home.given` (the access tokens a sign-in was given),
+`home.kept` (its refresh tokens: one taken out is one signed out), and
+`home.instead`: called with (handler, method, path) for every request, and with
+(handler, "LINE", message, say) for a command on the line, it is true where it
+answered in the home's place.
 """
 
 import argparse
@@ -102,6 +105,7 @@ class Home:
         self.states, self.asked = {}, []
         self.up, self.slow = True, 0
         self.line, self.lines, self.errors = "whole", [], []
+        self.instead = lambda *a: False
         self.on = []                    # the lines that are up
         self.areas = {}
         self.talks = {}                 # conversation id -> the sentences said
@@ -407,10 +411,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             """What moved since it was last told, as Home Assistant writes it."""
             while home.up and not gone_:
                 time.sleep(0.02)
-                for id_, follows in list(sent.items()):
-                    diff = {}
+                for id_, (follows, asked) in list(sent.items()):
+                    diff, gone_now = {}, [k for k in follows if k not in home.states]
+                    came = {k: small(home.states[k]) for k in asked if k not in follows and k in home.states}
+                    for k in gone_now:
+                        del follows[k]
+                    follows.update(came)
+                    if gone_now or came:
+                        say(id=id_, type="event", event={**({"a": came} if came else {}), **({"r": gone_now} if gone_now else {})})
                     for k, was in follows.items():
-                        now = small(home.states[k])
+                        e = home.states.get(k)
+                        now = small(e) if e else was
                         if now == was:
                             continue
                         more = {x: v for x, v in now["a"].items() if was["a"].get(x, ...) != v}
@@ -420,8 +431,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                         follows[k] = now
                     if diff:
                         say(id=id_, type="event", event={"c": diff})
-            if not gone_:
+            try:
                 self.connection.shutdown(socket.SHUT_RDWR)      # no goodbye
+            except OSError:                     # (gone already)
+                pass
         threading.Thread(target=changes, daemon=True).start()
         try:
             say(type="auth_required", ha_version="2026.12.3")
@@ -452,11 +465,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
         def result(ok, what=None):
             say(id=id_, type="result", success=ok, **({"result": what} if ok else {"error": {"code": what, "message": ""}}))
+        if home.instead(self, "LINE", msg, say):
+            return
         if kind == "subscribe_entities" and home.line == "whole":
             has = {k: small(home.states[k]) for k in msg["entity_ids"] if k in home.states}
             result(True)
-            say(id=id_, type="event", event={"a": has})
-            sent[id_] = has
+            say(id=id_, type="event", event={"a": has} if has else {})
+            sent[id_] = has, msg["entity_ids"]
         elif kind == "call_service":
             data = msg.get("service_data") or {}
             home.asked.append(("LINE", "/api/services/%s/%s" % (msg["domain"], msg["service"]), data))
@@ -468,6 +483,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             result(True)
             say(id=id_, type="event", event={"result": "".join("%s\t%s\n" % (e, home.areas.get(e, "")) for e in ids),
                                              "listeners": {}})
+        elif kind == "conversation/process":
+            home.asked.append(("LINE", "/api/conversation/process", msg))
+            result(True, home.converse(msg))
         elif kind == "auth/current_user":
             result(True, home.user)
         elif kind == "unsubscribe_events":
@@ -505,6 +523,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._hang_up()
         if home.slow:
             time.sleep(home.slow)
+        if home.instead(self, method, self.path):
+            return None
         path, _, query = self.path.partition("?")
         if self._sign_in(method, path, query, sent):
             return None

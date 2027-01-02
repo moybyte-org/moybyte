@@ -76,6 +76,7 @@ except ImportError:  # the host, or an image without the server
     _N = None
 
 import moy_docs as _docs
+import moy_fs as _fs
 
 try:
     import moybyte as _moybyte
@@ -163,8 +164,7 @@ def _write(ws, name, text):
         _docs._mkdir(system_dir(ws))
     except Exception:  # noqa: BLE001 -- the folder may already be there
         pass
-    with open(_path(ws, name), "w") as f:
-        f.write(text)
+    _fs._write_atomic(_path(ws, name), text)
 
 
 def default_name():
@@ -404,11 +404,8 @@ def set_password(ws, password):
     browser signed out and the server started or stopped to match. False for
     a password under MIN_PASSWORD characters, which changes nothing."""
     if password is None:
-        try:
-            import os
-            os.remove(_path(ws, PASSWORD))
-        except OSError:
-            pass
+        _fs._forget_bak(_path(ws, PASSWORD))
+        _fs._remove(_path(ws, PASSWORD))
         _sign_out()
         stop(ws)
         return True

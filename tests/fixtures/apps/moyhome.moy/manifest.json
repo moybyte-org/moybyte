@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 9,
+  "version": 10,
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",

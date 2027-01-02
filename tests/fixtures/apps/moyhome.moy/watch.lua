@@ -5,12 +5,15 @@
 --       "open", new, known      somebody looks at it, everything is wanted; `new` where it has just begun,
 --                               `known` the warnings it knows of
 --       "rest", new, known      something is over it, what calls somebody is enough
---       "take", address         what the person chose has moved; nil the address kept
+--       "take"                  what the person chose, or how this screen is let in, has moved
 --       "got", n                batch n is read
---       "do", id, verb, ...     a call of the source
+--       "do", id, verb, ...     a call of the source; "look" and "who" with an address are Setup's, of the
+--                               home there, and the one shown goes on beside them; "act" and "guard" end with
+--                               the second they were asked in
 --       "seen", keys            the page with these stands on a lit screen
 --       "read", keys            a person has read these warnings
 --       "housed"                the switch behind the gear has moved
+--       "timer"                 a recipe's timer, kept as prefs' "timer", began or is over
 --   the service sends   "now", n, rows: a batch of rows, the next one once this is read
 --
 -- A row is an item of the source (service.lua), whose `told` says how far a warning is known, or
@@ -28,10 +31,27 @@ function calls(id, kind)
     return kind == "warns" or kind == "bell" or kind == "guard" and id:match("^alarm_control_panel%.") ~= nil
 end
 
+-- What the person chose, as it is kept: { id, name, kind, room, off, late } each, once. Nil before the first Setup.
+function chosen_things()
+    local kept, out, seen = prefs.get("things"), {}, {}
+    if type(kept) ~= "table" then return nil end
+    for _, it in ipairs(kept) do
+        if type(it) == "table" and type(it.id) == "string" and type(it.name) == "string" and not seen[it.id] then
+            seen[it.id], it.room = true, type(it.room) == "string" and it.room or nil
+            out[#out + 1] = it
+        end
+    end
+    return out
+end
+
+-- A chosen thing the home no longer names.
+function gone(id, kind, name) return { id = id, kind = kind, name = name, there = false, picks = {}, group = { id } } end
+
 --   Rows(o)          the service's end: o.row(it), an item before it goes; o.gone(), no window is left
 --   r.put(it)        what stands now, or what happened
 --   r.window         "open", "rest", or nil
 --   r.opens(new), r.rests(), r.got(n)    what a window said
+--   r.forget(stays)  of what stands only the rows `stays` is true of are left
 --   r.idle()         whether everything put was read: time for the next part of something long
 --   r.beat()         once a second
 function Rows(o)
@@ -94,7 +114,16 @@ function Rows(o)
         soon()
     end
     function R.idle() return not batch and #queue == 0 end
-    function R.forget() last, order = {}, {} end
+    function R.forget(stays)
+        local had, asked = order, queue
+        order, queue = {}, {}
+        for _, id in ipairs(had) do
+            if stays(last[id]) then order[#order + 1] = id else last[id], moved[id] = nil, nil end
+        end
+        for _, q in ipairs(asked) do
+            if type(q) ~= "string" or last[q] then queue[#queue + 1] = q end
+        end
+    end
     -- A batch nobody read is sent again (a window reads one once), and an empty one now and then: that is
     -- how a window that ended is noticed.
     function R.beat()
@@ -109,7 +138,7 @@ end
 
 --   Home(o)          the window's end, which answers a source's calls: o.heard(it), o.ring(row), o.link(),
 --                    o.house(is); o.known(), the warnings it knows of
---   h.open(), h.rest(), h.take(address), h.seen(keys), h.read(keys), h.housed()    as the messages above
+--   h.open(), h.rest(), h.take(), h.seen(keys), h.read(keys), h.housed(), h.timer()    as the messages above
 --   h.link, h.up     the source's, "lost" while no service is there
 --   h.tell()         reads what came, in a handler
 function Home(o)
@@ -128,9 +157,9 @@ function Home(o)
         there = say(looks and "open" or "rest", new, o.known())
         if not there then return end
         new = false
-        if H.takes and say("take", H.takes ~= true and H.takes or nil) then
-            H.takes = nil
-            for _, a in pairs(asks) do if a.held then say(table.unpack(a.held, 1, a.held.n)) end end
+        if H.takes and say("take") then H.takes = nil end
+        for _, a in pairs(asks) do
+            if a.held and say(table.unpack(a.held, 1, a.held.n)) then a.held = nil end
         end
     end
     local function lost(why)
@@ -140,11 +169,14 @@ function Home(o)
     end
     local function ask(verb, done, part, ...)
         n = n + 1
+        local waits = (verb == "look" or verb == "who") and ... ~= nil      -- Setup's: it may be what starts the service
         local a = { done = done, part = part, verb = verb }
         if there and say("do", n, verb, ...) then
             asks[n] = a
-        elseif H.takes then             -- (with what it is asked of, once the service is up)
+        elseif waits then
             a.held, asks[n] = table.pack("do", n, verb, ...), a
+            moybyte.service_start()
+            hello()
         else
             done(nil, "lost")
         end
@@ -158,10 +190,9 @@ function Home(o)
         looks = false
         hello()
     end
-    function H.take(address)
-        lost("lost")
+    function H.take()
         moybyte.service_start()
-        H.link, H.up, H.takes = "start", false, address or true
+        H.link, H.up, H.takes = "start", false, true
         hello()
     end
     function H.seen(keys) say("seen", keys) end
@@ -170,15 +201,19 @@ function Home(o)
         moybyte.service_start()
         say("housed")
     end
-    function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v) end
-    function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code) end
+    function H.timer()
+        moybyte.service_start()
+        say("timer")
+    end
+    function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v, moybyte.clock()) end
+    function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code, moybyte.clock()) end
     function H.say(_, text, done, lang) ask("say", done, nil, text, lang) end
-    function H.who(_, done) ask("who", done) end
-    function H.look(_, done)
+    function H.who(_, done, address) ask("who", done, nil, address) end
+    function H.look(_, done, address)
         local items = {}
         ask("look", function(ok, why) done(ok and items, why) end, function(data)
             for _, it in ipairs(data) do items[#items + 1] = it end
-        end)
+        end, address)
     end
     function H.picture(_, id, done)
         for _, a in pairs(asks) do if a.verb == "picture" then a.part = function() end end end

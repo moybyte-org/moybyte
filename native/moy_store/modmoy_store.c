@@ -1700,16 +1700,6 @@ static mp_obj_t mod_shelf_take(mp_obj_t root, mp_obj_t folder) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_shelf_take_obj, mod_shelf_take);
 
-// shelf_gone(cart) -- the cart folder at `cart` is about to be deleted (moy_gone.h's THE DELETED).
-static mp_obj_t mod_shelf_gone(mp_obj_t cart) {
-    const char *p = path_arg(cart);
-    GUARD_BEGIN
-    moy_gone_note(p);
-    GUARD_END
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_shelf_gone_obj, mod_shelf_gone);
-
 // shelf_written(root, folder) -> the folder of the files that cart wrote.
 static mp_obj_t mod_shelf_written(mp_obj_t root, mp_obj_t folder) {
     const char *r = path_arg(root), *f = mp_obj_str_get_str(folder);
@@ -2809,7 +2799,6 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_shelf_without), MP_ROM_PTR(&mod_shelf_without_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_remove), MP_ROM_PTR(&mod_shelf_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_take), MP_ROM_PTR(&mod_shelf_take_obj) },
-    { MP_ROM_QSTR(MP_QSTR_shelf_gone), MP_ROM_PTR(&mod_shelf_gone_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_written), MP_ROM_PTR(&mod_shelf_written_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_find), MP_ROM_PTR(&mod_shelf_find_obj) },
     { MP_ROM_QSTR(MP_QSTR_removed_load), MP_ROM_PTR(&mod_removed_load_obj) },

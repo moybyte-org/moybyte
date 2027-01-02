@@ -6,13 +6,12 @@
 // and nothing the wire's skip rule keeps home (moy_store_skip), so a batch can
 // never name journal/ or a store backup. A whole file publishes through
 // moy_fs's crash-safe write; a chunked one stages in `<path>.tmp` and
-// publishes by the rename rotation that leaves the previous file as the
-// store's unstamped backup (moy_fs_bak_path). On the
+// publishes by one rename over the file (moy_fs_replace). On the
 // carts root of a store of record, every text file that lands is a journal
 // commit (moy_journal_append), after the file is durable: a journal that
 // cannot be written costs a history entry, never the write. On the apps root
 // a file is `<id>/<key>` of one app's flat folder and lands as bytes alone
-// (moy_net.h's moy_sync_store_t), with no backup left beside it.
+// (moy_net.h's moy_sync_store_t).
 // A cart delete (`dc`) of a built-in is the console's own removal: a core
 // cart is refused, an optional one's removal recorded before it goes, and
 // the first file to land in a cart folder drops the folder's line
@@ -40,6 +39,7 @@
 #include "moy_json.h"
 #include "moy_net.h"
 #include "moy_removed.h"
+#include "moy_shelf.h"
 #include "moy_ufiles.h"
 #include "moy_vol.h"
 
@@ -301,20 +301,6 @@ static int suffixed(char *dst, const char *src, const char *suf) {
     return 1;
 }
 
-// The store's backup of `src` (moy_fs_bak_path) into `dst`, PATH_CAP bytes.
-static int bak_of(char *dst, const char *src) {
-    size_t n;
-    char *b = moy_fs_bak_path(src, &n);
-    int ok = b != NULL && n <= PATH_CAP;
-    if (ok) {
-        memcpy(dst, b, n);
-    }
-    if (b != NULL) {
-        moy_store_free(b, n);
-    }
-    return ok;
-}
-
 static int at(const char *path, moy_vol_t *v, const char **rest) {
     return moy_vol_at(path, v, rest);
 }
@@ -335,51 +321,13 @@ static int append(const char *path, const void *data, size_t n) {
     return rc;
 }
 
-static int copy(const char *src, const char *dst) {
-    moy_buf_t b;
-    int rc = moy_fs_read_file(src, (size_t)-1 / 2, &b);
-    if (rc == 0) {
-        rc = moy_fs_write(dst, b.p, b.n);
-        moy_buf_free(&b);
-    }
-    return rc;
-}
-
-static int rename_to(const char *src, const char *dst) {
-    moy_vol_t a, b;
-    const char *ra, *rb;
-    int rc = at(src, &a, &ra);
-    if (rc == 0) {
-        rc = at(dst, &b, &rb);
-    }
-    if (rc == 0 && (a.kind != b.kind || a.fs != b.fs)) {
-        rc = MOY_EXDEV;
-    }
-    return rc ? rc : moy_vol_rename(&a, ra, rb);
-}
-
-// `<path>.tmp` published as `path`, the previous file rotated to its backup.
+// `<path>.tmp` published as `path`: a cut leaves the old file or the new one.
 static int publish_tmp(op_t *o) {
-    const char *path = o->full;
-    char *tmp = o->a, *bak = o->b;
-    if (!suffixed(tmp, path, ".tmp") || !bak_of(bak, path)
-        || !moy_fs_exists(tmp)) {
+    char *tmp = o->a;
+    if (!suffixed(tmp, o->full, ".tmp") || !moy_fs_exists(tmp)) {
         return MOY_ENODEV;          // the caller names it: no staged tmp
     }
-    if (moy_fs_exists(path)) {
-        moy_fs_remove(bak);
-        if (rename_to(path, bak) != 0) {
-            copy(path, bak);
-        }
-    }
-    if (rename_to(tmp, path) != 0) {
-        int rc = copy(tmp, path);
-        if (rc != 0) {
-            return rc;
-        }
-        moy_fs_remove(tmp);
-    }
-    return 0;
+    return moy_fs_replace(tmp, o->full);
 }
 
 // A listing's names into a builder: each NUL-terminated, then its is_dir byte.
@@ -485,6 +433,9 @@ static int write_part(op_t *o, int part, const void *data, size_t n,
     if (!suffixed(tmp, o->full, ".tmp")) {
         return MOY_EINVAL;
     }
+    if (part == 0) {
+        moy_fs_untwin(o->full, tmp);
+    }
     int rc = part != 0 ? append(tmp, data, n)
              : bytes ? moy_fs_write_bytes(tmp, data, n) : moy_fs_write(tmp, data, n);
     if (rc != 0) {
@@ -559,11 +510,16 @@ static int gone_since(op_t *o) {
     return moy_gone_since(&o->gone, strcmp(o->a, o->own_cart) == 0 ? (int64_t)o->own : o->at, o->a);
 }
 
-// The page deletes the cart folder `full` itself: what it writes there next is
-// its own new cart. Its number moves along where it had read all before.
-static void gone_own(op_t *o, const char *full, moy_sync_result_t *res) {
+// The page deletes the cart at o->tree itself: off the shelf by one rename
+// (moy_shelf_take), o->tree what is left to delete, or as it stands where a
+// full store cannot rename it. What the page writes there next is its own new
+// cart. Its number moves along where it had read all before.
+static void gone_own(op_t *o, moy_sync_result_t *res) {
+    char gone[MOY_SHELF_PATH];
     int next = o->gone_have && o->at >= 0 && (int64_t)o->gone.n == o->at;
-    moy_gone_note(full);
+    if (moy_shelf_take(o->dir, o->rel, gone, sizeof gone) == 0) {
+        memcpy(o->tree, gone, strlen(gone) + 1u);
+    }
     if (o->s->at == NULL) {
         return;
     }
@@ -680,12 +636,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             moy_files_settle(o->tree);
         }
         if (o->root == MOY_SYNC_CARTS) {
-            gone_own(o, full, res);
-            if (moy_pmem_forget != NULL) {
-                moy_pmem_forget(full);  // its logged pmem goes with its folder
-            }
+            gone_own(o, res);
         }
-        rmtree(o, strlen(full), 0);
+        rmtree(o, strlen(o->tree), 0);
         *shelf = o->root == MOY_SYNC_CARTS ? SHELF_DIED : 0;
         return 0;
     }
@@ -735,11 +688,6 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             return 1;
         }
         if (o->root == MOY_SYNC_APPS) {
-            // An app's folder holds its keys and nothing else: the rotated
-            // previous file would read as a key of its own.
-            if (bak_of(o->b, o->full)) {
-                moy_fs_remove(o->b);
-            }
             prefs_landed(o, 0);
         }
         journal(o, NULL, 0, 0);
