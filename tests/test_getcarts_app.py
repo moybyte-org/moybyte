@@ -175,11 +175,11 @@ def test_an_update_that_takes_the_old_version_off_first_says_so(tmp_path, monkey
 
 
 @pytest.mark.parametrize("desk", [False, True])
-@pytest.mark.parametrize("answer", ["OK", "KEEP BOTH", "no room"])
+@pytest.mark.parametrize("answer", ["OK", "KEEP BOTH", "no room", "no copy"])
 def test_an_update_to_a_cart_somebody_changed_offers_to_keep_both(tmp_path, monkeypatch, desk, answer):
     """The person's copy stays; Keep both makes it a cart of its own and gets
     the new version where it was, its saves with it. With no room for that
-    copy nothing changes."""
+    copy, or a copy that did not work, nothing changes."""
     import json
     from runtime import cart_index as ci
     files = lambda v: {"main.lua": b"-- version %d\n" % v, "manifest.json": json.dumps(
@@ -217,16 +217,17 @@ def test_an_update_to_a_cart_somebody_changed_offers_to_keep_both(tmp_path, monk
     assert app.phase == "failed" and app._current_verbs() == ("OK", "KEEP BOTH")
     assert _focus(app) == gc.vid("OK") and app._empty_words()[1] == "You changed this cart"
     assert (here / "main.lua").read_text() == "-- mine\n"
-    if answer == "no room":
+    if answer.startswith("no "):
         from runtime import moy_catalogue
 
-        def full(*_a, **_k):
-            raise OSError(28)
-        monkeypatch.setattr(moy_catalogue, "duplicate", full)
-    app._press("KEEP BOTH" if answer == "no room" else answer)
-    if answer == "no room":
+        def refused(*_a, **_k):
+            raise OSError(28 if answer == "no room" else 5)
+        monkeypatch.setattr(moy_catalogue, "duplicate", refused)
+    app._press("KEEP BOTH" if answer.startswith("no ") else answer)
+    if answer.startswith("no "):
         until("failed")
-        assert app.why == ci.FULL and app._current_verbs() == ("OK",)
+        words = [ci.FULL, "Nothing changed."] if answer == "no room" else [ci.NOT_UPDATED]
+        assert app._empty_words()[2][:-1] == words and app._current_verbs() == ("OK",)
         assert (here / "main.lua").read_text() == "-- mine\n"
         return
     until("done" if answer == "KEEP BOTH" else "cart")

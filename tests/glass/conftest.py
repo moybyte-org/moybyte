@@ -44,7 +44,7 @@ BEFORE_RESETS = "test_perf_kept_by_the_vm"
 # the heap it took till the VM starts anew. The drift checks hold the end of the
 # session to its start, so the resets come after the pages; and what the VM kept
 # is read before them, for its history is of sessions that opened few.
-PAGES = ("editor", "junior")
+PAGES = ("editor", "full_card", "junior")
 # Past the drift checks: the one that reads the session's own boot, then boots
 # again, the one that fills the memory, and the one that boots the screen turned.
 AFTER = ("split", "full", "turned")

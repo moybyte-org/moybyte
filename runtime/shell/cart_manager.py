@@ -648,7 +648,7 @@ class CartManager:
                 lambda: moy_catalogue.new(ws.carts_root, ns=self._ns(), kind=kind))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte new cart failed:", exc)
-            self._say_if_full(exc, "Can't make")
+            self._say_why(exc, "Can't make")
             return None
         if not new:
             return None
@@ -675,9 +675,10 @@ class CartManager:
                 sel["h"], ws.carts_root, ns=self._ns()))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte duplicate failed:", exc)
-            self._say_if_full(exc, "Can't copy")
+            self._say_why(exc, "Can't copy")
             return None
-        if not made:
+        if not made:                       # it does not load
+            self._say_why(None, "Can't copy")
             return None
         perms = _perms()
         consent = getattr(ws, "consent", None)
@@ -701,14 +702,15 @@ class CartManager:
         ns = self.ws.system.get(moy_catalogue.USER_NS_KEY)
         return ns if isinstance(ns, str) and ns else moy_catalogue.USER_NS
 
-    def _say_if_full(self, exc, refusal):
-        """A store that ran out of room says so on screen, in the system
-        notice banner -- the voice's refusal idiom over its reason
+    def _say_why(self, exc, refusal):
+        """A cart that was not made says so on screen, in the system notice
+        banner -- the voice's refusal idiom over its reason
         (docs/os_voice_v1.md): the store removed what it had written, so all
         that is left to do is tell the kid why nothing appeared."""
         full = getattr(self.ws.carts_store, "store_full", None)
-        if full is not None and full(exc):
-            self.ws.notices.notice(refusal, _ui_draw.s("notice.store_full"), "warn")
+        full = full is not None and full(exc)
+        self.ws.notices.notice(refusal, _ui_draw.s("notice.store_full") if full
+                               else "It didn't work. Try again.", "warn")
 
     def delete(self, cart=None):
         """Delete `cart` (a home's Delete), else the OPEN cart (the system

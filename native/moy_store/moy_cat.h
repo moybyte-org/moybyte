@@ -153,10 +153,13 @@ int moy_cat_lua_order(const moy_cat_entry_t *e, int which, moy_cat_script_fn fn,
 
 // A folder and everything in it removed; errors are ignored, as _rmtree does.
 void moy_cat_rmtree(const char *path);
-// A cart folder's files copied into a fresh copy, one level of subfolders
-// deep, leaving out what the copy writes itself or must not inherit (its
-// manifest, config, `main`, saves, journal, thumbs, crash-safety leftovers).
-// An unreadable entry is skipped; only ENOSPC is returned.
+// A cart folder's files, every folder deep, copied into a fresh copy, leaving
+// out what the copy writes itself or must not inherit: its manifest, config,
+// `main`, saves, and the store's own list (moy_store_skip: its journal,
+// thumbs, crash-safety leftovers). 0 with every other file there whole, else
+// the first error, and what `dst` then holds is no copy: its caller removes
+// it. A file the listing named that is not there to open is an error like any
+// other, as a damaged card answers so for one that is.
 int moy_cat_copy(const char *src, const char *dst, const char *main);
 
 // The folder a cart named `title` (a title, or a slug already) is stored in:
