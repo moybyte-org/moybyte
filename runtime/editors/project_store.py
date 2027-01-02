@@ -879,7 +879,8 @@ class ProjectStore:
         return self._bank
 
     def bank_afresh(self):
-        """The cart's sounds were read again: the bank is theirs."""
+        """The cart's sounds were read again, or are to be: the bank is made
+        of them at its next read."""
         self._bank = None
 
     def _build_audio(self):

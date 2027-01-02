@@ -1497,6 +1497,8 @@ class EditorApp:
         (`Workstation._return_to_project`)."""
         if self._tab_was is None or self.project.unsaved:
             self.save_current()
+        if "sounds.json" not in self.project.unsaved:
+            self.project.bank_afresh()  # a game in front has the room its recordings take
         self.owes = True
         self.leave_project()
         if self._tab_was is None:

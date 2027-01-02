@@ -88,6 +88,27 @@ def test_an_edit_beside_the_game_stands(desk, tab, way, left):
     T.differ(want, T.on_card(r.path), "the files", ("grad", "code:main.py") if tab != "code" else ("grad",))
 
 
+def test_an_editor_put_by_holds_no_notes(desk):
+    """Another game in front has the room: the notes are in the file, and read
+    again as the Editor is pressed. Refused by a full store they are kept."""
+    r = desk()
+    ws = r.ws
+    r.tab("music")
+    _note(ws, 0, 41)
+    for full in (False, True):
+        r.room.full = full
+        _note(ws, 1, 45 + full)
+        p = ws.editor_app.project
+        ws.open_in_editor(T.cart_of(ws, "Other"))
+        T.frames(ws, 2)
+        assert (p._bank is not None) == full
+        r.room.full = False
+        ws.open_in_editor(T.cart_of(ws))
+        T.frames(ws, 3)
+        r.tab("music")
+        assert [s[0] for s in ws.music_ui.musicedit.bank.sfx[0].steps[:2]] == [41, 45 + full]
+
+
 def _note(ws, step, pitch):
     me = ws.music_ui.musicedit
     me.view, me.sfx_idx = me.SFX_VIEW, 0
