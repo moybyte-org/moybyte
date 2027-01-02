@@ -192,6 +192,9 @@ def in_ram(ws):
     for n in () if p.cart.get("blocks") else moy_carts.cart_sources(p.cart):
         if moy_carts.source_text(p.cart, n) is not None:
             out["code:" + n] = moy_carts.source_text(p.cart, n)
+    main = p.cart.get("main", "main.py")
+    if front and main in ws.history.owed_files():           # undone, and not written yet
+        out["code:" + main] = moy_carts.source_text(p.cart, main)
     if ws.editor is not None and not ws.editor.read_only:
         out["code:" + ws.text.code_file_name()] = ws.editor.text()
     if ws.paint is not None and ws.paint.sheet is p._sheet:
