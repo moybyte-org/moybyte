@@ -906,7 +906,9 @@ class HistoryRouter:
         The window is the TAB's, not one number: a drawing tab's pause between
         strokes is not the end of the work (see the constants), and a finger still
         on the glass is not a pause at all -- under one the tick stays ARMED, so
-        the commit lands after the release instead of inside the stroke.
+        the commit lands after the release instead of inside the stroke. Where
+        another window took the keys there is nothing to wait for: what is done
+        there may be to this very cart.
 
         `app` is the Editor where one has been built, handed over and not
         asked for: every frame comes by.
@@ -944,7 +946,7 @@ class HistoryRouter:
                  else self.edit_debounce_ms)
         if _ticks_diff(_ticks_ms(), self.edit_ms) < self._window(quiet):
             return                        # not idle long enough -- still editing
-        if self.pointer_down:
+        if self.pointer_down and not self._away():
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
         self.settle(wait=False)
@@ -1024,10 +1026,15 @@ class HistoryRouter:
         self._fails = 0
         self.edit_ms = _ticks_ms()
 
+    def _away(self):
+        """Another window than the Editor's has the keys."""
+        return self.ws.wm.input_kind() not in ("menu", None)
+
     def _window(self, quiet):
-        """The wait before a commit: the tab's own, and for one the store
-        refused twice as long for each time, a minute at the most. A key after
-        it is a wait of the tab's again."""
+        """The wait before a commit: the tab's own, none where another window
+        has the keys, and for one the store refused twice as long for each
+        time, a minute at the most. A key after it is a wait of the tab's
+        again."""
         if not self._fails or self.edit_ms != self._again_ms:
-            return quiet
+            return 0 if self._away() else quiet
         return min(quiet << min(self._fails, 5), RETRY_MAX_MS)

@@ -126,15 +126,16 @@ def test_a_change_is_saved_while_another_window_has_the_keys(game, tab, how):
             ws.editor.key(ord(ch))
     T._touch(ws, tab)
     T.frames(ws, 1)
+    assert T.on_card(r.path)[k] == was
     if how == "settings":
         ws.open_settings()
     elif how == "projects":
         ws.home.open_projects()
     else:
         ws.wm.move_focus("desktop")
-    T.frames(ws, 1)
-    assert ws.wm.input_kind() != "menu" and T.on_card(r.path)[k] == was
-    r.pause()
+    T.frames(ws, 1)                     # with no wait for a pause: they went elsewhere
+    ws.run.project.saver_wait()
+    assert ws.wm.input_kind() != "menu"
     assert T.on_card(r.path)[k] == r.seen()[k] != was
 
 

@@ -10,7 +10,7 @@ import pytest
 
 from cart_store_fixtures import MemNet, Repo
 from runtime import getcarts_app as gc
-from runtime import host_app
+from runtime import host_app, ticks
 from ws_helpers import quiesce
 
 _DT = 1 / 30
@@ -237,6 +237,69 @@ def test_an_update_to_a_cart_somebody_changed_offers_to_keep_both(tmp_path, monk
     assert (here / "main.lua").read_bytes() == b"-- version 2\n"
     assert (here / "pmem.bin").read_bytes() == b"saves"
     assert ci.load_record(root)["rock.moy"]["version"] == 2
+
+
+@pytest.mark.parametrize("tab", ["code", "paint"])
+def test_keep_both_keeps_what_was_done_just_before(tmp_path, tab):
+    """The Editor open on the game beside Get Carts, a line or a stroke in it
+    that no pause has saved yet, and Keep both pressed at once: the copy is what
+    the person sees, and nothing is asked."""
+    from runtime import cart_index as ci
+    files = lambda v: {"main.lua": b"-- version %d\n" % v, "manifest.json": json.dumps(
+        {"format": "moy-1", "title": "Rock Run", "runtime": "lua", "main": "main.lua", "type": "game"}).encode()}
+    new = Repo("https://mit.example/carts", "Test carts")
+    new.add("rock", name="Rock Run", version=2, runtime="lua", files=files(2))
+    old = Repo("https://mit.example/carts", "Test carts")
+    old.add("rock", name="Rock Run", version=1, runtime="lua", files=files(1))
+    root = str(tmp_path / "carts").replace("\\", "/")
+    ws, app = _ws(tmp_path, MemNet(new.routes()), [new.url("index.json")],
+                  sys_size=(1024, 600), panel_diagonal_in=7.0, windowed=True)
+    ws.home.open_desk()
+    cart = ci.parse_index(old.index(), old.url("index.json"))[0]
+    job = ci.Install(cart, ci.plan(cart), MemNet(old.routes()), root, lambda fn: fn())
+    while job.step():
+        pass
+    here = tmp_path / "carts" / "rock.moy"
+    (here / "main.lua").write_text("-- mine\n")
+    ws.carts.rescan()
+    ws.open_in_editor(next(c for c in ws.carts.all if c["path"].endswith("rock.moy")))
+    _frames(ws)
+
+    def until(*phases):
+        for _ in range(400):
+            _frames(ws, 1)
+            if app.phase in phases:
+                return
+        raise AssertionError(app.phase)
+    _open(ws, app)
+    app._tap_row(app.index("rock.moy"))
+    _frames(ws)
+    app._press("UPDATE")
+    until("failed")
+    ws.wm.move_focus("menu")
+    ws.editor_desk.switch({"code": "code", "paint": "art"}[tab])
+    _frames(ws)
+    if tab == "code":
+        ws.editor.insert("-- new ")
+    else:
+        ws.paint.n, ws.paint.color = 3, 9
+        ws.paint.begin_stroke()
+        ws.paint.paint(2, 2)
+        ws.paint.end_stroke()
+    ws.history.edit_ms = ticks._ticks_ms()
+    _frames(ws, 1)
+    assert (here / "main.lua").read_text() == "-- mine\n" and not (here / "sprites.moygfx").exists()
+    ws.wm.move_focus("getcarts")
+    ws.history.pointer_down = True          # the finger on its button
+    _frames(ws, 1)
+    ws.history.pointer_down = False
+    app._press("KEEP BOTH")
+    until("done")
+    _frames(ws)
+    copy, = [c for c in ws.carts.all if c["title"].startswith("Rock Run") and not c["path"].endswith("rock.moy")]
+    assert (Path(copy["path"]) / "main.lua").read_text() == ("-- new " if tab == "code" else "") + "-- mine\n"
+    assert (Path(copy["path"]) / "sprites.moygfx").exists() == (tab == "paint")
+    assert not ws.confirm.open and (here / "main.lua").read_text() == "-- version 2\n"
 
 
 def _glasses():
