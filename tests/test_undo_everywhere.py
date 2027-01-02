@@ -430,6 +430,22 @@ def test_an_edit_over_an_undone_step_ends_redo_at_once(tmp_path):
     assert not ws.history.redo()
 
 
+def test_a_drawing_and_a_flag_undone_to_the_first_and_redone_are_both_on_the_card(tmp_path):
+    """Two steps of one page in two files, with a save at each stop."""
+    ws = _open(tmp_path, "py", "paint")
+    _stroke(3, 9)(ws)
+    _idle(ws)
+    _flag(ws)
+    _idle(ws)
+    now = _holds(ws)
+    for press in ("undo", "redo", "undo", "redo"):
+        assert getattr(ws.history, press)() and getattr(ws.history, press)()
+        _idle(ws)
+    assert _holds(ws) == now
+    ws = _then(ws, tmp_path, "paint", "restarted")
+    assert _doc(ws, "paint").strip() == now["sprites"]
+
+
 def test_an_eraser_on_an_empty_cell_leaves_redo(tmp_path):
     ws = _open(tmp_path, "blocks", "map")
     _put(3, 5)(ws)
