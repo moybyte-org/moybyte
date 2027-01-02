@@ -178,6 +178,22 @@ def test_replace_it_with_mine_puts_back_what_was_saved_before(tmp_path, file):
     assert ws.history.undo(), "what was pushed is an undo away"
 
 
+def test_replace_it_with_mine_gives_back_a_blank_picture(tmp_path):
+    """Nothing is drawn in the game, which is the person's as well."""
+    ws, d = _opened(tmp_path, False, "paint", "py")
+    (d / "sprites.moygfx").write_text("")
+    ws.open_in_editor(_cart(ws))
+    _show(ws, "map")
+    _put(3, 5)(ws)
+    _push(ws, d, **{"sprites.moygfx": "7" * 64, "map.moymap": "2 1\n0101\n"})
+    assert ws.confirm.open
+    _answer_mine(ws)
+    _frames(ws, 3)
+    ws.home.go_home()
+    _frames(ws)
+    assert not _holds(ws)["sprites"].strip("0\n")
+
+
 @pytest.mark.parametrize("saved", [False, True])
 @pytest.mark.parametrize("file", list(MADE))
 def test_a_step_undone_just_before_the_push_stays_undone_over_theirs(tmp_path, file, saved):
