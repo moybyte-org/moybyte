@@ -299,13 +299,16 @@ def test_an_undo_not_written_yet_is_a_change_of_the_persons(tmp_path):
     ws.history.active_history().clear()
     assert ws.history.undo()
     undone = _doc(ws, "map")
-    _push(ws, d, map_moymap=_holds(ws)["map"].replace("5", "7"))
+    theirs = _holds(ws)["map"].replace("5", "7")
+    _push(ws, d, map_moymap=theirs)
     assert ws.confirm.open
     _answer_mine(ws)
     _frames(ws, 3)
     assert _doc(ws, "map") == undone and not ws.editor_app.unsaved()
-    ws.home.go_home()
-    assert _holds(ws)["map"] == "", "as before the first tile"
+    assert set(_holds(ws)["map"].split("\n", 1)[1]) <= set("0\n"), "as before the first tile"
+    assert ws.history.undo()
+    _idle(ws)
+    assert _holds(ws)["map"] == theirs, "what was written over is an Undo away"
 
 
 @pytest.mark.parametrize("base", ["py", "blocks"])

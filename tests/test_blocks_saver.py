@@ -3,6 +3,7 @@ main.py follows, a few statements a frame (runtime/carts/moy_carts.py, THE CODE
 FOLLOWS). The saver is held here as a card holds a board's
 (moy_store_binding.py's _save_hold)."""
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -438,16 +439,18 @@ def test_a_walk_the_card_refused_holds_back_the_saves_behind_it(tmp_path, hold, 
     before = _disk(ws)
     ws.history.active_history().clear()
     assert ws.history.undo() and _prog(ws) == first
-    path = Path(ws.cart["path"]) / "blocks.json"
-    os.rename(path, path.with_name("away"))
-    path.mkdir()                            # no file can be written there
+    path = Path(ws.cart["path"]) / ".blocks.json.moybak"
+    if path.exists():
+        os.rename(path, path.with_name("away"))
+    (path / "x").mkdir(parents=True)        # no backup can be written there, so no blocks.json
     assert ws.history.settle(wait=False)
     prog = _saved(ws, "blue")
     hold(False)
     ws.run.project.saver_look()
     assert ws.run.project.save_failed and ws.block_ui.blocks_ed.dirty
-    path.rmdir()
-    os.rename(path.with_name("away"), path)
+    shutil.rmtree(path)
+    if path.with_name("away").exists():
+        os.rename(path.with_name("away"), path)
     assert _disk(ws) == before
     ws.editor_app.save_current()
     assert moy_carts.program_of(_disk(ws)[0]) == prog

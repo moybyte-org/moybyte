@@ -38,14 +38,14 @@ def game(tmp_path, monkeypatch):
     moy_journal._native._save_hold(False)
 
 
-def _type(r, text):
+def _type(r, text, wait=3000):
     ws = r.ws
     ws.editor.goto_row(0, 0)
     ws.history.code_burst_open()
     for ch in text:
         ws.editor.key(13 if ch == "\n" else ord(ch))
     T._touch(ws, "code")
-    T.frames(ws, 3, 3000)
+    T.frames(ws, 3, wait)
 
 
 def _one_dict(ws):
@@ -261,11 +261,11 @@ def test_what_waits_for_its_save_stands_when_another_file_is_pushed(game, desk, 
     assert got[k] == now and got["code:main.py"].endswith("# theirs\n")
 
 
-def _edit(r, tab, seed=0):
+def _edit(r, tab, seed=0, wait=3000):
     """An edit in `tab` that the game did not have; what it is with it."""
     was = r.seen()
     if tab == "code":
-        _type(r, "--%d\n" % seed)
+        _type(r, "--%d\n" % seed, wait)
     elif tab == "blocks":
         for n in range(seed, seed + 20):
             T.edit_blocks(r.ws, random.Random(n))
@@ -480,11 +480,120 @@ def test_a_step_told_wrong_is_not_written_for_what_the_page_shows(game, tab):
     T.differ(was, T.on_card(r.path), "on the card", ("grad", "code:main.py") if tab == "blocks" else ())
 
 
+def _other(name, text):
+    """What something else makes of a file's `text`."""
+    if name.endswith((".moygfx", ".moymap")):
+        head, _, rows = text.partition("\n") if name.endswith("map") else ("", "", text)
+        return head + "\n" * bool(head) + "b" + rows[1:]
+    if name.startswith("main."):
+        return ("-- " if name.endswith("lua") else "# ") + "theirs\n" + text
+    doc = json.loads(text)
+    if name.startswith("scenes/"):
+        doc.append({"tag": "theirs", "tile": 1, "x": 8, "y": 8})
+    elif name == "sounds.json":
+        doc["sfx"][0]["speed"] = 30
+    elif name == "blocks.json":
+        doc["vars"].append("theirs")
+    else:
+        doc["spd"] = 8
+    return json.dumps(doc)
+
+
+@both
+def test_an_undo_does_not_go_over_what_something_else_wrote_since(game, desk):
+    """A Lua script's step is written at the press: where the file is not the
+    one the Editor read, it shows that one and takes no step."""
+    r = game(desk, "lua")
+    r.tab("code")
+    for n in (0, 1):
+        _edit(r, "code", n)
+        r.pause()
+    r.leave("home", "shelf")
+    r.tab("code")
+    f = Path(r.path) / "main.lua"
+    theirs = _other("main.lua", f.read_text())
+    f.write_text(theirs)
+    os.utime(f, ns=(1, 10 ** 18))
+    assert not r.ws.history.undo()
+    T.frames(r.ws, 2)
+    assert r.ws.editor.text() == theirs == f.read_text()
+    assert r.press("undo")
+    r.pause()
+    assert r.ws.editor.text() == f.read_text() == theirs.replace("-- theirs\n", "")
+
+
 def _title(r, text):
     r.tab("cards")
     r.ws.cards_layer.commit_meta(text, "me")
     T._touch(r.ws, "cards")
     T.frames(r.ws, 3, 3000)
+
+
+@both
+@pytest.mark.parametrize("way", ["room", "left"])
+def test_a_script_from_the_computer_is_read_once_nothing_waits(game, desk, way):
+    """A title the full card refused keeps the scripts from being read again:
+    nothing says that the Editor shows the new one till it does."""
+    r = game(desk, "lua", late=True)
+    r.tab("code")
+    r.room.full = r.was_full = True
+    _title(r, "Mine")
+    ws, said, notice = r.ws, [], r.ws.notices.notice
+    ws.notices.notice = lambda *a, **k: (said.append(a[0]), notice(*a, **k))
+    theirs = "-- theirs\n" + (Path(r.path) / "main.lua").read_text()
+    _push(r, "main.lua", theirs)
+    assert said == ["Your last change isn't saved"]
+    if way == "left":
+        r.leave("home", "shelf")
+    r.room.full = False
+    r.pause()
+    T.frames(ws, 5)
+    assert said[1:] == (["The game changed"] if way == "room" else said[1:])
+    r.tab("code")
+    assert ws.editor.text() == theirs
+    _type(r, "--mine\n")
+    assert (Path(r.path) / "main.lua").read_text() == "--mine\n" + theirs
+    assert json.loads((Path(r.path) / "manifest.json").read_text())["title"] == "Mine"
+
+
+@both
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("how", ["edit", "undo", "edit undo", "undo edit", "undo undo", "again undo", "again edit"])
+@pytest.mark.parametrize("kind, tab, name", [
+    ("multi", "paint", "sprites.moygfx"), ("multi", "map", "map.moymap"), ("multi", "scene", "scenes/main.moyscene"),
+    ("py", "code", "main.py"), ("multi", "music", "sounds.json"), ("blocks", "blocks", "blocks.json"),
+    ("blocks", "cards", "config.json"), ("blocks", "blocks", "main.py")])
+def test_no_save_goes_over_what_something_else_wrote_since(game, desk, late, kind, tab, name, how):
+    """A file the Editor never heard was written over: what it held is a step
+    of Undo before the save, of an edit, of an undone step and of edits
+    after one."""
+    r = game(desk, kind, late)
+    r.tab(tab)
+    _edit(r, tab)
+    r.pause()
+    _edit(r, tab, 1)
+    r.pause()
+    for n, step in enumerate(how.split()):
+        if step == "undo":
+            assert r.press("undo")
+        elif step == "again":
+            r.leave("home", "shelf")
+            r.tab(tab)
+        else:
+            _edit(r, tab, 2 + n, wait=33)
+    T.frames(r.ws, 1)
+    now, f = r.seen(), Path(r.path) / name
+    theirs = _other(name, f.read_text())
+    f.write_text(theirs)
+    os.utime(f, ns=(1, 10 ** 18))               # (and nobody says so)
+    r.pause()
+    T.differ(now, T.on_card(r.path), "saved", r.made(T.on_card(r.path)))
+    held = [moy_journal.journal_snap(str(r.path), e["seq"]) for e in moy_journal.journal_list(str(r.path), name)]
+    if name == "blocks.json":                   # (a step of blocks is the program alone)
+        held = [moy_carts.program_of(json.loads(t)) for t in held]
+        theirs = moy_carts.program_of(json.loads(theirs))
+    assert theirs in held
+    assert f.stat().st_mtime_ns != 10 ** 18
 
 
 @both

@@ -406,6 +406,8 @@ class CartManager:
                     self.titled += 1
                 cart.pop("broken", None)
                 cart.update((k, v) for k, v in new.items() if k != "lazy")
+            else:
+                p.unread = True         # read again once that is saved
             self.all[i] = cart
             return
 

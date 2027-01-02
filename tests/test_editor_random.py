@@ -548,10 +548,9 @@ class Run:
 
     def push(self, seed):
         """Another writes a file of the game (a cable, the page): after the pause, or while an edit or an undo
-        waits for its save. One in the same file is asked about, and either answer is given."""
-        ws, r = self.ws, random.Random(seed)
-        if self.room.full:
-            return
+        waits for its save. One in the same file is asked about, and either answer is given. On a full card it
+        comes with room again: what a refused change kept from being read is read then."""
+        ws, r, full = self.ws, random.Random(seed), self.room.full
         settled = r.random() < .5
         if settled:
             ws.editor_app.save_current()
@@ -620,7 +619,7 @@ class Run:
                 ws.open_in_editor(cart_of(ws))
         frames(ws, 3)
         if ws.editor_app.asked:
-            if settled or where != "editor":
+            if (settled or where != "editor") and not full:
                 raise Bad("asked about another's %s with nothing unsaved (%s)" % (name, where))
             if r.random() < .5:
                 ws.confirm.picked(0)
@@ -630,6 +629,15 @@ class Run:
                 if k == "paint":
                     want["flags"] = theirs["flags"]     # the tab's other file
             frames(ws, 3)
+        if full:
+            self.room.full = False
+            self.pause()
+            if self.parses({"code:": 0}) == {}:     # it waits for the Editor to be left
+                ws.editor_app.save_current()
+                frames(ws, 3)
+            if ws.run.project.unsaved or ws.run.project.unread or ws.editor_app.asked:
+                raise Bad("with room again %s is not saved, %s read" % (
+                    ws.run.project.unsaved, "not" if ws.run.project.unread else "all"))
         for t in self.tabs:
             self.tab(t)
         got = on_card(self.path)

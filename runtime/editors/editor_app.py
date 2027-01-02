@@ -1413,8 +1413,10 @@ class EditorApp:
             ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "file"),
                               lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
         elif self._tab_was is None:     # (else `come_back` asks again)
-            self._take_files(moved, False)
-            ws.notices.notice(MOVED, "The Editor shows it as it is now.")
+            if not self._take_files(moved, False):
+                self.say_unsaved()
+            else:
+                ws.notices.notice(MOVED, "The Editor shows it as it is now.")
 
     def _under(self, tab, moved):
         """Whether one of the `moved` files is tab `tab`'s. In Junior each is:
@@ -1433,15 +1435,13 @@ class EditorApp:
         """The tabs on the files as they are now: the `moved` ones as the
         person had them (`mine`), over what was written, which the undo
         history keeps, or as they were written. What is unsaved in another
-        file is saved."""
+        file is saved; where that is refused, those it keeps from being read
+        are read once it is not (`ProjectStore.unread`). True where the tabs
+        show all of them."""
         p, history = self.project, self.ws.history
         j = self._junior()
         p.based_anew()
         if mine:
-            for t in self.unsaved():
-                h = p.history_for(t)
-                if h is not None and self._under(t, moved):
-                    h.afresh()          # what was undone in it goes over theirs as an edit does
             rest = moved.difference(*[history.tab_files(t) or () for t in self.unsaved()])
             if p.read_only or not history.settle(wait=False):
                 pass
@@ -1453,6 +1453,8 @@ class EditorApp:
                     self._save_tabs(False)
             self.save_current()
         elif not p.read_only:
+            if not moved.isdisjoint(p.PAINT_FILES):
+                moved = moved.union(p.PAINT_FILES)      # one tab's, kept or dropped together
             history.drop_step(moved)
             p.forget(moved)
             history.settle(wait=False)      # a step undone in another file, not written yet
@@ -1463,15 +1465,20 @@ class EditorApp:
         p.saver_wait()
         if self._tab_was is not None:
             return                      # behind another cart: `come_back` reads them
-        read = history.readable(moved, p.unsaved) if p.unsaved else None
+        waits = set(p.unsaved).union(history.owed_files(), *[
+            history.tab_files(t) or () for t in self.unsaved() if mine or not self._under(t, moved)])
+        read = history.readable(moved, waits) if waits else None
         history.reload_files(read)
         self.build_tab(self.tab)        # where another window has the keys
         if j is not None:
             j.reread()
-        # one that could not be read yet is asked about when the shelf is read again
-        p.look(None if read is None else read | moved.intersection(p.unsaved))
+        known = read if read is None else read | moved.intersection(waits)
+        p.look(known)
+        left = known is not None and not moved.issubset(known)
+        p.unread = p.unread or left
         history._rerun()
         self.ws.mark_dirty()
+        return not left
 
     def offer_own(self):
         """The card a read-only project answers an edit with: it is a Moybyte

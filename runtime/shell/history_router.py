@@ -648,6 +648,9 @@ class HistoryRouter:
                 self._why = 0
                 self.edit_ms = _ticks_ms()
                 return moved
+            if p.moved():               # by something else: neither written over nor walked from
+                self.ws.editor_app.files_moved()
+                return None
             self.settle()
             fn = moy_catalogue.journal_go if go else (
                 moy_catalogue.journal_redo if redo else moy_catalogue.journal_undo)
@@ -697,6 +700,13 @@ class HistoryRouter:
         p = self.ws.run.project
         p.saver_look()
         s = self._stand
+        if (s is not None and not self._going and (p.cart or {}).get("h") == s[0]
+                and p.foreign(s[3].union(s[1] or ()))):
+            self._stand = None          # never over what something else wrote since:
+            for f in s[3]:              # a save as any other, which keeps theirs a step
+                p.owe_held(f, 5)
+            self.retry()
+            s = None
         if s is not None and not self._going:
             def said(rc):
                 self._going = False
