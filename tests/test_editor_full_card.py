@@ -12,7 +12,7 @@ from runtime.audio import AudioBank
 from tests.junior_child import Child
 from tests.store_room import Room
 from tests.test_editor_unsaved import EDITS, _again, _cart, _desk, _quiet
-from tests.test_undo_everywhere import _boot, _flag, _frames, _fresh, _holds, _show
+from tests.test_undo_everywhere import _boot, _flag, _frames, _place, _fresh, _holds, _show
 
 
 def _heard_and_seen(ws):
@@ -106,6 +106,32 @@ def test_the_first_of_a_kind_undone_on_a_full_card_stays_undone(tmp_path, monkey
     _home(ws)
     _frames(ws)
     assert _heard_and_seen(ws) == states[presses[-1] == "redo"]
+
+
+def test_the_first_actors_undone_on_a_full_card_are_redone_one_by_one(tmp_path, monkeypatch):
+    """The last undo takes the scene away, for which there is room; the one
+    before it has none."""
+    room = Room(monkeypatch)
+    ws = _fresh(tmp_path, "py")
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "scene")
+    for x in (40, 80):
+        _place(x)(ws)
+        _quiet(ws)
+    both = _holds(ws)["scenes"]
+    _home(ws)
+    _frames(ws)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "scene")
+    room.full = True
+    for press in ("undo", "undo", "redo", "redo"):
+        assert getattr(ws.history, press)(), press
+        _frames(ws)
+    room.full = False
+    _quiet(ws)
+    assert _holds(ws)["scenes"] == both
 
 
 def test_a_flag_undone_and_then_a_drawing_are_saved_together(tmp_path, monkeypatch):

@@ -666,6 +666,7 @@ class HistoryRouter:
             print("Moybyte journal walk failed:", _err_text(exc))
             return None
         if moved is not None:
+            self.drop_step(set(files))      # one the store refused lies behind what it wrote now
             self.ws.run.project.look(moved["files"])
             self.reload_files(moved["files"])
         return moved
