@@ -23,7 +23,7 @@ the core, so `moy_carts` re-exports these names rather than the reverse.
 import json
 
 from moy_fs import (_exists, _forget_bak, _mkdir, _read, _read_bytes, _read_recover,
-                    _remove, _write, _write_atomic, _write_bytes)
+                    _remove, _write_atomic, _write_bytes)
 from moy_store_base import (CARTS_DIR, _gone, _has, _listing, _names, _rmtree, _sibling_path,
                             cart_path, cart_folder, store_path, BUILTIN_NS, CART_EXT, VENDOR_KEY,
                             unseeded)
@@ -45,6 +45,10 @@ def seed_builtins(seed_list, root=CARTS_DIR, progress=None, ns=BUILTIN_NS):
     Versioning (the re-seed, #47): a cart already in the store is left as it
     is UNLESS the built-in's "version" is newer -- then its CODE + ART are
     replaced and the kid's data (pmem.bin saves, config.json tuning) stays.
+    One a person changed (the store's `seed_changed`) is left whole at its
+    version instead, its undo history with it: nothing is asked and no copy is
+    made, and the newer one is there for who removes it and takes it from Get
+    Carts.
     Pre-versioning carts read as version 0. A folder with no manifest that
     reads is a seed a power cut stopped, and is written again from nothing.
     The rule is the store's `seed_room` (moy_seed.h), on every seed's path.
@@ -317,10 +321,11 @@ def seed_packed(packed, root=CARTS_DIR, progress=None, only_new=False,
 
 
 def _current(d, version):
-    """Whether the cart folder `d` is whole at `version` or newer: what the
-    store's `seed_room` leaves as it is, asked without readying the folder."""
+    """Whether the cart folder `d` is whole at `version` or newer, or a
+    person's: what the store's `seed_room` leaves as it is, asked without
+    readying the folder."""
     had = _store.seed_version(d)
-    return had is not None and int(version) <= had
+    return had is not None and (int(version) <= had or _store.seed_changed(d))
 
 
 # -- which roster is this? ----------------------------------------------------
@@ -542,7 +547,7 @@ def load_store_version(root=CARTS_DIR):
 
 
 def _save_store_version(root, fmt, gen):
-    _write(store_version_path(root), "%s%d %d\n" % (_VER_HEAD, fmt, gen))
+    _write_atomic(store_version_path(root), "%s%d %d\n" % (_VER_HEAD, fmt, gen))
 
 
 def load_retired_version(root=CARTS_DIR):
@@ -787,7 +792,7 @@ def stamp_board(root, me):
         forget_device(root)
     try:
         _mkdir(_sibling_path(root, "system"))
-        _write(board_stamp_path(root), want)
+        _write_atomic(board_stamp_path(root), want)
     except OSError:
         pass                 # a read-only store: checked again next boot
     return line is not None
@@ -980,6 +985,33 @@ def bring_addon(src, root, want=None):
     return True
 
 
+LANDING = ".rec"                # install/<folder>.rec: a build's record entry, from before it lands
+
+
+def record_landed(root):
+    """The record given the entry of a build that landed where a cut came
+    before its record: its LANDING is there and its stage is not. Else the
+    update after it finds files the record does not know, which reads as a
+    person's own changes."""
+    stage = _sibling_path(root, "install")
+    have = _listing(stage) or ()
+    for n in have:
+        if not n.endswith(LANDING):
+            continue
+        folder = n[:-len(LANDING)]
+        try:
+            if folder not in have and _exists(cart_path(root, folder)):
+                text = _store.shelf_record(root)
+                rec = json.loads(text) if text is not None else {"version": 1, "carts": {}}
+                rec["carts"][folder] = json.loads(_read(stage + "/" + n))
+                _write_atomic(_sibling_path(root, RECORD_NAME), json.dumps(rec))
+        except OSError:
+            continue                    # a full card: the next start's
+        except ValueError:
+            pass
+        _remove(stage + "/" + n)
+
+
 def settle_install(root):
     """What a cut left aside in `install/` (moy_store.adopt's `.old`), a rename
     each: back where its place is empty, else a `.gone`, since half an old copy
@@ -987,6 +1019,7 @@ def settle_install(root):
     with what it held, is done with. Before the boot's scan, so no game is off the shelf
     until Get Carts next opens; the rest is cart_index.recover_steps'."""
     import os
+    record_landed(root)
     stage = _sibling_path(root, "install")
     have = _listing(stage) or ()
     for n in have:

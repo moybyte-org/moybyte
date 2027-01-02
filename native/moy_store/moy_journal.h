@@ -34,11 +34,17 @@
 // more where a save names more files as it goes, gone with moy_journal_done.
 // A cart opened with one has a step the power cut: moy_journal_recover takes
 // an unfinished save back whole, and brings an unfinished walk's files to
-// where the positions say.
+// where the positions say. A save the store refused leaves its line too, and is
+// made again, by itself or in parts: so a save that is no part of a marked step
+// drops every line that names one of its files as it begins. And a line says
+// what each file was to become ("crc"): where one of them is neither that nor
+// what it was before, somebody saved it since, and no file is moved.
 //
-// THE BUDGET is 64 entries or 512 KiB of snapshots. Past it every second step
-// of the older half goes, whole: a file's first state always stays, and so do
-// the state it stands at and the one before that.
+// THE BUDGET is 64 entries or 512 KiB of snapshots. Past it two neighbours of
+// the older half that wrote the same files are joined, and where no two did the
+// oldest quarter of the steps goes: an undo then ends that much earlier. So each
+// state an undo passes is one the cart was in, and an undo scoped to a tab's
+// files moves no other tab's. The newest step stays, and the state before it.
 //
 // #136's reads: the entries of a file, a snapshot by its seq, and a restore,
 // which appends the snapshot as a new commit, so history only grows.
@@ -66,7 +72,8 @@
 // after its first entry; `at` is the step the editor's document came from
 // (undone in RAM, then saved), or -1 for where the file stands; `exact` that it
 // is that step's to the edit, so the step's own bytes go back into the file and
-// no entry is made; `set` the files
+// no entry is made (a step the log has no more: a new one, as for any edit);
+// `set` the files
 // whose redo a new entry cuts beside its own; `note` a small JSON value kept
 // with the step. `seq` is each call's answer: the new entry's, or 0 where the
 // file already stood at this state.
@@ -80,17 +87,31 @@ typedef struct {
     int exact;
 } moy_jstep_t;
 
+// One file of a save: what it becomes (NULL: removed), and whether it is an
+// entry's (`step`).
+typedef struct {
+    const char *file, *data;
+    size_t n;
+    int step;
+} moy_jfile_t;
+
 // Before a save writes `files` (the last `sounds` of them recordings): each
 // one's state now, where the journal does not stand at it (a file with no
-// entry yet, or one changed outside the Editor). `mark` puts THE MARK down.
-// `*step` is the newest step they stand at.
+// entry yet, or one changed outside the Editor). `mark` puts THE MARK down,
+// with what each is to become where `what` tells it (as many, in their order;
+// NULL: not told); without it a mark an earlier save of one of them left goes.
+// `*step` is the newest step they stand at, and the files `set` with them: the
+// editor's document is made of all of those, whichever of them the save writes.
+// It is 0 where no one step left them all so: one undone, another saved since.
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
-                     size_t sounds, int mark, int64_t ts, uint32_t *step);
+                     size_t sounds, const char *const *set, size_t nset, int mark,
+                     const moy_jfile_t *what, int64_t ts, uint32_t *step);
 // Before an undo is asked for in a cart just opened: each of `files` (NULL: every
 // one) the journal has entries of stands at its state now. A save writes its file
 // first and its entry after, so one of a single file (no mark) that the power cut
 // between them leaves a state with no entry, and an undo from there would pass
-// the step before it by. Not the manifest, which no save writes alone, nor a
+// the step before it by. That save's `set` is not known any more: its entry cuts
+// what was undone in every file. Not the manifest, which no save writes alone, nor a
 // main.py the blocks make; nothing with a mark there.
 int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles, int64_t ts);
 // Moves with every write made here to any cart's journal, whoever asked for it.
@@ -109,11 +130,6 @@ int moy_journal_done(const char *cart);
 // with the step an earlier save of it opened; `st->seq` is this one's first
 // new entry, 0 for none. With GO it is a walk instead: the files `st->set` as
 // the step `st->at` left them (moy_journal_walk), and done.
-typedef struct {
-    const char *file, *data;
-    size_t n;
-    int step;
-} moy_jfile_t;
 enum { MOY_JSAVE_BASE = 1, MOY_JSAVE_MARK = 2, MOY_JSAVE_DONE = 4,
        MOY_JSAVE_GO = 8 };
 #define MOY_JSAVE_FILES 24

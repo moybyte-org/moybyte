@@ -75,10 +75,6 @@ are the shared DRAW TOOLKIT (doc 4 keeps that on the kernel by decision), and
 bar_layer's own header already says so. `set_icon_sheet` clears it, the one
 kernel field this object writes besides the tokens.
 
-`ws.run.fat_cart` is the OPEN WORKSPACE's cart, not a look setting; `_show_wallpaper`
-reads it to decide whether a compiled wallpaper cart may be
-re-slimmed.
-
 ## Reading late-injected things through `ws`, per call
 
 Same rule the other four collaborators follow (doc 3c). This object is built in
@@ -605,11 +601,10 @@ class Appearance:
             if cart is not None:
                 # #66 live-set diet: a slimmed wallpaper cart rehydrates for the
                 # compile (which bakes src/sheet into the wallpaper's own ns), then
-                # re-slims -- unless it IS the open project's cart (stays fat).
-                ws.carts.rehydrate(cart)
+                # re-slims -- unless something has it open (stays fat).
+                slim = ws.carts.borrow(cart)
                 ws.wallpaper.compile(cart)   # compile into the backdrop component (#28)
-                if cart is not ws.run.fat_cart:
-                    ws.carts.reslim(cart)
+                ws.carts.give_back(cart, slim)
         ws.mark_dirty()
 
     # -- custom: a change to the theme (docs/history/theming_2026-09.md §9 phase 6
@@ -1113,12 +1108,12 @@ class Appearance:
         writes it. Never the project-file save, whose journal a package must
         not carry -- a theme package is flat data (the carts repository
         refuses any other file, and the browser's export zips the folder).
-        None, else the error."""
+        None, else what the store raised."""
         ws = self.ws
         store = getattr(ws, "store", None)
         save = getattr(ws.carts_store, "save_package", None)
         if store is None or save is None or not store.writable():
-            return "no store"
+            return OSError(5, "no store")
         text = text.encode() if isinstance(text, str) else text
         files = {_THEME_DRAFT if draft else _THEME_MAIN: text}
         gone = () if draft else (_THEME_DRAFT,)
@@ -1133,7 +1128,7 @@ class Appearance:
         try:
             store.call(lambda: save(path, files, gone, False))
         except Exception as exc:  # noqa: BLE001 -- the editor badges it
-            return _err_text(exc)
+            return exc
         return None
 
     def file_check(self, text):
@@ -1228,7 +1223,9 @@ class Appearance:
         ws = self.ws
         store = getattr(ws, "store", None)
         move = getattr(ws.carts_store, "rename_package", None)
+        ed = ws.built("editor_app")
         if store is None or move is None or not store.writable() \
+                or ed is not None and ed.theme_left is not None and not ed.save_waiting() \
                 or not self.commit():
             return "store"
         c = self._cust or self._load_custom()
@@ -1255,6 +1252,11 @@ class Appearance:
         ws.carts.moved(src, dest)
         self.set_theme(name)
         return None
+
+    def has_custom(self):
+        """Whether `custom` is there, as far as the store can be asked."""
+        store = getattr(self.ws, "store", None)
+        return store is None or not store.ready() or self._in_roster(self._custom_path())
 
     def _custom_path(self):
         return cart_path(self.ws.carts_root, CUSTOM + ".moy")

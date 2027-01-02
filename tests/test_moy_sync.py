@@ -13,6 +13,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -418,6 +420,39 @@ def test_a_chunked_publish_is_journaled_from_what_landed(tmp_path):
     assert jf.read_snap(
         str(root / "hop.moy" / "journal"), entries[0]) == big, \
         "the snapshot is one chunk, not the file"
+
+
+@pytest.mark.parametrize("way", ["text", "bytes", "parts"])
+def test_a_picture_sent_by_the_browser_is_one_step_to_undo(tmp_path, way):
+    """A cart's picture crosses as bytes, whole or in parts, and is work like
+    its code: one step each time it is sent, with the map sent beside it."""
+    from base64 import b64encode
+    from runtime import moy_journal
+    root = _store(tmp_path)
+    d = root / "hop.moy"
+    was, now = ("\n".join(c * 128 for c in cs) for cs in ("0123", "4567"))
+    (d / "sprites.moygfx").write_text(was)
+    b = lambda t: b64encode(t.encode()).decode()
+    ops = {"text": [{"t": now}], "bytes": [{"b": b(now)}],
+           "parts": [{"b": b(now[i * 200:i * 200 + 200]), "part": i} for i in range(3)] + [{"pub": 1}]}[way]
+    applied, errors, _ = apply_ops(str(root), [dict(op, p="hop.moy/sprites.moygfx") for op in ops]
+                                   + [{"p": "hop.moy/map.moymap", "t": "2 1\n0102\n"}], journal=True)
+    assert not errors and (d / "sprites.moygfx").read_text() == now
+    log = jf.entries(str(d / "journal" / "journal.jsonl"))
+    mine = [e for e in log if e["file"] == "sprites.moygfx"]
+    assert [jf.read_snap(str(d / "journal"), e) for e in mine] == [was, now]
+    assert log[-1]["file"] == "map.moymap" and log[-1]["step"] == mine[1]["seq"]
+    assert moy_journal.journal_undo(str(d), ("sprites.moygfx",))
+    assert (d / "sprites.moygfx").read_text() == was
+    assert not moy_journal.journal_can_undo(str(d), ("sprites.moygfx",))
+
+
+def test_a_recording_sent_by_the_browser_has_no_step(tmp_path):
+    from base64 import b64encode
+    root = _store(tmp_path)
+    for data in (b"\x00\x01", b"\xff\xfe"):
+        assert not apply_ops(str(root), [{"p": "hop.moy/rec.pcm", "b": b64encode(data).decode()}], journal=True)[1]
+    assert not (root / "hop.moy" / "journal").exists()
 
 
 def test_a_files_push_is_never_journaled(tmp_path):

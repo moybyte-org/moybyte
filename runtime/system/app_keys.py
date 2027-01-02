@@ -28,6 +28,7 @@ Each function is one store op; the caller runs it inside the store's gate
 
 import os
 
+import moy_store
 from cart_files import key as _file_key
 from moy_docs import missing, system_store_path as _settings_path
 
@@ -116,7 +117,7 @@ def make(root, app, name):
         part = path + PART
         with open(part, "wb") as f:
             f.write(secret)
-        os.rename(part, path)
+        moy_store.replace(part, path)
     return _hex(c.x25519(secret))
 
 

@@ -41,8 +41,18 @@ int moy_seed_version(const char *d, int64_t *ver);
 // version), and one whose manifest does not read (a seed a power cut stopped:
 // nothing in it is the kid's) is removed. One the medium would not read (a
 // damaged card, no memory) is left as it is. The one version rule every seed
-// goes through: moy_seed_write's, and seed_folders' on every tier.
+// goes through: moy_seed_write's, and seed_folders' on every tier. One a
+// person changed is left whole at its version, whatever `ver` is.
 int moy_seed_room(const char *d, int64_t ver);
+
+// Whether a person changed the cart in the folder `d`, by what the console
+// writes as they do: an entry or a snapshot in its undo history of anything
+// but its settings, a save under way there, a theme's unfinished text, blocks
+// the Editor or Junior saved, and in its manifest `graduated`, Junior's "grown"
+// or a title that is not its folder's. One that cannot be read for now counts
+// as changed. What no Editor wrote (a file a computer put there) leaves no
+// sign. Asked only of a cart a newer seed is about to replace.
+int moy_seed_changed(const char *d);
 
 // One cart written at `root`/`folder` from the JSON text of its dict: 1
 // written, 0 left (the folder holds a cart at the cart's version or newer),

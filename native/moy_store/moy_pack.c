@@ -663,10 +663,9 @@ int moy_adopt(const char *stage, const char *target) {
         if (rc == 0) {
             rc = moy_vol_rename(&v, rt, ra);
         }
-        if (rc == 0) {
-            rc = moy_vol_rename(&v, rs, rt);
-        }
-        if (rc == 0) {
+        if (rc == 0 && (rc = moy_vol_rename(&v, rs, rt)) != 0) {
+            moy_vol_rename(&v, ra, rt);     // refused: the old one stands again
+        } else if (rc == 0) {
             moy_cat_rmtree(aside);
         }
     } else if (rc == 0) {

@@ -1147,7 +1147,9 @@ class Workstation:
         self.editor = None            # CodeEditor while menu_view == "code"
         self.code_file = None         # WHICH script that editor holds (SPEC.md 4);
                                       # None = the cart's main file, which is every
-                                      # cart that has one -- see code_sources()
+                                      # cart that has one -- see code_sources().
+                                      # Moved only as `editor` is let go: a save
+                                      # writes that editor's text to this name
         # The document the console has been asked to open, parked for the text
         # cart's namespace build (take_text_request). One slot: it is set and
         # consumed inside a single launch.
@@ -1538,26 +1540,34 @@ class Workstation:
         keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
         was written as it was left (`leave_surface`), so the next visit
         builds it again over the store, as a reset part rebuilds its editor.
-        The Editor lets go of the workspace (`EditorApp.release`)."""
+        The Editor lets go of the workspace (`EditorApp.release`), and every
+        page it made gives its drawing context back."""
         if self._editor_app is not None:
             self._editor_app.release()
         if self._history is not None:
             self._history.drop_code_history()       # of an editor no visit opens again
-        self.forget_editor_pages()
-        if self.wm.KEEPS_EDITOR_PARTS:
-            for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
-                ui = self.built(attr)
-                if ui is not None:
-                    ui.reset()
-            desk = self.built_editor_desk
-            if desk is not None and desk.junior is not None:
-                desk.junior.reset()
-            return
+        self.text.code_home = (None, None)
         mu = self._music_ui
         if mu is not None:
             if mu.music_preview is not None:
                 mu._stop_music_preview()
             mu.release_mic()
+        if self.wm.KEEPS_EDITOR_PARTS:
+            for attr in ("map_ui", "scene_ui", "music_ui", "block_ui", "paint_layer"):
+                ui = self.built(attr)
+                if ui is not None:
+                    ui.reset()      # (it may ask its page, which lets go of its store after)
+        hosts = [page._ui for page in self._editor_pages()]
+        hosts.extend(self.kept_hosts[k] for k in self.kept_hosts if k[:7] in ("editor_", "junior_"))
+        hosts = [host for host in hosts if host.keeps_ctx()]
+        self.forget_editor_pages()
+        if hosts:       # once the frame that leaves them is painted: they may have drawn the one before
+            self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
+        if self.wm.KEEPS_EDITOR_PARTS:
+            desk = self.built_editor_desk
+            if desk is not None and desk.junior is not None:
+                desk.junior.reset()
+            return
         for key in ("paint", "cards", "code"):
             self._content_layers.pop(key, None)
         code = self._code_layer
@@ -1979,6 +1989,7 @@ class Workstation:
         the loop over a file JSON mode is allowed to write invalid -- a manifest
         the kid just broke comes back with its banner on the Config tab instead
         of quietly leaving the shelf."""
+        cart = self.carts.one(cart)
         path = (cart or {}).get("path")
         if not path:
             return False
@@ -2004,7 +2015,8 @@ class Workstation:
         if cart.get("gone"):            # deleted meanwhile: nothing to come back to
             self.spine._go_home_or_back()
             return
-        self.carts.reload(cart)
+        if self.editor_app.held(cart) is None:      # (a change the store refused is in RAM alone)
+            cart = self.carts.reload(cart) or cart
         self.open_in_editor(cart)
         if self.run.project is not None and self.run.project.cart is cart:
             self.editor_app.set_tab("cards")
@@ -2935,8 +2947,7 @@ class Workstation:
         # ...read straight off the player: the legacy ws-> player forwards are a
         # set that may only shrink (tests/test_console_facade.py), and this is a
         # new name with two readers.
-        self.code_file = self.run.player.crash_file or None
-        self._open_code()
+        self._open_code(self.run.player.crash_file or None)
         if line is not None:
             # Land the caret on the line that raised (set_menu_view only marks
             # it when it BUILDS the editor -- an editor kept open across the
@@ -2958,13 +2969,12 @@ class Workstation:
             return False
         self.cart_error = None
         self.run.player.crash_line = None
-        self.code_file = None
-        self._open_code()
+        self._open_code(None)
         return True
 
-    def _open_code(self):
+    def _open_code(self, name):
         """The stopped run's world released as a normal exit's is, and the
-        Editor open on its Code tab over `code_file`."""
+        Editor open on its Code tab over script `name` (None: main)."""
         self.run.player.release_world()
         # Windowed desk world (#73/#105): the crashed playtest window closes
         # like a normal exit (never truncating windows stacked above it);
@@ -2977,6 +2987,7 @@ class Workstation:
         if self.editor_app.junior:
             self.editor_app.leave_junior("code")    # the full Editor, its band the way back
         self.editor = None            # rebuild over the file that raised
+        self.code_file = name
         self.text.set_menu_view("code")
         self.frame_state.dirty = True
 
@@ -3065,12 +3076,6 @@ class Workstation:
         _editor_app = self._editor_app
         if _editor_app is not None and _editor_app.project is not None:
             _editor_app.put_by()
-        # A fresh workspace for the cart being opened: the one going home left
-        # (`go_home`'s), where no cart has been opened in it since and the
-        # Editor does not hold it, else a new one.
-        if _old is None or _old.cart is not None or (
-                _editor_app is not None and _editor_app.project is _old):
-            self.run.project = Project(self)
         if cart is None:
             cart = self.launcher.selected()
         # INVARIANT: a workspace only ever opens a REAL cart. The "+ New" pseudo card
@@ -3079,9 +3084,21 @@ class Workstation:
         # cart instead of crashing on a non-cart (path/cfg-less) tile.
         if cart is None or cart.get("path") is None:
             cart = next((c for c in self.launcher.items if c.get("path")), cart)
+        # A fresh workspace for the cart being opened: the one going home left
+        # (`go_home`'s), where no cart has been opened in it since and the
+        # Editor does not hold it, else a new one. A game with a change the
+        # store refused has the one that holds it (`EditorApp.held`).
+        held = (_editor_app.held(cart) if _editor_app is not None and cart is not None
+                and not cart.get("opened") else None)
+        if held is not None:
+            self.run.project, cart = held, held.cart
+        elif _old is None or _old.cart is not None or (
+                _editor_app is not None and _editor_app.project is _old):
+            self.run.project = Project(self)
         prev = self.run.fat_cart
         if prev is not None and prev is not cart:
-            self.carts.reslim(prev)            # at most ~one fat cart stays live (#66)
+            self.carts.reslim(prev)            # at most ~one fat cart stays live (#66), and
+                                               # one whose last change the store refused
         self.carts.rehydrate(cart)
         # FAIL CLOSED (#66): a cart whose SOURCE did not come back is not
         # openable, and the refusal belongs here -- everything below assumes
@@ -3103,30 +3120,27 @@ class Workstation:
         self.cart = cart
         if _editor_app is not None:
             _editor_app.reopened(self.run.project)
-        self.run.project.config = dict(self.cart["cfg"])
+        if held is None:
+            self.run.project.config = dict(self.cart["cfg"])
         cards = self._cards_layer
         if cards is not None:
             cards.reset()             # no file list or dialog carried to the new cart
-        self.editor = None
+        self.drop_tab_editors()
         self.code_file = None         # a new cart opens on ITS main file, never on
                                       # the name the last one was left showing
         self.code_err = None          # ...and with none of the last one's error:
         self.code_err_row = None      # its mark, its See why popover and the stop
         self.crash_popup = None       # card its run left go with that run
         self.pause.dismiss()
-        self.paint = None
-        for _ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
-            _ui = self.built(_ui)        # one never built is fresh already
-            if _ui is not None:
-                _ui.reset()
         self.cart_error = None
         # The sheet, the map, the flags, the scenes and the pmem are built at
         # their first read: a run in C reads its own from the cart's folder
         # (ProjectStore.defer_world), and a Python run's namespace or the
         # Editor's tabs build them through self.run.project.
-        self.run.project.defer_sheet()
-        self.run.project.defer_world()
-        self.run.project.images = self.cart.get("images") or {}   # paint-image assets (#63)
+        if held is None:
+            self.run.project.defer_sheet()
+            self.run.project.defer_world()
+            self.run.project.images = self.cart.get("images") or {}   # paint-image assets (#63)
         self.run.textmode = False     # a fresh cart is a game until textmode(True)
         self.input.cart_quit = False  # clear any prior cart's quit() flag so it can't
                                       # immediately pop the freshly opened cart (make_api)
@@ -3136,6 +3150,15 @@ class Workstation:
         # cart's path or title, the identity the launcher uses.
         self.ach.played(self.cart.get("path") or self.cart.get("title"))
         return True
+
+    def drop_tab_editors(self):
+        """Every Editor tab's editor let go: the next one is built over the
+        cart the Editor has open then (`EditorApp.build_tab`)."""
+        self.editor = self.paint = None
+        for name in ("map_ui", "scene_ui", "music_ui", "block_ui"):
+            ui = self.built(name)       # one never built is fresh already
+            if ui is not None:
+                ui.reset()
 
     def app_context(self, app_id, needs=(), prefs_ns=None, run=False, kind=None,
                     owner=0):
@@ -3271,8 +3294,9 @@ class Workstation:
         held = [(self.spine.app_title(app.id) or app.id, app.keep) for app in self.app_layers]
         held.append((self.procs.title_of("desktop"), self.run.player.flush_editors))
         held.extend((p.title(), p.player.flush_editors) for p in self.procs.list)
-        if ed is not None and (ed.theme is not None or ed.project is not None):
-            held.append(("Editor", ed.keep))
+        if ed is not None and (ed.theme is not None or ed.project is not None or ed.waiting
+                               or ed.theme_left is not None):
+            held.append(("Editor", lambda: all((ed.keep(), ed.save_waiting()))))
         for title, keep in held:
             try:
                 kept = keep()
@@ -3582,6 +3606,7 @@ class Workstation:
         every door's default, is `looks_inside`'s answer."""
         if cart is None:
             cart = self.launcher.selected()
+        cart = self.carts.one(cart)
         if read_only is None:
             read_only = self.looks_inside(cart)
         if open_guard.refuse(self, cart):

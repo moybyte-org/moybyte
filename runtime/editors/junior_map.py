@@ -87,7 +87,6 @@ class JuniorMap:
         self._me = None
         self._se = {}               # scene name -> (SceneEditor, the text it was built on)
         self._owed = set()          # scenes edited and not yet written
-        self._cfg_owed = False      # a width set and not yet written
         self._press = None          # (x, y, cam) of a press on the page
         self.panned = False
         self.cursor = None          # the cell the keys stamp on, in the level
@@ -166,6 +165,11 @@ class JuniorMap:
         """Level `n`'s columns: a screen's, times its width."""
         return self.size()[0] * self.screens(n)
 
+    def held(self, n):
+        """The columns level `n` keeps: its home's, those a narrower width
+        hides too, or its screen's."""
+        return self.size()[0] * (self.most() if self._key(n) in self._config() else 1)
+
     def tiles(self, n):
         """The tiles level `n`'s cells wear (TileMap stores a tile + 1)."""
         tm = self._project().tilemap
@@ -222,9 +226,12 @@ class JuniorMap:
         self._se[name] = (se, text)
         self._owed.add(name)
 
+    def owes(self):
+        """Whether it holds an edit of a level's things that is in no file yet."""
+        return bool(self._owed)
+
     def commit(self):
-        """What the page edited, written: the map and each scene it touched
-        (`EditorApp.save_current` while Junior is up)."""
+        """Each scene the page edited, written (`Junior.commit`)."""
         p = self._project()
         for name in sorted(self._owed):
             got = self._se.get(name)
@@ -233,12 +240,10 @@ class JuniorMap:
             elif got is not None:
                 p.commit_scene(name, got[0].serialize())
         self._owed = set()
-        tm = p.tilemap
-        if tm is not None and tm.dirty:
-            p.commit_map()
-        if self._cfg_owed:
-            self._cfg_owed = False
-            p.commit_config()
+
+    def let_go(self):
+        self._owed = set()
+        self._se = {}
 
     def snapshot(self, n, x0, y0, side):
         """The `side`-pixel square of level `n` at (`x0`, `y0`) in the level,
@@ -316,8 +321,8 @@ class JuniorMap:
                 se.sel = i
                 se.delete_sel()
                 self._wrote(n)
-                if tag and not self.j.kinds().placed(tag):
-                    self.j.kinds().keep(tag, tile)      # the last of its kind: its picture stays
+                if tag:
+                    self.j.kinds().erased(tag, tile)
                 return ("map", n, cx, cy)
             return self._tile(n, mx, my, cx, cy, -1)
         if i is not None and se.rows[i].get("tag") == what:
@@ -448,7 +453,7 @@ class JuniorMap:
         self._se.pop(name, None)
         self._owed.add(name)
         if p.config is not None and p.config.pop(self._key(n), None) is not None:
-            self._cfg_owed = True
+            p.config_owed = True
         return self._end(n)
 
     def widen(self, n, d):
@@ -469,7 +474,7 @@ class JuniorMap:
         if self._key(n) not in self._config():
             self._move_home(n)
         self._project().config[self._key(n)] = now
-        self._cfg_owed = True
+        self._project().config_owed = True
         return self._end(n)
 
     def _move_home(self, n):

@@ -38,9 +38,19 @@ local function show_step(n)
 end
 
 asking, waited = 0, 0         -- which question is out, and since when
-local function answered(text)            -- (its page may lie under another by now)
+-- Why no answer came: nil and a `why` of src:say.
+local function unanswered(why)
+    if why == "no answer" then return "No answer. It may still happen." end
+    if why == "lost" or why == "nobody" then     -- it never went out, and nobody sends it again
+        local is = (s.link == "wifi" or s.link == "refused" or s.link == "out") and s.link or "lost"
+        return (LINKS[is]:gsub(" Trying again%.$", ""))
+    end
+    if why == "unauthorized" or why == "refused" then return "This screen's account may not do that" end
+    return "Home Assistant said no"
+end
+local function answered(text, why)       -- (its page may lie under another by now)
     if not text then
-        s.said, s.answer = "told", "No answer from your home. It may still do what you asked."
+        s.said, s.answer = "told", unanswered(why)
         return
     end
     local got = STEPS.read(text)
@@ -68,8 +78,8 @@ local function put_question(q, lang)
     local mine = asking
     s.asked, s.question, s.waiting, s.said = q, "", thinking(0), "wait"
     ui.focus("ask_close")               -- the keyboard away, the answer takes its room
-    src:say(q, function(text)
-        if mine == asking and s.said == "wait" then answered(text) end
+    src:say(q, function(text, why)
+        if mine == asking and s.said == "wait" then answered(text, why) end
     end, lang)
 end
 
@@ -152,8 +162,8 @@ sheet("ask", function(w, h)
             ui.label("{waiting}", { face = "display", scale = 2 * FS, align = "center", tone = "value" })
         end),
         told = told(function()
-            local n = 3 * FS
-            while n > 2 and tall_at(s.answer, n, w - 6 * GAP) > h - 200 do n = n - 1 end
+            local n, small = 3 * FS, h < 240        -- a small glass has a line or two of room
+            while n > (small and 1 or 2) and tall_at(s.answer, n, w - 6 * GAP) > h - (small and 150 or 200) do n = n - 1 end
             ui.label("{answer}", { face = "display", scale = n, wrap = "word", lines = 8, align = "center" })
         end),
     })

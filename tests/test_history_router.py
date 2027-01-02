@@ -530,5 +530,5 @@ def test_a_commit_with_no_editor_open_still_journals(tmp_path):
     cart_dir = ws.run.project.cart["path"]
     before = len(history_router.moy_catalogue.moy_journal.journal_list(cart_dir))
     ws.editor = None
-    assert ws.run.project.commit_code(SRC + "# headless\n") is True
+    assert ws.run.project.commit_code(SRC + "# headless\n", "main.py") is True
     assert len(history_router.moy_catalogue.moy_journal.journal_list(cart_dir)) == before + 2     # what the file held, and the commit

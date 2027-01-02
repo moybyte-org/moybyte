@@ -138,6 +138,38 @@ def test_what_opens_over_a_program_that_holds_the_memory(tmp_path, made, what):
 
 
 @pytest.mark.parametrize("desk", [True, False])
+def test_the_editor_left_gives_its_pages_contexts_back(tmp_path, monkeypatch, desk):
+    """None of them outlives the visit, however many workspaces were looked
+    at, and the next visit's pages draw as the first one's did."""
+    from runtime.moy_mem import free
+    live = []
+    real = ui_host.ui_context
+    monkeypatch.setattr(ui_host, "ui_context", lambda: live.append(real()) or live[-1])
+    monkeypatch.setattr(ui_host._mem, "free", lambda c: (
+        live.__setitem__(slice(None), [x for x in live if x is not c]), free(c)))
+    ws = build_desktop_ws(tmp_path) if desk else build_ws(tmp_path, sys_size=(320, 240))
+    drv = make_drv(ws)
+    frames = lambda: [drv.frame(DT) for _ in range(4)]
+    cart = next(c for c in ws.carts.all if c["title"] == "Star Catcher")
+    shown = []
+    for visit in range(2):
+        frames()
+        held = len(live)
+        ws.open_in_editor(cart)
+        for tab in ("blocks", "code", "paint", "map", "scene", "music", "cards"):
+            ws.editor_app.set_tab(tab)
+            frames()
+        assert len(live) >= held + 7
+        ws.mark_dirty()
+        frames()
+        shown.append(bytes(memoryview(ws.sys_canvas._buf).cast("B")))
+        ws.home.go_home()
+        frames()
+        assert len(live) == held
+    assert shown[0] == shown[1]
+
+
+@pytest.mark.parametrize("desk", [True, False])
 def test_the_drifts_start_has_every_standing_pages_context(tmp_path, made, monkeypatch, desk):
     """tools/perf_pass.py's PAGES names each host a start makes: a session
     that opens one then ends with no block its start lacked."""

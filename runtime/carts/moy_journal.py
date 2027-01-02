@@ -104,10 +104,12 @@ import moy_store as _native
 #
 # ROTATION: a per-project cap of 64 entries OR 512KB of snapshots (whichever first,
 # measured by summing the entries' own recorded `len` -- derived, so it cannot drift
-# and costs no os.stat per snapshot), past which every second step of the older half
-# goes, whole (a full journal.jsonl rewrite + snapshot deletes -- the one place the
-# journal is not append-only). A file's first state, its current one, the one before
-# that and the redo tail stay. Recordings have a share of their own
+# and costs no os.stat per snapshot), past which two neighbours of the older half that
+# wrote the same files are joined, and where no two did the oldest quarter goes, so an
+# undo passes only states the cart was in and moves no file but its tab's
+# (a full journal.jsonl rewrite + snapshot deletes -- the one place the journal is not
+# append-only). The newest step, the state before it and the
+# redo tail stay. Recordings have a share of their own
 # (MOY_JOURNAL_MAX_HELD): past it the oldest's bytes go and its entry stays.
 
 JOURNAL_DIR = "journal"
@@ -151,14 +153,18 @@ def journal_moved():
     _GEN[0] += 1
 
 
-def journal_base(cart_dir, files, sounds=(), mark=False):
+def journal_base(cart_dir, files, sounds=(), mark=False, walk=None, what=None):
     """Before a save writes `files` and the recordings `sounds`: each one's
     state now, where the journal does not stand at it. `mark`: the save moves
     more than one file, so a cut in it is taken back as the cart next opens
     (`journal_recover`) unless `journal_done` said it was whole. The newest
-    step they stand at, 0 for none."""
+    step they stand at, and the files `walk` with them: all the document is
+    made of, whichever of them the save writes. 0 where no one step left them
+    all so (one undone, another saved since). `what`: what each
+    becomes, the files and then the recordings (None: removed), by which a
+    cut save is told from one somebody saved over."""
     return _native.journal_base(cart_dir, list(files) + list(sounds), len(sounds),
-                    mark, _journal_ts())
+                    mark, _journal_ts(), _files(walk), what)
 
 
 def journal_follow(cart_dir, files=None):

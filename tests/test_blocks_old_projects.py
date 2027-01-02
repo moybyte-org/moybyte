@@ -104,6 +104,25 @@ def test_an_old_project_says_what_to_do_and_plays_once_the_editor_opened_it(tmp_
     assert bytes(ws.run.canvas._buf) != before
 
 
+def test_an_old_project_that_says_nothing_of_its_code_has_it_an_undo_away(tmp_path):
+    """Its blocks made the code, or somebody changed it since: it is made again
+    so that it plays, and Undo gives what it was."""
+    path = project(tmp_path, "coin_quest")
+    f = Path(path) / "blocks.json"
+    prog = json.loads(f.read_text())
+    prog.pop("made")
+    f.write_text(json.dumps(prog))
+    was = (Path(path) / "main.py").read_text() + "mine = 1\n"
+    (Path(path) / "main.py").write_text(was)
+    ws = edited(path)
+    assert made_with(path) == (True, blocks.compile_blocks(ws.cart["blocks"]))
+    assert ws.history.undo() is True
+    ws.home.go_home()
+    assert made_with(path)[1] == was
+    ws = edited(path)
+    assert made_with(path)[1] == was and ws.cart["graduated"] is True
+
+
 def test_a_changed_old_project_is_left_as_it_is(tmp_path):
     """Code changed by hand since the blocks made it is its owner's."""
     path = project(tmp_path, "coin_quest")

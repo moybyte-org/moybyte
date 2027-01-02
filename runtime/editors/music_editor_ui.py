@@ -1048,15 +1048,18 @@ class MusicEditorUI(_Music):
     def build(self):
         """Build the MusicEditor over the open cart's live AudioBank (#50): the
         SAME bank the running cart plays through, so an edit is heard immediately
-        by the preview AND by the cart on resume. The bank is the run's audio
-        session's (ws.run.audio.bank); SFX/MusicTrack are injected as
+        by the preview AND by the cart on resume. The bank is the project's
+        (`ProjectStore.bank`); SFX/MusicTrack are injected as
         factories so the editor core stays import-free. It opens on the
         song's first slot, or where no slot plays a sound and the bank has
         some, on its first sound alone. Called from
-        Text.set_menu_view("music")."""
-        ws = self.ws
-        if self.musicedit is None and ws.run.audio is not None:
-            bank = ws.run.audio.bank
+        Text.set_menu_view("music"), and by a redraw of the Editor's window,
+        which may stand behind another game: the bank is the Editor's cart's."""
+        self.ws.editor_app.served(self._build)
+
+    def _build(self):
+        bank = self.ws.run.project.bank
+        if self.musicedit is None and bank is not None:
             me = self.musicedit = MusicEditor(bank, sfx_factory=SFX, track_factory=MusicTrack)
             if me.slot_count() and (not bank.sfx or any(
                     me.first_slot(n) is not None for n in range(len(bank.sfx)))):

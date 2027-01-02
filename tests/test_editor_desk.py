@@ -275,13 +275,15 @@ def test_ctrl_digits_switch_workspaces_and_f6_moves_the_keys(desk):
     assert d.key == "sound"
 
 
-def test_moving_focus_commits_nothing_and_a_switch_commits_only_dirty_panes(desk, monkeypatch):
+def test_moving_focus_commits_nothing_and_a_switch_owes_what_the_panes_hold(desk, monkeypatch):
     ws, drv = desk
     d = ws.editor_desk
     _tap(drv, ord("4"), 1)
     owed = []
-    monkeypatch.setattr(ws.editor_app, "commit_later", lambda tab: owed.append(tab))
+    monkeypatch.setattr(ws.editor_app, "commit_later", lambda: owed.extend(ws.editor_app.unsaved()))
     _tap(drv, 0x101 + 5)
+    d.switch("blocks")
+    d.switch("art")
     assert owed == []
     ws.paint.sheet.pset(0, 0, 9)                 # the Sprite pane holds an edit
     ws.paint.dirty = True
@@ -1737,6 +1739,7 @@ def test_a_palette_pick_puts_its_block_at_the_cursor_and_the_made_code_follows(b
     d.part_state["block cat"] = "looks"
     ws.mark_dirty()
     drv.frame(DT)
+    ws.history.idle_tick = lambda app=None: None     # no save, however long a frame takes
     items = Parts.palette_items(be, "looks")
     bx, by, bw, bh = d.part("palette").rect_of("items_view")
     _click(drv, bx + 20, by + 14)                # the category's first block
@@ -2518,11 +2521,14 @@ def test_a_commit_beside_the_playtest_with_auto_reload_off_leaves_it_running(des
     assert ws.editor_app.playing() and ws.wm.input_kind() == "menu"
 
 
-def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
-    """The idle commit is the Editor's while it holds the keys: a game
-    beside it that has them leaves the edit waiting."""
+def test_a_commit_comes_while_the_playtest_holds_the_keys(desk):
+    """The pause saves whoever has the keys, and the game being played is not
+    run again under the hands of who plays it."""
     ws, drv = desk
     _beside_the_game(ws, drv)
+    ws.editor_desk.reloads = True
+    runs = []
+    ws.editor_app.reload = lambda: runs.append(1)
     ws.editor.goto_row(0, 0)
     for ch in "# hi\r":
         _tap(drv, ord(ch))
@@ -2531,7 +2537,28 @@ def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
     ws.wm.move_focus("desktop")
     ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
     drv.frame(DT)
-    assert ws.editor.dirty
+    assert not ws.editor.dirty and ws.cart["src"].startswith("# hi\n")
+    drv.frame(DT)
+    assert not runs and ws.editor_app.restart_owed
+
+
+def test_a_restart_one_game_owes_is_not_the_next_ones(desk):
+    """Restart is lit for the game that was changed: another one opened in
+    the Editor has nothing to start again for, and Play goes on with it."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    ws.editor.goto_row(0, 0)
+    _typed_and_idle(ws, drv, "# hi\r")
+    app = ws.editor_app
+    assert app.restart_owed and app.start_owed
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == "Star Catcher"))
+    drv.frame(DT)
+    assert not app.restart_owed and app.start_owed == ()
+    ws.editor_desk.switch("art")
+    drv.frame(DT)
+    starts = _starts(ws)
+    app.leave()
+    assert starts[0] == 0
 
 
 def test_an_undo_walk_beside_the_playtest_rebuilds_the_code_it_types_in(desk):

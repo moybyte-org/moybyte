@@ -663,13 +663,6 @@ def _has(folder, path, name):
     return _exists(path + "/" + name)
 
 
-def _cart_gone(path):
-    """The cart folder at `path` is about to be deleted: a browser's page that
-    has not heard of it writes nothing into the next cart there
-    (native/moy_store/moy_gone.h's THE DELETED)."""
-    _store.shelf_gone(path)
-
-
 def _rmtree(path):
     """The folder at `path` and everything in it removed (the store's
     moy_cat_rmtree); a file or an absent path is left as it is."""

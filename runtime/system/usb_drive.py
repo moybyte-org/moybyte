@@ -68,6 +68,7 @@ def hold_closed(mount_point=MOUNT):
     mounted in its place."""
     import moy_store
     vfs = _vfs()
+    moy_store.let_go()          # no save's backup comes back over what the computer writes
     vfs.umount(mount_point)
     try:
         moy_store.card_hold(True)
@@ -123,9 +124,7 @@ class UsbDrive(object):
             return True
         why = self.refusal(ws)
         if why is None:
-            ed = ws.built("editor_app")
-            if ed is not None and getattr(ed, "flush_pending", None) is not None:
-                ed.flush_pending()
+            ws.keep_everything()    # the computer sees, and edits, what is on the glass
             try:
                 self._close()
             except OSError:

@@ -292,14 +292,12 @@ class JuniorMusic(_ClipHost):
     # -- the bank -----------------------------------------------------------------
 
     def editor(self):
-        au = self.ws.run.audio
-        if au is None:
+        bank, me = self.ws.run.project.bank, self._me
+        if bank is None:
             return None
-        me = self._me
         if me is None:
-            me = self._me = MusicEditor(au.bank, sfx_factory=SFX, track_factory=MusicTrack)
-        elif me.bank is not au.bank:
-            me.bank = au.bank       # a run's start reads the bank afresh from what was saved
+            me = self._me = MusicEditor(bank, sfx_factory=SFX, track_factory=MusicTrack)
+        me.bank = bank              # Undo's, where it read the song again
         return me
 
     clip_editor = editor
@@ -355,10 +353,17 @@ class JuniorMusic(_ClipHost):
         self._carry()
         self.flash = (_ticks_ms(),)
 
+    def owes(self):
+        """Whether the song holds an edit that is in no file yet."""
+        return self._me is not None and self._me.dirty
+
     def commit(self):
         me = self._me
         if me is not None and me.dirty:
             self.ws.run.project.commit_sounds(me)
+
+    def let_go(self):
+        self._me = None
 
     # -- sound --------------------------------------------------------------------
 
@@ -479,7 +484,9 @@ class JuniorMusic(_ClipHost):
                 s["drums"][t[1]] = (s["drums"][t[1]] + 1) % 3
             self.edit(cyc)
         elif kind == "inst":
-            self.edit(lambda s: s.__setitem__("wave", INSTRUMENTS[t[1]][1]))
+            wave = INSTRUMENTS[t[1]][1]
+            if wave != self._wave():        # the lit one again is no step of Undo
+                self.edit(lambda s: s.__setitem__("wave", wave))
         elif kind == "drums":
             self.edit(lambda s: s.__setitem__("on", not s["on"]))
         elif kind == "hear":
@@ -596,7 +603,7 @@ class JuniorMusic(_ClipHost):
         row = []
         for k in range(len(READY)):
             r = (px + 12 * u + (k % 4) * (C + G), py + 12 * u + (k // 4) * (C + G), C, C)
-            self.ready_face(cv, th, k, r, cur, u)
+            self.ready_face(cv, th, k, r, self.ready_of(cur) == k, u)
             j._target(r, ("ready", k), row)
             if k % 4 == 3:
                 if k == 3:
@@ -609,7 +616,7 @@ class JuniorMusic(_ClipHost):
             r = (px + 12 * u + k * (C + G), y, C, C)
             if k < len(clips):
                 i = clips[k]
-                self.clip_face(cv, th, i, r, cur, u)
+                self.clip_face(cv, th, i, r, i == cur, u)
                 j._target(r, ("clip", i), row)
             else:
                 j._dashed(cv, r, th["border"], u)
@@ -631,12 +638,12 @@ class JuniorMusic(_ClipHost):
                 return k
         return None
 
-    def ready_face(self, cv, th, k, r, cur, u):
-        """Ready sound `k`'s tile in `r`, lit where the cart's sound `cur` is it."""
+    def ready_face(self, cv, th, k, r, on, u):
+        """Ready sound `k`'s tile in `r`, lit where it is the one there now (`on`)."""
         _key, pic, mark, _speed, _steps = READY[k]
         j = self.j
         x, y, w, h = r
-        e = j._tile(cv, th, R.SOUND, r, u, self.ready_of(cur) == k)
+        e = j._tile(cv, th, R.SOUND, r, u, on)
         k = min(w, h) // 13                 # px a pixel of its picture
         j.picture(cv, pic, (x, y, w - (16 * u if mark else 0), h - 8 * u), k)
         if mark:
@@ -644,11 +651,11 @@ class JuniorMusic(_ClipHost):
         for b, hh in enumerate((6, 12, 8)):
             cv.rect(x + (10 + b * 6) * u, y + h - (10 + hh) * u, 4 * u, hh * u, e)
 
-    def clip_face(self, cv, th, i, r, cur, u):
-        """The cart's recording `i`'s tile in `r`: its waveform, lit where it is `cur`."""
+    def clip_face(self, cv, th, i, r, on, u):
+        """The cart's recording `i`'s tile in `r`: its waveform, lit as `ready_face`'s."""
         j = self.j
         x, y, w, h = r
-        e = j._tile(cv, th, R.SOUND, r, u, i == cur)
+        e = j._tile(cv, th, R.SOUND, r, u, on)
         j.icon(cv, "mic", (x, y + 4 * u, w, h // 2), e, 2 * u)
         pcm = self.editor().bank.sfx[i].pcm
         if pcm:

@@ -8,8 +8,11 @@ per-commit line append only adds bytes to the log.
 """
 
 import json
+import random
 from tests import journal_files as jf
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 # native/moy_store/moy_journal.h's budget.
@@ -517,7 +520,8 @@ def _save(path, files, sounds=(), walk=None, note=None, done=True):
     ({name: bytes or None}), as `ProjectStore._commit_asset` makes one."""
     from runtime import moy_journal as j
     sounds = dict(sounds)
-    j.journal_base(path, list(files), list(sounds), mark=len(files) + len(sounds) > 1)
+    j.journal_base(path, list(files), list(sounds), mark=len(files) + len(sounds) > 1,
+                   what=list(files.values()) + list(sounds.values()))
     step = 0
     for name, pcm in sounds.items():
         step = step or j.journal_sound(path, name, pcm, step=step, files=walk, note=note) or 0
@@ -618,6 +622,94 @@ def test_a_recording_is_in_one_place(tmp_path):
     assert (Path(path) / "clip_00.pcm").read_bytes() == pcm and not list(snaps.glob("*.pcm"))
 
 
+TABS = {"map": [("map.moymap",)],
+        "paint": [("sprites.moygfx",), ("sprites.moygfx", "flags.moyflags"), ("flags.moyflags",)],
+        "blocks": [("blocks.json", "main.py")],
+        "scene": [("scenes/a.moyscene",)]}
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_a_tabs_undo_moves_no_other_tabs_files(tmp_path, seed):
+    """Saves of tabs in turns of one to forty, far past the budget, then Undo
+    in one tab to its end: no file of another tab moves, each state is one the
+    tab was in, and Redo brings back the newest."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    (Path(path) / "main.py").write_text("-")
+    names = sorted({f for sets in TABS.values() for s in sets for f in s})
+    was, i = {t: [_reads(path, *names)] for t in TABS}, 0
+    while i < 200:
+        tab = rnd.choice(sorted(TABS))
+        for _ in range(rnd.choice((1, 1, 2, 5, 40))):
+            i += 1
+            _save(path, {f: str(i) for f in rnd.choice(TABS[tab])})
+            was[tab].append(_reads(path, *names))
+    assert len(mc.journal_list(path)) <= MAX_ENTRIES
+    end = _reads(path, *names)
+    for tab, sets in TABS.items():
+        own = sorted({f for s in sets for f in s})
+        others = [f for f in names if f not in own]
+        at = [names.index(f) for f in own]
+        states = [[s[k] for k in at] for s in was[tab]]
+        kept = _reads(path, *others)
+        n = 0
+        while mc.journal_undo(path, tuple(own)):
+            n += 1
+            assert _reads(path, *others) == kept, (tab, n)
+            assert _reads(path, *own) in states, (tab, n)
+        while mc.journal_redo(path, tuple(own)):
+            pass
+        assert _reads(path, *names) == end, tab
+
+
+def _depth(mc, path, files=None):
+    n = 0
+    while mc.journal_undo(path, files):
+        n += 1
+    return n
+
+
+def test_past_its_budget_the_history_gives_up_detail_first_then_its_start(tmp_path):
+    """One tab's run of saves is thinned between its first state and its last;
+    with tabs in turn no two neighbours wrote the same, and the oldest steps
+    go instead, a quarter at a time."""
+    mc, path = _cart(tmp_path)
+    (Path(path) / "map.moymap").write_text("first")
+    for i in range(200):
+        _save(path, {"map.moymap": "m%d" % i})
+    n = _depth(mc, path)
+    assert n >= MAX_ENTRIES // 2 and _reads(path, "map.moymap") == ["first"]
+
+    mc, path = _cart(tmp_path / "b")
+    both = ("map.moymap", "sprites.moygfx")
+    for f in both:
+        (Path(path) / f).write_text("first")
+    for i in range(200):
+        _save(path, {both[i % 2]: "s%d" % i})
+    n = _depth(mc, path)
+    assert MAX_ENTRIES // 2 <= n < MAX_ENTRIES
+    assert _reads(path, *both) == ["s%d" % (198 - n), "s%d" % (199 - n)] or \
+        _reads(path, *both) == ["s%d" % (199 - n), "s%d" % (198 - n)]
+
+
+def test_steps_of_other_files_are_never_joined(tmp_path):
+    """A save of two files between saves of one: an undo over the one takes
+    its own newest step, and the two go back together or not at all."""
+    mc, path = _cart(tmp_path)
+    for i in range(120):
+        _save(path, {"a.txt": "a%d" % i, "b.txt": "b%d" % i} if i % 2 else {"a.txt": "a%d" % i})
+    while True:
+        b = _reads(path, "b.txt")
+        got = mc.journal_undo(path, ("a.txt",))
+        if not got:
+            break
+        now = _reads(path, "a.txt", "b.txt")
+        if sorted(got["files"]) == ["a.txt"]:
+            assert now[1:] == b
+        else:
+            assert int(now[0][1:]) == int(now[1][1:]) + 1
+
+
 def test_the_manifest_gives_back_its_title_and_scenes_alone(tmp_path):
     from runtime import moy_journal as j
     mc, path = _cart(tmp_path)
@@ -661,7 +753,63 @@ def test_thinning_never_parts_a_steps_files(tmp_path):
         a, b = _reads(path, "a.txt", "b.txt")
         pairs.append((a, b))
         assert (a is None) == (b is None) and (a or "a")[1:] == (b or "b")[1:]
-    assert pairs[-1] == (None, None) and len(set(pairs)) > 12
+    assert len(set(pairs)) > 12
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_long_undo_shows_only_what_was(tmp_path, seed):
+    """Saves of one to three files of five, far past the budget: the walk over
+    all of them, as Junior's Undo is, passes only through states the cart was
+    in, the newest two among them, and Redo comes back by the same. Joined
+    steps keep a note of their own."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    names = ("config.moyconf", "map.moymap", "scenes/a.moyscene", "scenes/b.moyscene", "sprites.moygfx")
+    was = [_reads(path, *names)]
+    for i in range(160):
+        files = rnd.sample(names, rnd.choice((1, 1, 2, 3)))
+        _save(path, {f: str(i) for f in files}, walk=names, note=["step", i])
+        was.append(_reads(path, *names))
+    assert len(mc.journal_list(path)) <= MAX_ENTRIES
+    seen, notes = [], []
+    while True:
+        got = mc.journal_undo(path, names)
+        if not got:
+            break
+        seen.append(_reads(path, *names))
+        notes.append(got["note"][1])
+    assert [s for s in seen if s not in was] == []
+    assert seen[0] == was[-2] and len(seen) > 12
+    assert notes == sorted(notes, reverse=True)
+    back = []
+    while mc.journal_redo(path, names):
+        back.append(_reads(path, *names))
+    assert back == seen[-2::-1] + [was[-1]]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_no_step_of_a_long_undo_changes_nothing(tmp_path, seed):
+    """Edits there and back (a stamp and the eraser), far past the budget: two
+    that undo each other are no step once they are joined."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    names = ("map.moymap", "scenes/a.moyscene", "sprites.moygfx")
+    now, was = dict.fromkeys(names), [[None] * 3]
+    for i in range(200):
+        files = {f: rnd.choice([t for t in ("a", "b", None) if t != now[f]])
+                 for f in rnd.sample(names, rnd.choice((1, 1, 2)))}
+        _save(path, files, walk=names)
+        now.update(files)
+        was.append(_reads(path, *names))
+    ends = []
+    for walk in (mc.journal_undo, mc.journal_redo, mc.journal_undo):
+        seen = [_reads(path, *names)]
+        while walk(path, names):
+            seen.append(_reads(path, *names))
+        assert all(a != b for a, b in zip(seen, seen[1:])), seed
+        assert len(seen) > 12 and all(s in was for s in seen)
+        ends.append(seen[-1])
+    assert ends == [ends[0], was[-1], ends[0]]
 
 
 def test_a_walk_goes_from_the_step_the_document_was_undone_to(tmp_path):
@@ -838,6 +986,37 @@ def test_a_recording_a_cut_left_in_the_journal_comes_back(tmp_path):
     assert mc.journal_redo(path, ("clip_00.pcm",)) and live.read_bytes() == two
 
 
+def test_files_no_one_step_left_so_stand_at_none(tmp_path):
+    """One undone and the other saved since: the newest step of the two holds
+    what was undone."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for name, text in (("a.txt", "1"), ("a.txt", "2"), ("b.txt", "1")):
+        _save(path, {name: text})
+    both = ("a.txt", "b.txt")
+    assert j.journal_base(path, both) > 0
+    assert mc.journal_undo(path, ("a.txt",)) and _reads(path, *both) == ["1", "1"]
+    _save(path, {"b.txt": "2"})
+    assert j.journal_base(path, both) == 0 and j.journal_base(path, ("a.txt",), walk=both) == 0
+    assert j.journal_base(path, ("b.txt",)) > j.journal_base(path, ("a.txt",)) > 0
+    _save(path, {"a.txt": "3"})
+    assert j.journal_base(path, both) == j.journal_base(path, ("a.txt",))
+
+
+def test_a_document_of_two_files_stands_at_the_newer_ones_step(tmp_path):
+    """Whichever of them its first save writes; the other gets no entry by it."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    _save(path, {"a.txt": "1"})
+    _save(path, {"b.txt": "2"})
+    newest = j.journal_base(path, ("b.txt",))
+    (Path(path) / "b.txt").write_text("other")
+    n = len(mc.journal_list(path))
+    assert 0 < j.journal_base(path, ("a.txt",)) < newest
+    assert j.journal_base(path, ("a.txt",), walk=("a.txt", "b.txt")) == newest
+    assert len(mc.journal_list(path)) == n
+
+
 def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
     """Not at the undone state, which the redo still has."""
     from runtime import moy_journal as j
@@ -846,7 +1025,7 @@ def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
         _save(path, {"a.txt": s, "b.txt": s})
     mc.journal_undo(path)
     j.journal_done(path)
-    j.journal_base(path, ("a.txt", "b.txt"), mark=True)
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True, what=("3", "3"))
     (Path(path) / "a.txt").write_text("3")
     assert j.journal_recover(path)
     j.journal_done(path)
@@ -855,12 +1034,77 @@ def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
     # and with the first file's entry in, its number no older one's
     mc.journal_undo(path)
     j.journal_done(path)
-    j.journal_base(path, ("a.txt", "b.txt"), mark=True)
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True, what=("3", "3"))
     (Path(path) / "a.txt").write_text("3")
     mc.journal_append(path, "a.txt", "3", files=("a.txt", "b.txt"))
     assert j.journal_recover(path)
     j.journal_done(path)
     assert _reads(path, "a.txt", "b.txt") == ["1", "1"]
+
+
+@pytest.mark.parametrize("told", [True, False])
+@pytest.mark.parametrize("by", ["a save", "the store's saver", "another program"])
+def test_what_was_saved_since_is_never_taken_back(tmp_path, by, told):
+    """A step of two files the store refused, its first written: the second
+    lands by itself, or somebody writes one of them. The mark is no more, or
+    says nothing of what is there now."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    (Path(path) / "a.txt").write_text("1")
+    (Path(path) / "b.txt").write_text("1")
+    (Path(path) / "c.txt").write_text("1")
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True, what=("2", "2") if told else None)
+    (Path(path) / "a.txt").write_text("2")
+    j.journal_append(path, "a.txt", "2")
+    text = "2" if by != "another program" else "3"
+    if by == "the store's saver":
+        j.save_step(path, 1, [("b.txt", "2", True)], base=True)
+        j._native.save_wait(path) if hasattr(j._native, "save_wait") else None
+        assert [r[3] for r in j.save_steps()] == [0]
+    else:
+        if by == "a save":
+            j.journal_base(path, ("b.txt",))
+        (Path(path) / "b.txt").write_text(text)
+        if by == "a save":
+            j.journal_append(path, "b.txt", text)
+    assert j.journal_recover(path) is None
+    assert _reads(path, "a.txt", "b.txt") == ["2", text]
+    assert not (Path(path) / "journal" / "open.json").exists()
+
+
+def test_a_save_drops_no_mark_but_its_files(tmp_path):
+    """Two steps refused, each with its first file written: one of them made
+    again leaves the other's mark, by which a cut takes it back."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for f in "abcd":
+        (Path(path) / (f + ".txt")).write_text("1")
+    for one, two in (("a.txt", "b.txt"), ("c.txt", "d.txt")):
+        j.journal_base(path, (one, two), mark=True, what=("2", "2"))
+        (Path(path) / one).write_text("2")
+    j.journal_base(path, ("b.txt",))
+    (Path(path) / "b.txt").write_text("2")
+    j.journal_append(path, "b.txt", "2")
+    assert sorted(j.journal_recover(path)["files"]) == ["c.txt", "d.txt"]
+    j.journal_done(path)
+    assert _reads(path, "a.txt", "b.txt", "c.txt", "d.txt") == ["2", "2", "1", "1"]
+
+
+def test_an_edit_the_power_cut_after_an_undo_ends_every_files_redo(tmp_path):
+    """Two steps undone, a file written and its entry not: redo brings nothing
+    undone back over the edit."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for f, t in (("a.txt", "1"), ("a.txt", "2"), ("b.txt", "1"), ("b.txt", "2"), ("a.txt", "3")):
+        _save(path, {f: t}, walk=("a.txt", "b.txt"))
+    assert mc.journal_undo(path) and mc.journal_undo(path)
+    assert _reads(path, "a.txt", "b.txt") == ["2", "1"]
+    (Path(path) / "a.txt").write_text("4")
+    j.journal_follow(path)
+    assert mc.journal_undo(path) and _reads(path, "a.txt", "b.txt") == ["2", "1"]
+    while mc.journal_redo(path):
+        pass
+    assert _reads(path, "a.txt", "b.txt") == ["4", "1"]
 
 
 def test_a_step_closed_after_its_saves_leaves_no_mark(tmp_path):

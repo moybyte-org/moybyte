@@ -227,6 +227,7 @@ class Junior:
         self.page = None            # whose rules: a thing's tag, or R.LEVEL
         self.words = False          # Aa: every tile's word under it
         self.touched = None         # (page, strip, tile or -1) last touched: Grow's landing
+        self._of = None             # the workspace (`Project`) its pages and steps are of (`field`)
         self.pick = None            # an open picker: dict(kind, strip, tile, ...)
         self.keys = False           # a key or pad press came last: rings and hints
         self.focus = (0, 0)         # (row, stop) of the focus stops
@@ -339,7 +340,7 @@ class Junior:
         m = self.mapview()
         if m.stamp not in K.STAYS and m.stamp not in self.kinds().drawer(
                 self.kinds().kind_of(m.stamp)):
-            m.drawer, m.first, m.stamp = kind, 0, key
+            m.drawer, m.first, m.stamp = kind, 0, K.SKY if key == K.PICTURE else key
         v = self._drawers()
         v.drawer = kind
         keys = self.kinds().drawer(kind)
@@ -353,10 +354,26 @@ class Junior:
 
     def new_picture(self, kind):
         """A drawer's + new: an empty picture of `kind` (`Kinds.new`), open
-        in Paint and picked on the Map."""
+        in Paint and picked on the Map, one of Junior's steps."""
+        pv, tab = self.paintview(), self.tab
+        was = (pv.pic, pv.drawer) if tab == "paint" else (self.mapview().stamp, self.mapview().drawer)
+        made = self.kinds().waiting(kind) is None
         key = self.kinds().new(kind)
         if key is None:
             return
+        self._draw(key, kind)
+        if made:
+            self.did(("kinds", tab, was, (key, kind)))
+
+    def _first(self):
+        """Paint in a game with no one in it opens on someone to draw."""
+        if self.tab == "paint" and not self.tags():
+            key = self.kinds().first()
+            if key is not None:
+                self._draw(key, K.THINGS)
+
+    def _draw(self, key, kind):
+        """Stamp `key` of drawer `kind` open in Paint and picked on the Map."""
         m = self.mapview()
         m.drawer, m.stamp = kind, key
         self.pick = None
@@ -405,15 +422,41 @@ class Junior:
             self.play_level(n)
         self.hints.stuck()
 
-    def commit(self):
-        """What the Map, Paint and Music pages edited, written
-        (`EditorApp.save_current`)."""
-        p = self.ws.run.project
-        if p.sheet is not None and p.sheet.dirty or p.flags_dirty:
-            p.commit_sprites()
+    def owes(self, tab):
+        """Whether its own pages hold an edit of `tab`'s that is in no file
+        yet: the levels, the song, the backdrop picture (`EditorApp.unsaved`).
+        None: the Editor knows what else the tab holds."""
+        if tab == "scene":
+            return self._map is not None and self._map.owes()
+        if tab == "music":
+            return self._music is not None and self._music.owes()
+        if tab == "paint" and self._paint is not None and self._paint.owes():
+            return True
+        return None
+
+    def commit(self, tab):
+        """What its own pages hold of `tab`, written (`EditorApp.save_tab`).
+        False: the tab's own save writes it."""
+        if tab == "scene":
+            self._map.commit()
+        elif tab == "music":
+            self._music.commit()
+        elif tab == "paint":
+            p = self.ws.run.project
+            if p.sheet is not None and p.sheet.dirty or p.flags_dirty:
+                p.commit_sprites()
+            if self._paint is not None:
+                self._paint.commit()
+        else:
+            return False
+        return True
+
+    def let_go(self):
+        """The cart's files were all read again (`HistoryRouter.reload_files`):
+        what its own pages held beside them is no edit of the cart any more."""
         for v in (self._map, self._paint, self._music):
             if v is not None:
-                v.commit()
+                v.let_go()
 
     def step(self):
         """One save of Junior's, one step of Undo whatever files it writes:
@@ -437,10 +480,10 @@ class Junior:
         steps, saved and the level restarted, or not `restart`, part of the
         edit that follows it. `note` is what Undo lands on (`_landed`):
         ("map", level, cx, cy), ("paint", picture), ("music",), ("rules",
-        page), ("sky", tab), or a move's ("kinds", tab, from, to, before,
-        after)."""
+        page), ("sky", tab), or a move's ("kinds", tab, from, to)."""
         if note is None:
             return
+        self.kinds().settle()
         self.hints.edited()
         self.edits += 1
         self.looks += 1
@@ -494,10 +537,10 @@ class Junior:
         open workspace's, as each tab's history is: another opening starts
         with none."""
         project = self.ws.run.project
-        if project.junior is not self:
-            project.junior = self
-            self._let_go()
         path = self.ws.editor_app._path()
+        if self._of is not project or self._field[0] != path:
+            self._let_go()
+            self._of = project
         if self._field[0] != path:
             import moy_carts
             got = self.ws.with_sd(lambda: moy_carts.junior_of(path)) if path else {}
@@ -513,6 +556,7 @@ class Junior:
         one door by which a game is given its blocks."""
         self.field()
         self._give_blocks()
+        self._first()                   # a desk's page is the one the last game was left on
 
     def hush(self):
         """Junior goes, by any way out (home, Grow, Play, another game): the
@@ -530,16 +574,16 @@ class Junior:
         self.list, self._read = None, 0
 
     def reset(self):
-        """The Editor was left with its workspace (`Workstation.release_editor`):
-        what reads the game's sheet and levels goes with it, made again at its
-        first use."""
+        """The Editor was left with its workspace (`Workstation.release_editor`)."""
         self._let_go()
-        self._map = self._paint = self._kinds = None
 
     def _let_go(self):
         """Nothing kept of the workspace open before: no picker, no finger's
-        hold, no slide, no sound."""
+        hold, no slide, no sound, and no page that reads its sheet and levels
+        or remembers its kinds, made again at its first use."""
         self.hush()
+        self._of = None
+        self._map = self._paint = self._kinds = None
         self._note = None
         self.pick = self.touched = self.flash = self.held = self.carry = None
         self._press = self._akey = self._swipe = self._see = self._home = None
@@ -645,15 +689,6 @@ class Junior:
 
     # -- editing -----------------------------------------------------------------
 
-    def note(self, fn, *args):
-        """What the program keeps for Junior beside its rules, `fn(prog,
-        ...)`: no undo step, and saved with the next edit."""
-        be = self._be()
-        if be is not None:
-            fn(be.program, *args)
-            be.dirty = True
-            be.reflow()
-
     def edit_quietly(self, fn, *args):
         """An edit of the program, unsaved: part of a step another edit
         makes. `fn(prog, ...)`'s answer."""
@@ -673,6 +708,7 @@ class Junior:
         if self._be() is None:
             return None
         got = self.edit_quietly(fn, *args)
+        self.kinds().settle()
         self.hints.edited(self.page)
         self._note = ("rules", self._page())
         self.changed()
@@ -725,6 +761,13 @@ class Junior:
             app.save_current(finish=False)
         _save_hush(0)
 
+    def reread(self):
+        """The cart's files were read again under it (`EditorApp.files_moved`):
+        its pages are drawn anew."""
+        self.pick = None
+        self.edits += 1
+        self.looks += 1
+
     def undo(self, redo=False):
         """The step of the cart's journal behind (`redo`: ahead of) where it
         stands taken, whatever page or Editor tab made it, however long ago:
@@ -740,6 +783,7 @@ class Junior:
             return False
         self.pick = None
         self._landed(got["note"] or _place_of(got["files"]), redo, old)
+        self._first()
         self.edits += 1
         self.looks += 1
         self.restarted = _ticks_ms() or 1
@@ -751,7 +795,9 @@ class Junior:
     def _landed(self, note, redo, old):
         """The place of a step's `note` (`did`) shown; `old` is the program
         the step left."""
-        kind = note[0]
+        kind, at = note[0], None
+        if kind == "kinds":
+            at = note[3 if redo else 2]
         if kind == "rules":
             self.tab = "rules"
             if note[1] is not None:
@@ -765,10 +811,7 @@ class Junior:
             self._show(i)
         elif kind in ("kinds", "sky"):
             self.tab = note[1]
-            at = (K.SKY, K.BACKDROP)
-            if kind == "kinds":
-                at = note[3 if redo else 2]
-                self.kinds().recall(note[5 if redo else 4])
+            at = at or (K.SKY, K.BACKDROP)
             self._land_kind(at)
             if self.tab == "rules" and isinstance(at[0], str):
                 self.page = at[0]           # a solid switch: its page
@@ -806,8 +849,7 @@ class Junior:
                 self._music.quiet()         # Hear's song ends with its page
             self._entered = self.tab != t[1]
             self.tab = t[1]
-            if t[1] == "paint" and not self.tags():
-                self.new_picture(K.THINGS)      # a game with no one in it: draw someone
+            self._first()
             return
         if kind == "tab_full":
             app.leave_junior(tab=t[1])
@@ -1074,12 +1116,16 @@ class Junior:
             self._home = ("cnew",)
             return
         i, j = p["strip"], p["tile"]
+        n = len(self.strips())
         if j >= 0 and p["kind"] in ("tile", "num", "snd"):
             self.edit(R.remove_action, pg, i, j)
-            self._home = ("tile", i, j) if j < len(self.strips()[i].acts) else ("add", i, -1)
         else:
             self.edit(R.remove_rule, pg, i)
+        ss = self.strips()
+        if len(ss) < n:                     # the rule too: a level's start goes with its last tile
             self._home = ("tile", i - 1, -1) if i else ("rule", -1, -1)
+        else:
+            self._home = ("tile", i, j) if j < len(ss[i].acts) else ("add", i, -1)
         self._see = self._home
 
     def _show(self, i):
@@ -1405,8 +1451,9 @@ class Junior:
 
     def can_undo(self, redo=False):
         """Whether Undo (`redo`: Redo) has a step: an edit not saved yet is
-        one, a level played again (no note) is not."""
-        if self._save_owed and self._note is not None:
+        one, a level played again (no note) is not. There is none, with a
+        change the store refused (`HistoryRouter.journal_both`)."""
+        if self._save_owed and self._note is not None and not self.ws.run.project.unsaved:
             return not redo
         return self.ws.history.journal_both(FILES)[redo]
 
@@ -2394,9 +2441,9 @@ class Junior:
             if on:
                 cv.rrect(x, y, w, h, _ui.corner(12 * u), None, th["value"], 3 * u)
         elif k == "ready":
-            self.musicview().ready_face(cv, th, t[1], r, self.pick["cur"], u)
+            self.musicview().ready_face(cv, th, t[1], r, on, u)
         elif k == "clip":
-            self.musicview().clip_face(cv, th, t[1], r, self.pick["cur"], u)
+            self.musicview().clip_face(cv, th, t[1], r, on, u)
         else:
             fill, edge, ink = self.plate(on)
             cv.rrect(x, y, w, h, _ui.corner(12 * u), fill, edge, 2 * u)
@@ -2578,11 +2625,13 @@ class Junior:
     def _unsaved(self, cv, th, of, mx, my, u):
         """The store refused the last change: that and why, in words whether
         Aa is on or not, until it is written."""
-        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 280 * u, u, th["danger"])
+        lines = ("Your last change isn't saved", "ink"), (self.ws.run.project.why(of[0]), "ink_dim")
+        fs = max(1, int(getattr(cv, "font_scale", 1)))
+        wide = max(280 * u, 68 * u + max([_ui.text_width(line, fs, "ui") for line, _ in lines]))
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, min(wide, mx - 24 * u), u, th["danger"])
         self.small(cv, "warn", (bx + 6 * u, top, T, T), th["danger"])
         x = bx + T + 12 * u
-        for k, (line, ink) in enumerate((("Your change isn't saved", "ink"),
-                                         (self.ws.run.project.why(of[0]), "ink_dim"))):
+        for k, (line, ink) in enumerate(lines):
             _ui.label(cv, (x, top + (T // 2 - 16 * u) + k * 18 * u, bx + bw - 4 * u - x, 16 * u), line, th[ink])
 
     def _hint(self, cv, th, cur, mx, my, u):

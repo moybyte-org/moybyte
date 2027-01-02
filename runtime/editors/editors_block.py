@@ -85,9 +85,11 @@ class BlockEditor(OpHistoryMixin):
     (delete / move / set-slot) mutate the tree and re-flatten. No dragging -- exactly
     the decided device-friendly interaction."""
 
+    home = None                   # the path of the cart whose program it is
+
     def __init__(self, blocks, program=None):
         self.blocks = blocks
-        self.program = program if program is not None else blocks.empty_program()
+        self.program = blocks.mended(program) if program is not None else blocks.empty_program()
         self.cur = 0              # cursor index into self.rows
         self.rows = []
         self.dirty = False

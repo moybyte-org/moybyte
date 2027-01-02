@@ -556,14 +556,19 @@ static void run_cat(const uint8_t *data, size_t size) {
 #define DEST "/carts/a.moy/.journal/0001.snap"
 #define DEST_HERE "/carts/a.moy/0001.snap"
 
-#define NCASES 36
+#define FILE_C "/carts/a.moy/map.moymap"
+#define FILE_D "/carts/a.moy/config.json"
+
+#define NCASES 43
 #define SAVE_CASE 28                    // a compiled cart's written file (moy_files.h)
 #define MOVE_CASE 29                    // a folder moved into another
 #define AGAIN(c) ((c) <= 6 || (c) == SAVE_CASE) // writes that may run twice
 #define NAMES(c) ((c) == 2 || (c) == SAVE_CASE || (c) == MOVE_CASE) // two names of one file while it lasts
 #define UF_CASE(c) ((c) >= 12 && (c) <= 15)
 #define PM_CASE(c) ((c) >= 16 && (c) <= 21)
-#define JR_CASE(c) (((c) >= 22 && (c) <= 27) || (c) >= 34)
+#define JR_CASE(c) (((c) >= 22 && (c) <= 27) || (c) == 34 || (c) == 35)
+#define MIX_CASE(c) ((c) >= 40)         // one history of two files, a step moving one of them
+#define TWO_CASE(c) ((c) >= 36 && (c) < 40)         // two files saved, and read by who never heals
 #define ONE_CASE(c) ((c) >= 30 && (c) <= 33)         // a journal of one file
 
 static char v1[3000], v2[3000];
@@ -892,10 +897,16 @@ static int jr_save(const char *v, size_t n, int64_t ts) {
     moy_jstep_t st = { .ts = ts, .at = -1, .set = fs, .nset = nf };
     uint32_t was;
     char p[64];
-    int rc = scase == 22 ? 0 : moy_journal_base(JCART, fs, nf, JREC ? 1u : 0u, 1, ts, &was);
+    moy_jfile_t what[3];
+    for (size_t i = 0; i < nf; i++) {
+        what[i] = (moy_jfile_t){ .file = fs[i], .data = v, .n = n };
+    }
+    int rc = scase == 22 ? 0
+             : moy_journal_base(JCART, fs, nf, JREC ? 1u : 0u, NULL, 0, 1, what, ts, &was);
     for (size_t i = nf; i-- > 0 && rc == 0;) {
         jr_path(p, fs[i]);
-        if (scase == 22 && (rc = moy_journal_base(JCART, fs + i, 1, 0, 1, ts, &was)) != 0) {
+        if (scase == 22
+            && (rc = moy_journal_base(JCART, fs + i, 1, 0, NULL, 0, 1, what + i, ts, &was)) != 0) {
             break;                      // a save that names its files as it goes
         }
         if (JREC && i == 1u) {
@@ -1246,6 +1257,241 @@ static void move_verify(void) {
     CHECK(at == 1 || (at == 2 && !SETTLES));
 }
 
+// -- one history of two files: cases 40 to 42 -------------------------------------------
+//
+// Each step moves main.py or the map, and the undo is of both (Junior's).
+// Two steps of main.py, two of the map and one of main.py, the last two undone
+// to; then an edit of main.py (40), or the saver writing that undo and then the
+// edit (41); or a history at its budget, where a save joins older steps (42).
+// Whatever a cut leaves, an undo and a redo pass only states there were, the
+// undo down to the first (the oldest kept) and the redo back to the one the
+// cart opened on.
+
+static const char *const MIX[] = { "main.py", "map.moymap" };
+#define MIX_MOST 80
+#define MIX_EDIT 77
+static struct { int a, m; } mix_was[MIX_MOST];
+static int mix_n;
+
+static size_t mix_text(char *t, int k) {
+    size_t n = k & 1 ? n2 : n1;
+    n = scase == 42 && n > 300u ? 300u : n;     // 64 of them on a flash of 128 KiB
+    snprintf(t, 4, "%03d", k);
+    memcpy(t + 3, k & 1 ? v2 : v1, n);
+    return n + 3u;
+}
+
+static int mix_at(const char *file) {
+    static char t[sizeof v1 + 4u];
+    char p[64];
+    moy_buf_t b;
+    jr_path(p, file);
+    CHECK(moy_fs_read_file(p, (size_t)-1, &b) == 0);
+    CHECK(b.n >= 3u);
+    int k = (b.p[0] - '0') * 100 + (b.p[1] - '0') * 10 + b.p[2] - '0';
+    CHECK(k >= 0 && k <= MIX_MOST && b.n == mix_text(t, k) && memcmp(b.p, t, b.n) == 0);
+    moy_buf_free(&b);
+    return k;
+}
+
+static void mix_note(int a, int m) {
+    CHECK(mix_n < MIX_MOST);
+    mix_was[mix_n].a = a;
+    mix_was[mix_n++].m = m;
+}
+
+static void mix_save(int f, int k) {
+    static char t[sizeof v1 + 4u];
+    size_t n = mix_text(t, k);
+    moy_jfile_t w = { .file = MIX[f], .data = t, .n = n, .step = 1 };
+    moy_jstep_t st = { .ts = k + 1, .at = -1, .set = MIX, .nset = 2 };
+    uint32_t opened;
+    int rc = moy_journal_save(JCART, &w, 1, MOY_JSAVE_BASE, &st, &opened);
+    CHECK(rc == 0 || cut_at >= 0);
+}
+
+static int mix_walk(int how) {
+    moy_buf_t f;
+    int rc = moy_journal_walk(JCART, how, MIX, 2, -1, &f);
+    CHECK(rc == 0 || rc == 1 || cut_at >= 0);
+    if (rc == 1) {
+        moy_buf_free(&f);
+        moy_journal_done(JCART);
+    }
+    return rc == 1;
+}
+
+static int64_t mix_to;          // the step one undo more would go to
+
+static void mix_before(void) {
+    static char t[sizeof v1 + 4u];
+    char p[64];
+    int at[2] = { 0, 0 };
+    mix_n = 0;
+    for (int i = 0; i < 2; i++) {
+        jr_path(p, MIX[i]);
+        CHECK(moy_fs_publish(p, t, mix_text(t, 0)) == 0);
+    }
+    mix_note(0, 0);
+    for (int k = 1; k <= (scase == 42 ? MOY_JOURNAL_MAX_ENTRIES - 2 : 5); k++) {
+        int f = scase == 42 ? k >> 1 & 1 : k == 3 || k == 4;
+        mix_save(f, k);
+        at[f] = k;
+        mix_note(at[0], at[1]);
+    }
+    if (scase != 42) {
+        for (int i = 0; i < 2; i++) {
+            CHECK(mix_walk(MOY_JOURNAL_UNDO));
+        }
+        moy_buf_t b;
+        size_t n = 0;
+        CHECK(moy_journal_look(JCART, 0, MIX, 2, -1, look_at, &n, &b) == 1);
+        const char *at_ = strstr(b.p, "\"at\": ");
+        CHECK(at_ != NULL);
+        mix_to = atoi(at_ + 6);
+        moy_buf_free(&b);
+    }
+    unmount_cold();
+    mount();
+}
+
+static void mix_sequence(void) {
+    if (scase == 41) {                  // one undo more, by the saver, and the edit behind it
+        moy_jstep_t st = { .ts = 50, .at = mix_to, .set = MIX, .nset = 2 };
+        uint32_t opened;
+        int rc = moy_journal_save(JCART, NULL, 0, MOY_JSAVE_GO, &st, &opened);
+        CHECK(rc == 0 || cut_at >= 0);
+    }
+    mix_save(0, MIX_EDIT);
+}
+
+static int mix_known(int a, int m) {
+    for (int i = 0; i < mix_n; i++) {
+        if (mix_was[i].a == a && mix_was[i].m == m) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void mix_verify(void) {
+    moy_buf_t f;
+    int was = mix_n, edit = MIX_EDIT;
+    mix_note(edit, scase == 42 ? mix_was[was - 1].m : scase == 41 ? 0 : 3);
+    int rc = moy_journal_recover(JCART, &f);
+    CHECK(rc == 0 || rc == 1);
+    if (rc == 1) {
+        moy_buf_free(&f);
+        CHECK(moy_journal_done(JCART) == 0);
+    }
+    CHECK(moy_journal_follow(JCART, NULL, 0, 70) == 0);
+    int a = mix_at(MIX[0]), m = mix_at(MIX[1]), n = 0;
+    CHECK(mix_known(a, m));
+    while (mix_walk(MOY_JOURNAL_UNDO)) {
+        CHECK(mix_known(mix_at(MIX[0]), mix_at(MIX[1])) && ++n < MIX_MOST);
+    }
+    CHECK(scase == 42 || (mix_at(MIX[0]) == 0 && mix_at(MIX[1]) == 0));
+    for (; n > 0; n--) {
+        CHECK(mix_walk(MOY_JOURNAL_REDO));
+        CHECK(mix_known(mix_at(MIX[0]), mix_at(MIX[1])));
+    }
+    CHECK(mix_at(MIX[0]) == a && mix_at(MIX[1]) == m);      // where it opened
+    mix_n = was;
+}
+
+// -- two saves of two files: cases 36 to 39 -------------------------------------------
+//
+// One marker, two files: whatever a cut, a second cut in the start after it or
+// a refused write leaves, the next start makes both whole before anything else
+// under the root is read or saved, for a reader that reads the file alone (the
+// cart loader's), and it writes nothing where both are whole.
+
+// v2 in pieces of 512 bytes, another file saved between two of the live file's.
+typedef struct {
+    moy_fs_src_t s;
+    size_t at;
+    int pass;
+} between_t;
+
+static size_t between_next(moy_fs_src_t *src, const char **p) {
+    between_t *b = (between_t *)src;
+    size_t left = n2 - b->at;
+    left = left < 512u ? left : 512u;
+    if (b->pass == 3 && b->at == 512u) {
+        moy_fs_publish(FILE_C, v2, n2);
+    }
+    *p = v2 + b->at;
+    b->at += left;
+    return left;
+}
+
+static void between_rewind(moy_fs_src_t *src) {
+    between_t *b = (between_t *)src;
+    b->at = 0;
+    b->pass++;
+}
+
+static void two_before(void) {
+    if (scase != 39) {
+        CHECK(moy_fs_publish(FILE_C, v1, n1) == 0);
+    }
+    CHECK(moy_fs_publish(FILE_D, "{}", 2) == 0);
+}
+
+static void two_sequence(void) {
+    if (scase == 38) {
+        between_t b = { { between_next, between_rewind }, 0, 0 };
+        moy_fs_publish_from(FILE_A, &b.s);
+    } else if (scase == 39) {
+        moy_fs_publish(FILE_C, v2, n2);
+        moy_fs_publish(FILE_A, v2, n2);
+    } else {
+        moy_fs_publish(FILE_A, v2, n2);
+        moy_fs_publish(FILE_C, v2, n2);
+    }
+}
+
+// 1 whole, 0 torn, -1 not there.
+static int plain(const char *path) {
+    moy_buf_t b;
+    int rc = moy_fs_read_file(path, (size_t)-1, &b);
+    if (rc != 0) {
+        CHECK(rc == MOY_ENOENT);
+        return -1;
+    }
+    int is = same(&b, v1, n1) || same(&b, v2, n2);
+    moy_buf_free(&b);
+    return is;
+}
+
+// What a start does before it reads a cart.
+static void two_start(void) {
+    moy_fs_root(ROOT);
+    if (scase == 37) {                  // another file read, and one saved
+        moy_buf_t b;
+        if (moy_fs_read(FILE_D, NULL, &b) == 0) {
+            moy_buf_free(&b);
+        }
+        moy_fs_publish(FILE_D, "{}", 2);
+    }
+}
+
+static void two_verify(void) {
+    moy_buf_t b;
+    CHECK(moy_fs_read_file(FILE_D, (size_t)-1, &b) == 0);
+    int is = b.n == 2u && plain(FILE_A) == 1 && plain(FILE_C) == 1;
+    moy_buf_free(&b);
+    long was = writes;
+    moy_fs_root(ROOT);
+    CHECK(!is || writes == was);
+    two_start();
+    CHECK(plain(FILE_A) == 1);
+    CHECK(plain(FILE_C) == 1 || (scase == 39 && plain(FILE_C) == -1));
+    CHECK(moy_fs_publish(FILE_D, "{}", 2) == 0);
+    CHECK(moy_fs_publish(FILE_C, v2, n2) == 0);
+    CHECK(plain(FILE_A) == 1 && plain(FILE_C) == 1);
+}
+
 static void before(int with_v1) {
     format();
     mount();
@@ -1295,6 +1541,12 @@ static void before(int with_v1) {
     if (ONE_CASE(scase)) {
         one_before();
     }
+    if (TWO_CASE(scase)) {
+        two_before();
+    }
+    if (MIX_CASE(scase)) {
+        mix_before();
+    }
     if (scase == SAVE_CASE) {
         save_write(v1, n1);
     }
@@ -1321,6 +1573,10 @@ static void before(int with_v1) {
 //   28 a compiled cart's save over its last  29 a folder moved into another
 //   30 two saves of one file, journaled   31 the two after an undo   32 an undo   33 a redo
 //   34 the save of three files after an undo   35 that by the store's saver, file by file
+//   36 two files saved   37 a third read and saved after the cut   38 the second in the
+//   middle of the first's write   39 the first a new file
+//   40 a history of two files, an edit after two undos   41 the saver's undo, then the
+//   edit   42 the save that joins older steps
 static void sequence(void) {
     if (scase != 1) {
         moy_fs_root(ROOT);
@@ -1335,6 +1591,14 @@ static void sequence(void) {
     }
     if (ONE_CASE(scase)) {
         one_sequence();
+        return;
+    }
+    if (TWO_CASE(scase)) {
+        two_sequence();
+        return;
+    }
+    if (MIX_CASE(scase)) {
+        mix_sequence();
         return;
     }
     if (scase == SAVE_CASE) {
@@ -1407,12 +1671,16 @@ static void pads_verify(const char *dir) {
 static void verify(int had_v1) {
     mount();
     sound();
-    if (scase != 1) {
+    if (scase != 1 && !TWO_CASE(scase)) {
         moy_fs_root(ROOT);
     }
     moy_buf_t b;
     if (scase == SAVE_CASE) {
         save_verify();
+    } else if (TWO_CASE(scase)) {
+        two_verify();
+    } else if (MIX_CASE(scase)) {
+        mix_verify();
     } else if (PM_CASE(scase)) {
         pm_verify();
     } else if (JR_CASE(scase)) {
@@ -1558,6 +1826,9 @@ static void cut_twice(int had_v1) {
         if (scase == SAVE_CASE) {
             moy_files_close(moy_files_open(JCART));
         }
+        if (TWO_CASE(scase)) {
+            two_start();
+        }
         cut_at = -1;
         unmount_cold();
         verify(had_v1);
@@ -1649,7 +1920,7 @@ static long every_cut(void) {
         if (lies != 0) {
             lie();
         }
-        if (CARD && NAMES(scase)) {
+        if (CARD && (NAMES(scase) || TWO_CASE(scase))) {
             cut_twice(had_v1);
         } else {
             verify(had_v1);
@@ -1661,7 +1932,7 @@ static long every_cut(void) {
             verify(had_v1);
         }
     }
-    return total + 1 + (CARD && NAMES(scase) ? every_refusal(had_v1, total) : 0);
+    return total + 1 + (CARD && (NAMES(scase) || TWO_CASE(scase)) ? every_refusal(had_v1, total) : 0);
 }
 
 // A card with a pair of names and no room, then one that takes no write: each

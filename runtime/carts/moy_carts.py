@@ -96,7 +96,7 @@ from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
                     _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
-from moy_store_base import _cart_gone, _write_sibling
+from moy_store_base import _write_sibling
 
 
 def load_cover(path):
@@ -379,8 +379,9 @@ def load(path, lean=False, into=None):
     shelf's rehydrate makes no second dict to merge, and the entry's own
     fields, already read, are not read again, but for what is written in
     place behind the entry the shelf holds: `graduated` (the journal's grad
-    commits: a graduation, an undo across one), and `fps`, `extensions` and
-    `input` (`follow_blocks`)."""
+    commits: a graduation, an undo across one), `fps`, `extensions` and
+    `input` (`follow_blocks`), and what the Editor writes of the manifest,
+    `title`, `author` and `scene_names`."""
     return _native.load(path, lean, into)
 
 
@@ -410,6 +411,21 @@ def scan(root=CARTS_DIR):
         if c:
             out.append(c)
     return out
+
+
+def read_config(cart_dir, text):
+    """The settings of the cart at `cart_dir` where its config.json holds
+    `text`, is not there (None) or broken: over those its manifest comes
+    with, as `load` reads them."""
+    try:
+        cfg = dict(vendor(json.loads(_read_recover(cart_dir + "/manifest.json"))).get("config") or {})
+    except (OSError, ValueError, TypeError):
+        cfg = {}
+    try:
+        cfg.update(json.loads(text or "{}"))
+    except (ValueError, TypeError):
+        pass
+    return cfg
 
 
 def save_config(cart):
@@ -454,26 +470,29 @@ def set_graduated(cart_or_path, value=True):
 # again. The same read-modify-write as manifest_meta: every other
 # field kept, atomic.
 
-def editor_of(cart_dir):
-    """The manifest's `moybyte.editor` ("junior", "grown"), else None."""
+def _vendor_of(cart_dir):
+    """The Moybyte fields of the cart at `cart_dir`, {} where its manifest
+    does not read."""
     try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+        return vendor(json.loads(_read_recover(cart_dir + "/manifest.json")))
     except (OSError, ValueError):
-        return None
-    ven = vendor(man)
-    got = ven.get("editor")
+        return {}
+
+
+# What one field says: `ven` where the caller holds the manifest's Moybyte
+# fields already (`_kept`), else read here.
+
+def editor_of(cart_dir, ven=None):
+    """The manifest's `moybyte.editor` ("junior", "grown"), else None."""
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("editor")
     return got if isinstance(got, str) else None
 
 
-def junior_of(cart_dir):
+def junior_of(cart_dir, ven=None):
     """The manifest's Editor Junior field `moybyte.junior`
     (docs/junior_learning_2026-12.md §8.3: the hero and the challenges),
     else {}."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return {}
-    got = vendor(man).get("junior")
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("junior")
     return got if isinstance(got, dict) else {}
 
 
@@ -482,27 +501,19 @@ def junior_of(cart_dir):
 PAUSE = ("top_right", "top_left", "bottom_left", "bottom_right", "own")
 
 
-def pause_of(cart_dir):
+def pause_of(cart_dir, ven=None):
     """The manifest's `moybyte.pause`, "" where it names none of PAUSE."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return ""
-    got = vendor(man).get("pause")
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("pause")
     return got if got in PAUSE else ""
 
 
 RESTART = ("on-crash", "always")        # what `moybyte.restart` may ask (scheduler.py's RESTART POLICIES)
 
 
-def restart_of(cart_dir):
+def restart_of(cart_dir, ven=None):
     """The manifest's `moybyte.restart`, whether its service starts again
     after an end nobody asked for: "" where it names none of RESTART."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return ""
-    got = vendor(man).get("restart")
+    got = (_vendor_of(cart_dir) if ven is None else ven).get("restart")
     return got if got in RESTART else ""
 
 
@@ -525,14 +536,10 @@ def set_junior(cart, field):
     _write_atomic(path, json.dumps(man))
 
 
-def world_of(cart_dir):
+def world_of(cart_dir, ven=None):
     """The manifest's `moybyte.world` (docs/moy_cart_api.md, "The event
     world"), else None."""
-    try:
-        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    except (OSError, ValueError):
-        return None
-    return vendor(man).get("world")
+    return (_vendor_of(cart_dir) if ven is None else ven).get("world")
 
 
 def set_editor(cart_dir, editor):
@@ -1053,7 +1060,7 @@ def follow_blocks(cart, src=None):
     its `world.view` "side". Its `input` is what the code reads (`_inputs`). A
     game whose code is hand-written now keeps its extension and its view,
     whatever that code says. `cart` follows in RAM, and one with no folder is
-    that alone."""
+    that alone. True where it wrote the manifest."""
     if src is None:
         src = cart.get("src")
     if src is None:
@@ -1106,11 +1113,13 @@ def follow_blocks(cart, src=None):
         man[VENDOR_KEY] = dict(vendor(man), world=world)
         if not path:
             cart["world"] = world
-    if path and json.dumps(man) != before:
+    wrote = bool(path) and json.dumps(man) != before
+    if wrote:
         _write_atomic(path + "/manifest.json", json.dumps(man))
     cart["extensions"] = exts
     cart["fps"] = fps
     cart["input"] = reads
+    return wrote
 
 
 def _inputs(cart, src):
@@ -1286,20 +1295,33 @@ NEW_TEMPLATE = {
 }
 
 
-def _whole_or_none(d, fn):
-    """`fn()`, which writes a new cart folder `d`. When the store runs out of
-    room part way, the folder goes with it -- a cart missing its module or its
-    main is one the shelf would list and the Player could never run -- and the
-    error is raised for the caller to say so."""
+def _made_aside(d, fill):
+    """The new cart folder `d`: `fill(at)` writes it at `at` in the store's
+    install folder and one rename puts it on the shelf, so a cut leaves no
+    part of it there (cart_index.recover_steps takes what it left aside), and
+    an error takes the folder with it: a cart missing its module or its main
+    is one the shelf would list and the Player could never run. One that does
+    not load once it landed goes too, as the caller is told it was not made."""
+    root, folder = d.rsplit("/", 1)
+    stage = _sibling_path(root, "install")
+    at = stage + "/" + folder + ".new"
+    _mkdir(stage)
+    _rmtree(at)                       # a cut's, of the same name
+    _mkdir(at)
     try:
-        return fn()
-    except OSError as exc:
-        if store_full(exc):
-            try:
-                _rmtree(d)
-            except OSError:
-                pass
+        fill(at)
+        _native.adopt(at, d)
+    except Exception:
+        try:
+            _rmtree(at)
+        except OSError:
+            pass
         raise
+    made = load(d)
+    if made is None:
+        _rmtree(d)
+        raise OSError(5, "the cart made does not load: " + d)
+    return made
 
 
 def _unique_dir(root, base, ns=USER_NS):
@@ -1320,7 +1342,7 @@ def create(title, root=CARTS_DIR, src=None, cfg=None, edit=None, type="app",
            runtime="python", main="main.py", scenes=None, scene_order=None,
            author=None, palette=None, extensions=None, format=None, fps=None,
            icon=None, canvas=None, listing=None, ns=USER_NS, glass=False,
-           pictures=None, vendor_kept=None):
+           pictures=None, vendor_kept=None, also=None):
     """Create a new .moy folder and return its loaded cart dict. `runtime`/`main`
     default to a python cart; duplicate() passes a source cart's through so a
     copied "lua" cart (#67) stays a lua cart with its source in main.lua. `scenes`
@@ -1332,23 +1354,26 @@ def create(title, root=CARTS_DIR, src=None, cfg=None, edit=None, type="app",
     another "moy-1" cart at its declared tick, not a restamped moybyte one.
     `listing` is a cart dict whose description/genre/tags (SPEC.md 3.7) the
     manifest keeps, the PICO-8 tag included; `vendor_kept` the Moybyte fields
-    a copy keeps (`COPY_KEEPS`), written into its "moybyte" object."""
+    a copy keeps (`COPY_KEEPS`), written into its "moybyte" object, and
+    `also(at)` writes the rest of a copy into the folder `at` before it lands."""
     if src is None:                   # the template's game, with what it needs
         src = NEW_TEMPLATE["src"]
         extensions = extensions or NEW_TEMPLATE["extensions"]
         fps = fps or NEW_TEMPLATE["fps"]
     d = _unique_dir(root, slug(title), ns)
-    _mkdir(d)
-    return _whole_or_none(d, lambda: _create_in(
-        d, title, src, cfg, edit, type, runtime, main, scenes, scene_order,
-        author, palette, extensions, format, fps, icon, canvas, listing, glass,
-        pictures, vendor_kept))
+
+    def fill(at):
+        _create_in(at, d.rsplit("/", 1)[-1], title, src, cfg, edit, type, runtime,
+                   main, scenes, scene_order, author, palette, extensions, format,
+                   fps, icon, canvas, listing, glass, pictures, vendor_kept)
+        if also is not None:
+            also(at)
+    return _made_aside(d, fill)
 
 
-def _create_in(d, title, src, cfg, edit, type, runtime, main, scenes,
+def _create_in(d, name, title, src, cfg, edit, type, runtime, main, scenes,
                scene_order, author, palette, extensions, format, fps, icon,
                canvas, listing, glass=False, pictures=None, vendor_kept=None):
-    name = d.replace("\\", "/").rsplit("/", 1)[-1]
     manifest = {
         "format": format or CART_FORMAT, "title": title,
         "id": name[:-len(CART_EXT)],
@@ -1386,7 +1411,6 @@ def _create_in(d, title, src, cfg, edit, type, runtime, main, scenes,
         _mkdir(d + "/" + SCENES_DIR)
         for sname, sblob in scenes.items():
             _write(d + "/" + SCENES_DIR + "/" + sname + SCENE_EXT, sblob)
-    return load(d)
 
 
 def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
@@ -1395,13 +1419,13 @@ def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
 
 
 def _copy_cart_files(src, dst, main):
-    """Copy a cart folder's asset files (one level of subfolders -- images/,
-    scenes/, docs/) into a fresh copy, leaving out what the copy writes itself
-    or must not inherit: its manifest, config and `main`, the original's saves
-    and undo journal, thumbs/, and the crash-safety leftovers (a copied backup
-    would "recover" the source's bytes over the copy's own file, #154). An
-    unreadable entry is skipped; a store that is full raises: a copy that ran
-    out of room is not a copy. native/moy_store/moy_cat.c's moy_cat_copy."""
+    """Copy a cart folder's asset files, every folder deep, into a fresh copy,
+    leaving out what the copy writes itself or must not inherit: its manifest,
+    config and `main`, the original's saves and undo journal, thumbs/, and the
+    crash-safety leftovers (a copied backup would "recover" the source's bytes
+    over the copy's own file, #154). Any other file that does not copy raises:
+    a copy is whole or it is not there (`_made_aside` takes away what was
+    begun). native/moy_store/moy_cat.c's moy_cat_copy."""
     _native.copy_files(src, dst, main)
 
 
@@ -1425,11 +1449,13 @@ def _kept(cart):
     kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
     path = cart.get("path")
     if path:
-        editor, junior, world = editor_of(path), junior_of(path), world_of(path)
-        pause = pause_of(path)
+        # one read, and its error the copy's: none of them goes missing unsaid
+        ven = vendor(json.loads(_read_recover(path + "/manifest.json")))
+        editor, junior, world = editor_of(path, ven), junior_of(path, ven), world_of(path, ven)
+        pause = pause_of(path, ven)
         if pause:
             kept["pause"] = pause
-        restart = restart_of(path)
+        restart = restart_of(path, ven)
         if restart:
             kept["restart"] = restart
         if editor:
@@ -1444,7 +1470,20 @@ def _kept(cart):
 def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):
     if is_compiled(cart) and cart.get("path"):
         return _duplicate_compiled(cart, root, new_title, ns)
-    dup = create(new_title or (cart["title"] + " copy"), root,
+    # create() writes the CODE side of a project (manifest/main/config/scenes).
+    # Everything else a cart owns -- sprites.moygfx, map.moymap, sounds.json,
+    # blocks.json, images/, docs/ -- lives only in the source FOLDER, so a copy
+    # takes the files themselves, not a re-serialised dict: that keeps the
+    # sprite sheet, tilemap, sounds and cover art, and assets this module
+    # doesn't model, which is the only lossless answer for a cart authored by a
+    # newer build.
+    src_path = cart.get("path")
+
+    def rest(at):
+        _copy_cart_files(src_path, at, cart.get("main", "main.py"))
+        if cart.get("src_before") or cart.get("src_after"):
+            _keep_sources(at, cart_sources(cart))
+    return create(new_title or (cart["title"] + " copy"), root,
                  src=source_text(cart), cfg=dict(cart["cfg"]), edit=cart["edit"], type=cart["type"],
                  runtime=cart.get("runtime", "python"), main=cart.get("main", "main.py"),
                  scenes=dict(cart.get("scenes") or {}),      # #85: copy scene assets +
@@ -1459,35 +1498,17 @@ def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):
                  listing=cart,                               # spec 3.7 description/genre/tags
                  ns=ns, glass=cart.get("glass", False),      # a per-glass wallpaper
                  pictures=cart.get("pictures"),              # a picture wallpaper
-                 vendor_kept=_kept(cart))                    # what its program does
-    # create() writes the CODE side of a project (manifest/main/config/scenes).
-    # Everything else a cart owns -- sprites.moygfx, map.moymap, sounds.json,
-    # blocks.json, images/, docs/ -- lives only in the source FOLDER, so a copy
-    # takes the files themselves, not a re-serialised dict: that keeps the
-    # sprite sheet, tilemap, sounds and cover art, and assets this module
-    # doesn't model, which is the only lossless answer for a cart authored by a
-    # newer build.
-    src_path = cart.get("path")
-    if src_path and dup is not None:
-        _whole_or_none(dup["path"], lambda: _copy_cart_files(
-            src_path, dup["path"], dup["main"]))
-        if cart.get("src_before") or cart.get("src_after"):
-            _keep_sources(dup["path"], cart_sources(cart))
-        return load(dup["path"])
-    return dup
+                 vendor_kept=_kept(cart),                    # what its program does
+                 also=rest if src_path else None)
 
 
 def _keep_sources(path, names):
     """A copy's manifest names its scripts in the original's load order
     (`sources`), which create() does not write."""
     mpath = path + "/manifest.json"
-    try:
-        man = json.loads(_read_recover(mpath))
-    except (OSError, ValueError):
-        return
-    if isinstance(man, dict):
-        man["sources"] = list(names)
-        _write_atomic(mpath, json.dumps(man))
+    man = json.loads(_read(mpath))
+    man["sources"] = list(names)
+    _write(mpath, json.dumps(man))
 
 
 def _duplicate_compiled(cart, root, new_title, ns=USER_NS):
@@ -1495,23 +1516,18 @@ def _duplicate_compiled(cart, root, new_title, ns=USER_NS):
     as the bytes it is, and the rest of the folder as `_copy_cart_files` takes
     it. create() is for carts whose main is text."""
     src_path = cart["path"]
-    try:
-        man = json.loads(_read_recover(src_path + "/manifest.json"))
-    except (OSError, ValueError):
-        return None
+    man = json.loads(_read_recover(src_path + "/manifest.json"))
     title = new_title or (cart["title"] + " copy")
     d = _unique_dir(root, slug(title), ns)
-    _mkdir(d)
     man["title"] = title
     main = cart["main"]
 
-    def _fill():
-        _write(d + "/manifest.json", json.dumps(man))
-        _write(d + "/config.json", json.dumps(dict(cart.get("cfg") or {})))
-        _copy_bytes(src_path + "/" + main, d + "/" + main)
-        _copy_cart_files(src_path, d, main)
-    _whole_or_none(d, _fill)
-    return load(d)
+    def fill(at):
+        _write(at + "/manifest.json", json.dumps(man))
+        _write(at + "/config.json", json.dumps(dict(cart.get("cfg") or {})))
+        _copy_bytes(src_path + "/" + main, at + "/" + main)
+        _copy_cart_files(src_path, at, main)
+    return _made_aside(d, fill)
 
 
 def _copy_bytes(src, dst, chunk=4096):
@@ -1526,8 +1542,15 @@ def _copy_bytes(src, dst, chunk=4096):
 
 
 def delete(cart):
-    _cart_gone(cart["path"])
-    _rmtree(cart["path"])
+    """The cart's folder deleted: renamed off the shelf first, so a cut leaves
+    no part of it there. Where a full store cannot rename it, as it stands."""
+    path = cart["path"]
+    try:
+        root, folder = path.rsplit("/", 1)
+        path = _native.shelf_take(root, folder)
+    except (OSError, ValueError):
+        pass
+    _rmtree(path)
 
 
 # --- the modules split off this file, re-exported under their old names -------

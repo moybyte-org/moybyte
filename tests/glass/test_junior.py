@@ -12,6 +12,14 @@
 #   test_a_game_started_after_juniors_is_left_as_it_is  the next game's folder, byte for byte
 #   test_an_edit_is_what_plays_from_junior_and_from_the_code_tab  the code a run has, after an edit
 #   test_the_editor_saves_into_the_cart_it_shows  three games in windows, on a desk
+#   test_a_game_made_today_is_whole_tomorrow  levels, name, rules and kinds over home
+#   test_a_new_picture_is_one_step_of_undo  + new, an Undo and a Redo
+#   test_a_rule_made_after_the_keys_went_past_the_top_is_kept  a handheld's keys
+#   test_no_game_has_anothers_things_in_its_drawers  another game straight after
+#   test_the_next_new_game_opens_on_someone_to_draw  two new games, one after another
+#   test_a_look_at_the_full_editor_is_no_step  its tabs, and what they write
+#   test_a_long_undo_shows_only_games_there_were  more steps than the store holds
+#   test_a_random_child_loses_no_game  a walk of steps, each held to the game's rules
 """Editor Junior on a handheld (runtime/editors/junior_small.py): every page
 opened, a game played and come back from, ten times round, and what that
 leaves of the heap, the internal SRAM and the PSRAM; what a page's frame
@@ -24,6 +32,7 @@ import pytest
 import glass
 from glass import chaos, needs
 from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
+from glass import junior_board
 from glass.test_sram import MARGIN_KB, _song
 
 ROUNDS = 10
@@ -857,3 +866,208 @@ def test_the_editor_saves_into_the_cart_it_shows(board, tmp_path):
         board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]", timeout=20)
         push_cart.remove_folders(board, names)
         _home_back(board)
+
+
+@pytest.fixture
+def child(board):
+    """A new game open in Junior, and a child at it; the game goes after."""
+    had, made = _carts(board), None
+    board.pyexec(junior_board.ON_THE_CONSOLE, strict=True)
+    try:
+        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+        _until(board, "ws.editor_app.junior and ws._jc.j() is not None and ws.cart['path'] not in %r" % (had,),
+               "opened a new game")
+        made = board.pyval("ws.cart['path']", strict=True)
+        board.drain(1.5)
+        yield junior_board.Child(board, _until)
+    finally:
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _home_back(board)
+        board.pyexec(junior_board.GONE, timeout=10)
+        _game_gone(board, had, made)
+
+
+_RULE = "ws._jc.j().edit(__import__('junior_rules').add_rule, %r, %r)"
+
+
+def _drawn_hero(c):
+    """The new game's first picture, drawn: its key."""
+    c.tab("paint")
+    c.stroke(2, 2, 11)
+    assert c.edited("a stroke")
+    return c.val("ws._jc.j().hero()")
+
+
+@needs("console")
+def test_a_game_made_today_is_whole_tomorrow(board, child):
+    """A second level, the game's name, a picture that stands nowhere and a
+    rule with no action yet: all there over home."""
+    c = child
+    hero = _drawn_hero(c)
+    c.stamp(hero, 2, 11)
+    assert c.edited("a stamp")
+    c.take("level", -1)
+    assert c.edited("a level")
+    c.stamp(hero, 5, 5)
+    assert c.edited("a stamp on the second level")
+    c.tab("paint")
+    c.take("drawer", "backdrop")
+    c.take("new", "backdrop")
+    made = c.val("ws._jc.j().paintview().pic")
+    c.stroke(3, 3, 12)
+    c.val(_RULE % (hero, "press:b"))
+    c.edited("a picture and a rule")
+    c.take("tab_full", "cards")
+    board.drain(0.3)
+    assert c.val("bool(ws.run.project.commit_manifest(title='Cat Game'))")
+    assert c.val("bool(ws.editor_app.back_to_junior())")
+    _until(board, "ws.editor_app.junior and ws._jc.j() is not None", "came back to Junior")
+    c.over_home()
+    was = c.shown()
+    assert was["levels"] == 2 and made in was["backdrop"] and was["rules"][hero] == ["press:b"], was
+    assert c.val("[x['title'] for x in ws.carts.all if x['path'] == ws.cart['path']]") == ["Cat Game"]
+    c.val("ws._jc.take('tab', 'map')")
+    assert c.val("len(ws._jc.things())") == 1
+
+
+@needs("console")
+@pytest.mark.parametrize("kind", ["things", "ground", "backdrop"])
+def test_a_new_picture_is_one_step_of_undo(child, kind):
+    """One Undo after + new takes the empty picture, and the stroke before it
+    stays; Redo brings it back into its drawer."""
+    c = child
+    _drawn_hero(c)
+    pixels = c.game()["sprites"]
+    c.tab("paint")
+    c.take("drawer", kind)
+    c.take("new", kind)
+    made = c.val("ws._jc.j().paintview().pic")
+    assert made in c.drawers()[kind]
+    c.take("undo", False)
+    assert c.game()["sprites"] == pixels, "the stroke before it went"
+    assert made not in c.drawers()[kind]
+    c.take("undo", True)
+    assert made in c.drawers()[kind]
+    c.over_home()
+    assert made in c.drawers()[kind]
+
+
+@needs("console", "esp32s3")
+def test_a_rule_made_after_the_keys_went_past_the_top_is_kept(board, child):
+    """Up past the top of a handheld's Junior, on and A: no tab opens under
+    Junior, and the rule made then is there over home."""
+    c = child
+    hero = _drawn_hero(c)
+    board.pyexec(_KEYS, strict=True)
+    try:
+        for name in ["up"] * 12 + ["right", "a"]:
+            board.pyexec("ws._jr_key(%r, %d)" % (("run", 13) if name == "a" else (name, 0)), strict=True)
+            board.drain(0.2)
+    finally:
+        board.pyexec("ws._jr_key = None")
+    under = board.pyval("(ws.bar_layer.focus, ws.editor_app.tab, ws.editor_app.junior)", strict=True)
+    c.val(_RULE % (hero, "press:b"))
+    c.home()
+    c.reopen()
+    assert (under, c.shown()["rules"][hero]) == ((None, "blocks", True), ["press:b"])
+
+
+@needs("console")
+def test_no_game_has_anothers_things_in_its_drawers(board, child):
+    """Moy's Jump opened straight after a game with pictures of its own: its
+    drawers hold none of them."""
+    c = child
+    _drawn_hero(c)
+    made = []
+    for kind in ("things", "backdrop"):
+        c.tab("paint")
+        c.take("drawer", kind)
+        c.take("new", kind)
+        made.append(c.val("ws._jc.j().paintview().pic"))
+        c.stroke(4, 4, 12)
+    board.pyexec("ws.open_in_editor(ws.home.starter())", timeout=30, strict=True)
+    _until(board, "ws.editor_app.junior and ws._jc.j() is not None and ws.cart['path'] != %r" % c.path,
+           "opened Moy's Jump")
+    board.drain(0.5)
+    others = sum(c.drawers().values(), [])
+    c.reopen()
+    mine = sum(c.drawers().values(), [])
+    assert not set(made) & set(others) and set(made) <= set(mine), (made, others, mine)
+
+
+@needs("console")
+def test_the_next_new_game_opens_on_someone_to_draw(board, child):
+    """A game left on its Paint page and another made: the first stroke there
+    is the new game's hero, in its drawer."""
+    c, had, made = child, _carts(board), None
+    _drawn_hero(c)
+    try:
+        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+        _until(board, "ws.editor_app.junior and ws._jc.j() is not None and ws.cart['path'] not in %r" % (had,),
+               "opened the next new game")
+        made = board.pyval("ws.cart['path']", strict=True)
+        board.drain(1.5)
+        nxt = junior_board.Child(board, _until)
+        hero = _drawn_hero(nxt)
+        assert nxt.drawers()["things"] == [hero]
+    finally:
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _home_back(board)
+        _made_off(board, made)
+
+
+@needs("console")
+def test_a_look_at_the_full_editor_is_no_step(child):
+    """Its tabs hold the game Junior left, and one only looked at writes none
+    of it."""
+    c = child
+    hero = _drawn_hero(c)
+    c.stamp(hero, 2, 11)
+    assert c.edited("a stamp")
+    for tab in ("scene", "code", "map", "paint"):
+        c.full(tab)
+    c.stamp(hero, 9, 5)
+    assert c.edited("a stamp")
+    c.take("tab_full", "scene")
+    _until(c.board, "ws.editor_app.tab == 'scene' and ws.scene_ui.sceneedit is not None", "showed the scene")
+    c.board.drain(1.0)
+    held = c.val("[(r['x'] // 8, r['y'] // 8) for r in ws.scene_ui.sceneedit.rows]")
+    assert c.val("bool(ws.editor_app.back_to_junior())")
+    assert held == [(9, 5)]             # one hero a level: stamped again, he moves
+    c.take("undo", False)
+    assert c.game() == c.past[c.at - 1]
+
+
+@needs("console")
+def test_a_long_undo_shows_only_games_there_were(board, child):
+    """A picture stamped for longer than the store keeps steps: Undo from the
+    end, pressed till it is dark, goes back over games there were, in their
+    order, and no press changes nothing."""
+    c = child
+    _drawn_hero(c)
+    c.tab("map")
+    c.val("setattr(ws._jc.j().mapview(), 'stamp', ws._jc.j().hero())")
+    for n in range(75):
+        c.val("ws._jc.j().did(ws._jc.j().mapview().put(0, %d, %d))" % (n % 20, n // 20))
+        assert c.edited("a stamp"), n
+        board.drain(0.05)
+    c.over_home()
+    at, presses = len(c.past) - 1, 0
+    while c.val("bool(ws._jc.j().can_undo())"):
+        c.take("undo", False)
+        now = c.game()
+        there = [i for i in range(at - 1, -1, -1) if c.past[i] == now]
+        assert there, "press %d shows a game there never was" % (presses + 1)
+        at, presses = there[0], presses + 1
+    print("JUNIOR a long Undo: %d presses over %d steps, to step %d" % (presses, len(c.past) - 1, at))
+    assert at == 0 and presses >= 30
+
+
+@needs("console")
+def test_a_random_child_loses_no_game(child):
+    """A walk of steps the host picks: each edit is one step of Undo, each Undo
+    and Redo the game there was, and home, Play and the full Editor change none."""
+    try:
+        child.walk(3, 40)
+    finally:
+        print("JUNIOR a random child:", child.log)

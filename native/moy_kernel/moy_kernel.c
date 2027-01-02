@@ -1211,6 +1211,10 @@ bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses) {
     return true;
 }
 
+size_t moy_kpool_used(void) {
+    return s_kpool_heap == NULL ? 0 : s_kpool_bytes - multi_heap_free_size(s_kpool_heap);
+}
+
 static size_t s_kpool_ring, s_kpool_before;
 
 void moy_kpool_ring(size_t before, size_t n) {

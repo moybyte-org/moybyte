@@ -61,7 +61,7 @@ class Saves:
             return True
         # The store-write half moved to Project.commit_code (Stage 1b); the compile-
         # check + code-UI half above stays here (the code surface).
-        return ws.run.project.commit_code(src, force=force, name=name)
+        return ws.run.project.commit_code(src, name, force=force)
 
     def set_code_error(self, msg, move=True):
         """Record a syntax error so the code view can mark the offending line

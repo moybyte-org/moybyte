@@ -91,7 +91,10 @@ _SIGS = (
     ("moy_fs_stamp", [_P, _S, _PU32, _PU32], None),
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
     ("moy_fs_forget_bak", [_P], None),
+    ("moy_fs_heal", [_P], c.c_int),
     ("moy_fs_unmark", [_P], None),
+    ("moy_fs_replace", [_P, _P], c.c_int),
+    ("moy_fs_let_go", [], None),
     ("moy_fs_remove", [_P], c.c_int),
     ("moy_fs_mkdir", [_P], c.c_int),
     ("moy_fs_exists", [_P], c.c_int),
@@ -100,7 +103,6 @@ _SIGS = (
     ("moy_shelf_record", [_P, _PB], c.c_int),
     ("moy_shelf_without", [_P, _P, _PB], c.c_int),
     ("moy_shelf_take", [_P, _P, _P, _S], c.c_int),
-    ("moy_gone_note", [_P], None),
     ("moy_shelf_written", [_P, _P, _P, _S], c.c_int),
     ("moy_shelf_remove", [_P, _P, _P, _S], c.c_int),
     ("moy_shelf_find", [_P, _P, _P, _S], c.c_int),
@@ -115,7 +117,8 @@ _SIGS = (
     ("moy_json_ws", [c.c_void_p, c.c_void_p], c.c_void_p),
     ("moy_json_value", [c.c_void_p, c.c_void_p, _U32], c.c_void_p),
     ("moy_json_canon", [c.c_void_p, c.c_void_p, c.c_void_p, _S], _S),
-    ("moy_journal_base", [_P, c.POINTER(_P), _S, _S, c.c_int, c.c_int64, _PU32], c.c_int),
+    ("moy_journal_base", [_P, c.POINTER(_P), _S, _S, c.POINTER(_P), _S, c.c_int, c.POINTER(_JFile), c.c_int64,
+                          _PU32], c.c_int),
     ("moy_journal_follow", [_P, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_gen", [], c.c_uint32),
     ("moy_journal_done", [_P], c.c_int),
@@ -142,6 +145,7 @@ _PACK_SIGS = (
     ("moy_seed_write", [_P, _P, _P, _S], c.c_int),
     ("moy_seed_version", [_P, c.POINTER(c.c_int64)], c.c_int),
     ("moy_seed_room", [_P, c.c_int64], c.c_int),
+    ("moy_seed_changed", [_P], c.c_int),
 )
 
 _LIB = [None]
@@ -334,6 +338,9 @@ def _whole(at, ct, lean=False, into=None):
         d["fps"] = _json(ct.e.fps, 30 if ct.e.spec else 0)
         d["extensions"] = _json(ct.e.extensions, [])
         d["input"] = _input(ct.e)
+        made = _entry(at, ct.e)
+        for k in ("title", "author", "scene_names"):
+            d[k] = made[k]
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
@@ -593,8 +600,17 @@ def binding():
     def forget_bak(path):
         _lib().moy_fs_forget_bak(_path(path))
 
+    def heal(path):
+        _lib().moy_fs_heal(_path(path))
+
     def unmark(path):
         _lib().moy_fs_unmark(_path(path))
+
+    def replace(tmp, path):
+        _ok(_lib().moy_fs_replace(_path(tmp), _path(path)))
+
+    def let_go():
+        _lib().moy_fs_let_go()
 
     def remove(path):
         _lib().moy_fs_remove(_path(path))
@@ -650,9 +666,6 @@ def binding():
 
     def shelf_take(root, folder):
         return _out(_lib().moy_shelf_take, _path(root), folder.encode())
-
-    def shelf_gone(cart):
-        _lib().moy_gone_note(_path(cart))
 
     def shelf_written(root, folder):
         return _out(_lib().moy_shelf_written, _path(root), folder.encode())
@@ -727,6 +740,7 @@ def binding():
         return out.value.decode("utf-8")
 
     def seed(root, roster, present, progress=None, ns=None):
+        from moy_store_base import cart_path        # (it imports this module)
         lib, wrote = _pack_lib(), []
         total = len(roster)
         for i, (title, version, blob) in enumerate(roster):
@@ -736,7 +750,7 @@ def binding():
                 except Exception:  # noqa: BLE001 -- a hook that raises is dropped
                     progress = None
             f = folder(title, ns)
-            if f in present and int(version) <= present[f]:
+            if f in present and (int(version) <= present[f] or seed_changed(cart_path(root, f))):
                 continue
             raw, text = bytes(blob), _Buf()
             rc = lib.moy_seed_inflate(raw, len(raw), c.byref(text))
@@ -759,6 +773,9 @@ def binding():
 
     def seed_room(path, version):
         return bool(_pack_lib().moy_seed_room(_path(path), int(version)))
+
+    def seed_changed(path):
+        return bool(_pack_lib().moy_seed_changed(_path(path)))
 
     def _scanned(text):
         b = text.encode("utf-8")
@@ -784,10 +801,14 @@ def binding():
         buf, s, e = _scanned(text)
         return json.loads(c.string_at(s, e - s).decode("utf-8"))
 
-    def journal_base(cart, files, sounds, mark, ts):
+    def journal_base(cart, files, sounds, mark, ts, more, what):
         arr, n = _names(files)
-        step = c.c_uint32()
-        _ok(_lib().moy_journal_base(_path(cart), arr, n, int(sounds), 1 if mark else 0,
+        also, k = _names(more or ())
+        step, told = c.c_uint32(), None
+        if what is not None:
+            texts = [None if t is None else _data(t) for t in what]
+            told = (_JFile * (n + 1))(*[_JFile(f.encode(), t, len(t or b""), 0) for f, t in zip(files, texts)])
+        _ok(_lib().moy_journal_base(_path(cart), arr, n, int(sounds), also, k, 1 if mark else 0, told,
                                     int(ts), c.byref(step)))
         return step.value
 

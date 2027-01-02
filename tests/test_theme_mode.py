@@ -14,9 +14,11 @@ runtime/editors/theme_editor.py).
 import json
 from pathlib import Path
 
+import pytest
+
 import runtime  # noqa: F401  (registers the host's moy_ui)
 import moy_ui
-from runtime import iconsets, theme_editor, ui_draw
+from runtime import iconsets, theme_editor, ticks, ui_draw
 from ws_helpers import build_desktop_ws, build_ws
 
 
@@ -180,3 +182,135 @@ def test_the_desk_shows_config_alone(tmp_path):
     ws.wm.close_window_kind("menu")
     d = json.loads((_package(ws) / "theme.json").read_text())
     assert d["colors"]["dark"]["panel"] == 0
+
+
+def test_the_theme_is_saved_while_another_window_has_the_keys(tmp_path):
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, font_scale=1)
+    ws.home.open_desk()
+    ws.open_appearance()
+    _frames(ws)
+    _open(ws)
+    _frames(ws)
+    doc = ws.editor_app.theme
+    d = json.loads(doc.ed.text())
+    d["colors"]["dark"]["panel"] = 0
+    doc.ed.set_text(json.dumps(d, indent=2))
+    doc.ed.dirty = True
+    ws.history.edit_ms = ticks._ticks_ms() - 9999
+    ws.open_settings()
+    _frames(ws)
+    assert ws.wm.input_kind() != "menu" and ws.editor_app.theme is doc
+    assert json.loads((_package(ws) / "theme.json").read_text())["colors"]["dark"]["panel"] == 0
+
+
+def _full_card(ws, mp):
+    """A list whose first item says whether the card takes nothing more."""
+    from runtime import moy_carts
+    full, write, save = [True], moy_carts._write_atomic, ws.carts_store.save_package
+
+    def held(fn):
+        def call(*a, **k):
+            if full[0]:
+                raise OSError(28, "no space")
+            return fn(*a, **k)
+        return call
+    mp.setattr(moy_carts, "_write_atomic", held(write))
+    mp.setattr(ws.carts_store, "save_package", held(save))
+    return full
+
+
+def _refused_edit(ws, mp, back="open_appearance"):
+    """The theme open with a change the card refuses: (its text, the card)."""
+    getattr(ws, back)()
+    _frames(ws)
+    doc = _open(ws)
+    _frames(ws)
+    d = json.loads(doc.ed.text())
+    d["colors"]["dark"]["panel"] = 0
+    text = json.dumps(d, indent=2)
+    full = _full_card(ws, mp)
+    doc.ed.set_text(text)
+    doc.ed.dirty = True
+    return text, full
+
+
+def _panel(ws):
+    return json.loads((_package(ws) / "theme.json").read_text())["colors"]["dark"]["panel"]
+
+
+@pytest.mark.parametrize("desk", [False, True])
+@pytest.mark.parametrize("way", ["done", "home", "settings"])
+def test_a_text_a_full_card_refused_is_said_and_kept(tmp_path, monkeypatch, desk, way):
+    """As a game's change is: the notice, the restart's question, and the text
+    there and saved once there is room."""
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, font_scale=1) if desk else build_ws(tmp_path)
+    if desk:
+        ws.home.open_desk()
+    text, full = _refused_edit(ws, monkeypatch)
+    {"done": ws.editor_app.close_theme, "home": ws.home.go_home, "settings": ws.open_settings}[way]()
+    _frames(ws, 3)
+    if way != "settings":           # Settings opens over it: it goes on being edited
+        assert ws.editor_app.theme is None
+        assert ws.notice_up[:2] == ("Your last change isn't saved", ui_draw.s("notice.store_full"))
+    assert ws.keep_everything() == ["Editor"]
+    ws.open_appearance()
+    _frames(ws)
+    doc = _open(ws)
+    assert doc.ed.text() == text and not ws.confirm.open and not doc.clean()
+    full[0] = False
+    ws.history.edit_ms = ticks._ticks_ms() - 99999
+    _frames(ws, 3)
+    assert _panel(ws) == 0 and doc.clean() and ws.keep_everything() == []
+
+
+@pytest.mark.parametrize("how", ["a restart", "a cart deleted"])
+def test_a_refused_text_is_saved_once_there_is_room(tmp_path, monkeypatch, how):
+    from runtime import moy_carts
+    moy_carts.ensure_dirs(str(tmp_path / "carts"))
+    moy_carts.create("Table", str(tmp_path / "carts"), src="def _draw():\n    cls(1)\n", type="game")
+    ws = build_ws(tmp_path)
+    _text, full = _refused_edit(ws, monkeypatch)
+    ws.editor_app.close_theme()
+    full[0] = False
+    if how == "a restart":
+        assert ws.keep_everything() == []
+    else:
+        ws.carts.delete(next(c for c in ws.carts.all if c["title"] == "Table"))
+    assert _panel(ws) == 0 and ws.editor_app.theme_left is None
+
+
+def test_a_refused_text_asks_where_the_theme_changed_since(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    text, full = _refused_edit(ws, monkeypatch)
+    ws.editor_app.close_theme()
+    full[0] = False
+    src = json.loads(ws.look.file_text())
+    src["colors"]["dark"]["panel"] = 7
+    assert ws.look.file_write(json.dumps(src)) is None
+    ws.look.file_saved(json.dumps(src))
+    _frames(ws)
+    doc = _open(ws)
+    assert doc.ed.text() == text and ws.confirm.open and _panel(ws) == 7
+
+
+def test_a_refused_text_goes_with_its_theme(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    _text, full = _refused_edit(ws, monkeypatch)
+    ws.editor_app.close_theme()
+    full[0] = False
+    ws.home.go_home()
+    ws.look.set_theme("moy")
+    ws.carts.delete(next(c for c in ws.carts.all if str(c.get("path")).endswith("custom.moy")))
+    _frames(ws)
+    assert ws.keep_everything() == [] and not _package(ws).exists()
+
+
+def test_a_theme_named_takes_its_refused_text_along(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    _text, full = _refused_edit(ws, monkeypatch)
+    ws.editor_app.close_theme()
+    assert ws.look.name_custom("mine") == "store"
+    full[0] = False
+    assert ws.look.name_custom("mine") is None
+    got = json.loads((Path(ws.carts_root) / "mine.moy" / "theme.json").read_text())
+    assert got["colors"]["dark"]["panel"] == 0 and not _package(ws).exists()

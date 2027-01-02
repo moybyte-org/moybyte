@@ -753,6 +753,34 @@ def test_undo_lands_on_the_page_it_changed_and_flashes_the_strip(junior):
     assert _acts(ws, "coin", 0) == ["plus:score"]
 
 
+def test_a_push_under_an_open_junior_shows_and_is_edited_on(junior):
+    """The game's blocks written from outside: the strips are the pushed ones,
+    and the next change goes on from them."""
+    ws, drv = junior
+    j = _j(ws)
+    path = Path(ws.cart["path"]) / "blocks.json"
+    prog = json.loads(path.read_text())
+    R.add_action(prog, "moy", 0, "plus:score")
+    path.write_text(json.dumps(prog))
+    art = path.parent / "sprites.moygfx"
+    row = art.read_text()
+    art.write_text("9" * 8 + row[8:])
+    was = j.looks, j.edits
+    ws.carts.synced()
+    _frames(ws, drv, 4)
+    assert not ws.confirm.open and j.looks > was[0] and j.edits > was[1]
+    assert list(ws.run.project.sheet.pix[:8]) == [9] * 8
+    j = _j(ws)
+    want = R.action_of(prog, R.strips(prog, "moy")[0].acts[-1])
+    assert _acts(ws, "moy", 0)[-1] == want
+    j.edit(R.add_action, "coin", 0, "plus:score")
+    _frames(ws, drv, 2)
+    ws.home.go_home()
+    got = json.loads(path.read_text())
+    assert R.action_of(got, R.strips(got, "moy")[0].acts[-1]) == want
+    assert len(R.strips(got, "coin")[0].acts) == len(R.strips(prog, "coin")[0].acts) + 1
+
+
 def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
     ws, drv = junior
     _tap(ws, drv, lambda t: t == ("game",))
@@ -2204,7 +2232,8 @@ def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     _tap(ws, drv, lambda t: t == ("drawer", K.GROUND))
     _tap(ws, drv, lambda t: t == ("new", K.GROUND))
     assert pv.pic == first and pv.sprite() == first and pv.drawer == K.GROUND
-    assert ws.run.project.flags[first] & 1 and ("pic", first) in [t for _r, t in j._targets]
+    assert k.kind_of(first) == K.GROUND and ("pic", first) in [t for _r, t in j._targets]
+    assert ws.run.project.flags[first] & 1
     _tap(ws, drv, lambda t: t == ("swatch", 12))
     drv.touch(*_pixel(ws, 2, 2))
     drv.frame(DT)
@@ -2229,6 +2258,11 @@ def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     _tap(ws, drv, lambda t: t == ("new", K.BACKDROP))
     assert j.tab == "paint" and pv.pic == first + 1 and pv.drawer == K.BACKDROP
     assert first + 1 in k.drawer(K.BACKDROP) and tag not in k.tags()
+    # each of the two is a step, and the stroke before them another
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "map" and tag in k.drawer(K.THINGS) and first + 1 not in k.drawer(K.BACKDROP)
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "paint" and tag not in k.tags() and _sprite_px(ws, first, 2, 2) == 12
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert pv.pic == first and _sprite_px(ws, first, 2, 2) == 0
 
@@ -2243,8 +2277,9 @@ def test_new_pictures_fill_the_sheet_and_then_the_plus_is_dim(jpaint):
     j = _j(ws)
     k = j.kinds()
     for n in range(40):
+        assert k.waiting(K.GROUND) is None
         got = k.new(K.GROUND)
-        assert got == 32 + n and k.new(K.GROUND) == got     # empty: the same again
+        assert got == 32 + n and k.waiting(K.GROUND) == got and k.new(K.GROUND) == got  # empty: the same again
         _fill(ws, got)
     j.paintview().open(40)
     _frames(ws, drv, 2)

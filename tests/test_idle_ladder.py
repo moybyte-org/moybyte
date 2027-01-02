@@ -274,7 +274,7 @@ def test_the_savers_moon_has_colours_no_other_picture_of_the_gorge_has():
     from runtime import moyimg
     images = ROOT / "system_carts" / "moybyte.emerald_gorge.moy" / "images"
     small = {"gorge_saver", "gorge_saver_up", "gorge_saver_wide"}
-    has = {p.stem: {11, 12, 13, 42} & set(moyimg.decode_moyimg(p.read_text())[2]) for p in images.iterdir()}
+    has = {p.stem: {11, 12, 13, 42} & set(moyimg.decode_moyimg(p.read_text())[2]) for p in images.glob("gorge*")}
     assert len(has) == 6 and all(v == ({11, 12, 13, 42} if k in small else set()) for k, v in has.items())
 
 

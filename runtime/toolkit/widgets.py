@@ -233,6 +233,14 @@ class Pmem:
 # lives once in shared code (host == device) and make_api just binds the accessors.
 
 
+def row_int(v):
+    """A scene row's number as the int it is: 0 for what is none."""
+    try:
+        return int(v)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 class Actor:
     """One placed actor from a scene (#85): a read-only data ROW the cart branches on.
 
@@ -248,10 +256,10 @@ class Actor:
 
     def __init__(self, tag="", tile=0, x=0, y=0, flip=0, flags=None):
         self.tag = str(tag)
-        self.tile = int(tile)
-        self.x = int(x)
-        self.y = int(y)
-        self.flip = int(flip)
+        self.tile = row_int(tile)
+        self.x = row_int(x)
+        self.y = row_int(y)
+        self.flip = row_int(flip)
         self.flags = flags if isinstance(flags, dict) else {}
 
     def __repr__(self):

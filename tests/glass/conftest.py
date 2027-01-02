@@ -13,7 +13,8 @@ the session's reset, an attach-only one's the pass's reboot before its
 suite); the perf start probe next, on the desk as it booted (its internal
 SRAM is the idle desk's, every part of the image held to the board's
 history, the compiled engine's included); what the VM kept, before the memory
-module's soft resets start it anew (BEFORE_RESETS); and the drift checks after
+module's soft resets start it anew (BEFORE_RESETS), and behind it the modules
+that open every page of the Editor (PAGES); and the drift checks after
 everything, holding the end to it (tests/glass/perf.py).
 """
 
@@ -39,6 +40,11 @@ FIRST = ("test_perf_boot_animation", "test_perf_start_probe", "test_a_boot_reset
 LAST = "test_perf_drift_"
 # In front of the memory module, whose soft resets start the VM anew.
 BEFORE_RESETS = "test_perf_kept_by_the_vm"
+# Between the two: these open every page of the Editor, and a page opened keeps
+# the heap it took till the VM starts anew. The drift checks hold the end of the
+# session to its start, so the resets come after the pages; and what the VM kept
+# is read before them, for its history is of sessions that opened few.
+PAGES = ("editor", "full_card", "junior")
 # Past the drift checks: the one that reads the session's own boot, then boots
 # again, the one that fills the memory, and the one that boots the screen turned.
 AFTER = ("split", "full", "turned")
@@ -156,6 +162,8 @@ def pytest_collection_modifyitems(config, items):
             return len(ORDER) + 1
         if it.name == BEFORE_RESETS:
             return ORDER.index("memory") - 0.5
+        if _area(it) in PAGES:
+            return ORDER.index("memory") - 0.25
         if _area(it) in AFTER:
             return len(ORDER) + 2 + AFTER.index(_area(it))
         return rank.get(_area(it), len(ORDER))

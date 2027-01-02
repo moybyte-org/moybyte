@@ -414,6 +414,7 @@ class CardsLayer(Layer):
         made = ws.with_sd(lambda: ws.carts_store.add_source(cart, name, "-- " + name + "\n"))
         if made is None:
             return "There's a file with that name."
+        ws.run.project.look((made,))
         self._leave_files()
         ws.editor_app.set_tab("code")
         ws.text.open_code_file(made)

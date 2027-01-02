@@ -8,6 +8,7 @@
 #include "moy_sb.h"
 #include "moy_codec.h"
 #include "moy_cat.h"
+#include "moy_journal.h"
 #include "moy_json.h"
 #include "moy_seed.h"
 
@@ -686,6 +687,120 @@ static void prune(const char *d) {
     moy_store_free(l.n, l.cap * sizeof(size_t));
 }
 
+// A journal line of a file the person changed: the settings are kept as they are.
+static int theirs(void *ctx, uint32_t seq, const char *line, size_t n) {
+    (void)seq;
+    span_t f = get(line, line + n, "file");
+    if (f.v != NULL && !moy_json_str_is(f.v, f.e, "config.json", 11u)) {
+        *(int *)ctx = 1;
+        return MOY_FS_NONE;         // one is enough
+    }
+    return 0;
+}
+
+// A snapshot of one (`000N-<file>`): the power may have gone before its line.
+static int snapped(void *ctx, const char *name, size_t n, int is_dir, uint32_t size) {
+    (void)is_dir;
+    (void)size;
+    if (!moy_store_skip(name, n, 1) && !(n > 12u && strcmp(name + n - 12u, "-config.json") == 0)) {
+        *(int *)ctx = 1;
+    }
+    return 0;
+}
+
+// The JSON object in the file `name` of `d`: 1 and its span in `*o` over `b`,
+// which is the caller's to free, 0 where there is none, -1 where it could not
+// be read for now.
+static int object_in(const char *d, const char *name, moy_buf_t *b, span_t *o) {
+    size_t pn;
+    char *p = path3(d, name, NULL, &pn);
+    int rc = p != NULL ? moy_fs_read(p, NULL, b) : MOY_ENOMEM;
+    moy_store_free(p, pn);
+    if (rc != 0) {
+        return moy_vol_absent(rc) ? 0 : -1;
+    }
+    o->v = moy_json_ws(b->p, b->p + b->n);
+    o->e = moy_json_value(o->v, b->p + b->n, 1u);
+    if (o->e == NULL || *o->v != '{') {
+        moy_buf_free(b);
+        return 0;
+    }
+    return 1;
+}
+
+// Blocks saved by the Editor, Junior's too: the digest of the code that save
+// made ("made"), or that it is still to be made ("owed"). A seed has neither.
+// Firmware up to v0.26 kept no history of them.
+static int blocks_saved(const char *d) {
+    moy_buf_t b;
+    span_t o;
+    int yes = object_in(d, "blocks.json", &b, &o);
+    if (yes > 0) {
+        yes = get(o.v, o.e, "made").v != NULL || get(o.v, o.e, "owed").v != NULL;
+        moy_buf_free(&b);
+    }
+    return yes != 0;
+}
+
+// What the manifest in `d` says of it: a title its folder is not named by was
+// given by a person, since the seed names the folder by the title.
+static int marked(const char *d) {
+    size_t tn;
+    moy_buf_t b;
+    span_t o;
+    int yes = object_in(d, "manifest.json", &b, &o);
+    if (yes > 0) {
+        const char *s = o.v, *e = o.e;
+        yes = 0;
+        span_t ven = get(s, e, "moybyte"), title = get(s, e, "title");
+        if (ven.v != NULL && *ven.v == '{') {
+            span_t ed = get(ven.v, ven.e, "editor");
+            yes = truthy(get(ven.v, ven.e, "graduated"))
+                  || (ed.v != NULL && moy_json_str_is(ed.v, ed.e, "grown", 5u));
+        }
+        const char *folder = strrchr(d, '/') != NULL ? strrchr(d, '/') + 1 : d;
+        const char *dot = strchr(folder, '.');
+        char ns[32], want[128];
+        size_t nn = dot != NULL && strcmp(dot, ".moy") != 0 ? (size_t)(dot - folder) : 0u;
+        char *t = !yes && nn > 0u && nn < sizeof ns && title.v != NULL ? decoded(title, &tn) : NULL;
+        if (t != NULL) {
+            memcpy(ns, folder, nn);
+            ns[nn] = 0;
+            yes = moy_cat_folder(t, tn, ns, want, sizeof want) < sizeof want
+                  && strcmp(want, folder) != 0;
+            moy_store_free(t, tn + 1u);
+        }
+        moy_buf_free(&b);
+    }
+    return yes != 0;
+}
+
+int moy_seed_changed(const char *d) {
+    static const char *const signs[] = { "theme.draft", "journal/open.json" };
+    int yes = 0;
+    for (int i = 0; i < 2 && !yes; i++) {
+        size_t pn;
+        char *p = path3(d, signs[i], NULL, &pn);
+        yes = p == NULL || moy_fs_exists(p);
+        moy_store_free(p, pn);
+    }
+    if (!yes) {
+        int rc = moy_journal_list(d, NULL, theirs, &yes);
+        yes = yes || (rc != 0 && !moy_vol_absent(rc));
+    }
+    if (!yes) {
+        size_t pn;
+        char *p = path3(d, "journal", "s", &pn);
+        moy_vol_t v;
+        const char *rest;
+        int rc = p != NULL ? moy_vol_at(p, &v, &rest) : MOY_ENOMEM;
+        rc = rc ? rc : moy_vol_list(&v, rest, snapped, &yes);
+        yes = yes || (rc != 0 && !moy_vol_absent(rc));
+        moy_store_free(p, pn);
+    }
+    return yes || blocks_saved(d) || marked(d);
+}
+
 int moy_seed_room(const char *d, int64_t ver) {
     moy_vol_stat_t st;
     int rc = moy_fs_stat(d, &st);
@@ -694,7 +809,7 @@ int moy_seed_room(const char *d, int64_t ver) {
     }
     int64_t had;
     int whole = read_version(d, &had);
-    if (whole < 0 || (whole && ver <= had)) {
+    if (whole < 0 || (whole && ver <= had) || moy_seed_changed(d)) {
         return 0;
     }
     if (whole) {

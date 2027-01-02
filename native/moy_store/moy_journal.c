@@ -431,7 +431,7 @@ static int rewrite(jr_t *j) {
         if (e->line == NULL) {
             continue;
         }
-        if (e->moved) {                 // its step merged into another (thin)
+        if (e->moved) {                 // its step joined to the next (thin)
             char num[24];
             const char *v = i64(e->step, num);
             size_t k = moy_json_canon_set(e->line, e->line_e, "step", v, NULL, 0);
@@ -706,6 +706,15 @@ static int stand_at(jr_t *j, cur_t *c, int64_t at) {
     return moved;
 }
 
+// Whether the log still has step `at`: thinning may have joined it to another.
+static int has_step(const jr_t *j, int64_t at) {
+    int has = 0;
+    for (size_t k = 0; k < j->n && !has; k++) {
+        has = j->e[k].line != NULL && j->e[k].step == at;
+    }
+    return has;
+}
+
 // Where cursor `c` goes when step `step` is taken: NULL when it stays.
 static const jent_t *step_target(const jr_t *j, const cur_t *c, int redo, int64_t step) {
     const jent_t *prev, *next;
@@ -956,10 +965,13 @@ static int say_moves(const move_t *m, size_t n, const jent_t *note, int mark, in
 
 static int append_to(const char *path, const char *t, size_t n);
 
-// THE MARK (moy_journal.h): the files a save or a walk is moving, and the
-// entry they go back to past (`to`; -1: where they stand).
+#define UNTOLD INT64_MIN            // what a file is to hold, where nobody said
+
+// THE MARK (moy_journal.h): the files a save or a walk is moving, the entry
+// they go back to past (`to`; -1: where they stand), and with `begun` what the
+// save makes of each (state_crc).
 static int put_mark(jr_t *j, const char *const *files, size_t n, const move_t *m, int64_t to,
-                    int more) {
+                    const int64_t *begun, int more) {
     char *p = moy_arena_join(&j->a, j->jdir, MARK), num[24];
     if (p == NULL) {
         return MOY_ENOMEM;
@@ -973,15 +985,21 @@ static int put_mark(jr_t *j, const char *const *files, size_t n, const move_t *m
         moy_sb_str(&b, i ? ", " : "");
         sb_quote(&b, f, strlen(f));
     }
+    for (size_t i = 0; begun != NULL && i < n; i++) {
+        moy_sb_str(&b, i ? ", " : "], \"crc\": [");
+        moy_sb_str(&b, begun[i] == UNTOLD ? "null" : i64(begun[i], num));
+    }
     moy_sb_str(&b, "]}\n");
     int rc = b.failed ? MOY_ENOMEM : more ? append_to(p, b.p, b.n) : moy_fs_write(p, b.p, b.n);
     moy_sb_free(&b);
     return rc;
 }
 
-// Whether mark `t`..`te` names the file, and the entry its line says (`to`).
-// A line the power cut names no file that had moved yet.
-static int in_mark(const char *t, const char *te, const char *f, size_t fn, int64_t *to) {
+// The first line of mark `t`..`te` that names the file, its end, or NULL: the
+// entry it says (`to`) and what the save was to make of it (`crc`, UNTOLD). A
+// line the power cut names no file that had moved yet.
+static const char *in_mark(const char *t, const char *te, const char *f, size_t fn, int64_t *to,
+                           int64_t *crc) {
     while (t < te) {
         const char *nl = memchr(t, '\n', (size_t)(te - t)), *le = nl != NULL ? nl : te;
         const char *s = moy_json_ws(t, le), *e = moy_json_value(s, le, 1u);
@@ -990,22 +1008,66 @@ static int in_mark(const char *t, const char *te, const char *f, size_t fn, int6
         if (e != NULL && *s == '{' && moy_json_get(s, e, "to", &v, &ve)
             && moy_json_int(v, ve, to) == 1 && moy_json_get(s, e, "files", &fs, &fe)
             && *fs == '[') {
+            size_t i = 0;
+            int hit = 0;
             moy_json_iter(&it, fs, fe);
-            while (moy_json_next(&it, &k, &ke, &v, &ve)) {
-                if (moy_json_str_is(v, ve, f, fn)) {
-                    return 1;
+            while (!hit && moy_json_next(&it, &k, &ke, &v, &ve)) {
+                hit = moy_json_str_is(v, ve, f, fn);
+                i += !hit;
+            }
+            *crc = UNTOLD;
+            if (hit && moy_json_get(s, e, "crc", &fs, &fe) && *fs == '[') {
+                moy_json_iter(&it, fs, fe);
+                while (moy_json_next(&it, &k, &ke, &v, &ve)) {
+                    if (i-- == 0) {
+                        *crc = moy_json_int(v, ve, crc) == 1 ? *crc : UNTOLD;
+                        break;
+                    }
                 }
+            }
+            if (hit) {
+                return le;
             }
         }
         t = le + 1;
     }
-    return 0;
+    return NULL;
 }
 
 static int unmark(jr_t *j) {
     char *p = moy_arena_join(&j->a, j->jdir, MARK);
     int rc = p == NULL ? MOY_ENOMEM : moy_fs_remove(p);
     return rc == MOY_ENOENT ? 0 : rc;
+}
+
+// A save of `files` by itself begins: what an earlier one the store refused
+// was to make of any of them is no more, and its lines go.
+static int supersede(jr_t *j, const char *const *files, size_t n) {
+    char *p = moy_arena_join(&j->a, j->jdir, MARK);
+    moy_buf_t b;
+    if (p == NULL) {
+        return MOY_ENOMEM;
+    }
+    if (!moy_fs_exists(p) || moy_fs_read_file(p, (size_t)-1, &b) != 0) {
+        return 0;
+    }
+    size_t kept = 0;
+    for (size_t at = 0, end; at < b.n; at = end) {
+        const char *nl = memchr(b.p + at, '\n', b.n - at);
+        int64_t to, crc;
+        int hit = 0;
+        end = nl != NULL ? (size_t)(nl - b.p) + 1u : b.n;
+        for (size_t i = 0; i < n && !hit; i++) {
+            hit = in_mark(b.p + at, b.p + end, files[i], strlen(files[i]), &to, &crc) != NULL;
+        }
+        if (!hit) {
+            memmove(b.p + kept, b.p + at, end - at);
+            kept += end - at;
+        }
+    }
+    int rc = kept == b.n ? 0 : kept != 0 ? moy_fs_write(p, b.p, kept) : MOY_FS_NONE;
+    moy_buf_free(&b);
+    return rc != 0 ? unmark(j) : 0;
 }
 
 // `files` standing at step `at` (-1: where they stand), the entry each cursor
@@ -1128,7 +1190,7 @@ static int go(const char *cart, int how, const char *const *files, size_t nfiles
     }
     int mark = n > 1u;
     if (mark && ok && rc == 0) {
-        rc = put_mark(&j, NULL, n, m, -1, 0);
+        rc = put_mark(&j, NULL, n, m, -1, NULL, 0);
     }
     for (size_t i = 0; i < n && ok && rc == 0; i++) {
         rc = m[i].from == m[i].to ? 0 : put_move(&j, &m[i]);
@@ -1188,59 +1250,142 @@ int moy_journal_can(const char *cart, int redo, const char *const *files,
 
 // -- thinning --------------------------------------------------------------------------
 
-// Whether step `s` can go: every entry of it has an older one of its file
-// before it and the file's position after it.
-static int can_drop(const jr_t *j, int64_t s) {
-    for (size_t k = 0; k < j->n; k++) {
-        const jent_t *e = &j->e[k];
-        if (e->line == NULL || e->step != s) {
-            continue;
-        }
-        int older = 0, later = 0;
-        for (size_t i = 0; i < j->nc; i++) {
-            later |= same_name(j->c[i].file, j->c[i].file_n, e->file, e->file_n)
-                     && j->c[i].seq > e->seq;
-        }
-        for (size_t i = 0; i < k && !older; i++) {
-            older = of_file(&j->e[i], e->file, e->file_n);
-        }
-        if (!older || !later) {
+// Whether entry `k` is its file's first: what the file was before any step, which
+// no walk passes.
+static int is_first(const jr_t *j, size_t k) {
+    for (size_t i = 0; i < k; i++) {
+        if (of_file(&j->e[i], j->e[k].file, j->e[k].file_n)) {
             return 0;
         }
     }
     return 1;
 }
 
-// Step `s` dropped whole: the next step that shares a file with it becomes the
-// one that made both changes, so no state is left where its files disagree.
-static size_t drop_step(jr_t *j, int64_t s) {
-    int64_t into = 0;
-    size_t gone = 0;
+// The steps a walk over every file takes, oldest first, in `s`: how many. In
+// `*done` how many of them, from the oldest, no undo took back.
+static size_t steps_of(jr_t *j, int64_t *s, size_t *done) {
+    size_t n = 0;
+    int64_t undone = 0;
     for (size_t k = 0; k < j->n; k++) {
         const jent_t *e = &j->e[k];
-        for (size_t i = 0; e->line != NULL && e->step == s && i < j->n; i++) {
-            const jent_t *x = &j->e[i];
-            if (x->step != s && x->seq > e->seq && of_file(x, e->file, e->file_n)
-                && (into == 0 || x->step < into)) {
-                into = x->step;
-            }
-        }
-    }
-    for (size_t k = 0; k < j->n; k++) {
-        jent_t *e = &j->e[k];
-        if (e->line == NULL || e->step != s) {
+        if (e->line == NULL || is_first(j, k)) {
             continue;
         }
-        int shared = 0;
-        for (size_t i = 0; i < j->n && !shared; i++) {
-            shared = j->e[i].step == into && of_file(&j->e[i], e->file, e->file_n);
+        const cur_t *c = cursor_of(j, e->file, e->file_n);
+        if ((c == NULL || c->seq < e->seq) && (undone == 0 || e->step < undone)) {
+            undone = e->step;
         }
-        if (shared) {
+        size_t i = n;
+        while (i > 0 && s[i - 1u] > e->step) {
+            i--;
+        }
+        if (i == 0 || s[i - 1u] != e->step) {
+            memmove(&s[i + 1u], &s[i], (n - i) * sizeof *s);
+            s[i] = e->step;
+            n++;
+        }
+    }
+    for (*done = 0; *done < n && (undone == 0 || s[*done] < undone);) {
+        ++*done;
+    }
+    return n;
+}
+
+// Whether two entries of one file say the same, by the log alone.
+static int same_entry(const jent_t *a, const jent_t *b) {
+    if (a->kind != b->kind || a->has_grad != b->has_grad || (a->has_grad && a->grad != b->grad)) {
+        return 0;
+    }
+    return a->kind == K_ABSENT
+           || (a->kind == K_SNAP && a->has_len && b->has_len && a->has_crc && b->has_crc
+               && a->len == b->len && a->crc == b->crc)
+           || (a->kind == K_INFO
+               && same_name(a->info, (size_t)(a->info_e - a->info),
+                            b->info, (size_t)(b->info_e - b->info)));
+}
+
+// What step `n` left as it was goes from it: a step of nothing else is none, for
+// an undo of it would change nothing.
+static size_t drop_same(jr_t *j, int64_t n) {
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        const jent_t *was = NULL;
+        for (size_t i = 0; e->line != NULL && e->step == n && i < k; i++) {
+            was = of_file(&j->e[i], e->file, e->file_n) ? &j->e[i] : was;
+        }
+        if (was != NULL && same_entry(was, e)) {
+            cur_t *c = cursor_of(j, e->file, e->file_n);
+            if (c != NULL && c->seq == e->seq) {
+                c->seq = was->seq;
+            }
+            e->line = NULL;
+            gone++;
+        }
+    }
+    return gone;
+}
+
+// Step `s` made part of `n`, the one right after it: the state between them goes,
+// and every state left is one the cart was in. No entry says `s` any more, so a
+// document that stood at it knows (has_step).
+static size_t join(jr_t *j, int64_t s, int64_t n) {
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        if (e->line == NULL || e->step != s || is_first(j, k)) {
+            continue;
+        }
+        int both = 0;
+        for (size_t i = k + 1u; i < j->n && !both; i++) {
+            both = j->e[i].step == n && of_file(&j->e[i], e->file, e->file_n);
+        }
+        if (both) {
             e->line = NULL;
             gone++;
         } else {
-            e->step = into;
+            e->step = n;
             e->moved = 1;
+        }
+    }
+    return gone + drop_same(j, n);
+}
+
+static int wrote(const jr_t *j, int64_t s, const jent_t *e) {
+    for (size_t k = 0; k < j->n; k++) {
+        if (j->e[k].step == s && of_file(&j->e[k], e->file, e->file_n) && !is_first(j, k)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Whether the steps `a` and `b` wrote the same files, no more and no fewer.
+static int same_files(const jr_t *j, int64_t a, int64_t b) {
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        if (e->line != NULL && (e->step == a || e->step == b) && !is_first(j, k)
+            && !wrote(j, e->step == a ? b : a, e)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Step `s`, the oldest, off the history: what its files were before it goes,
+// and what it made of them is the first state of each.
+static size_t cut_oldest(jr_t *j, int64_t s) {
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        if (e->line == NULL || e->step != s) {
+            continue;
+        }
+        for (size_t i = 0; i < k; i++) {
+            if (of_file(&j->e[i], e->file, e->file_n)) {
+                j->e[i].line = NULL;
+                gone++;
+            }
         }
     }
     return gone;
@@ -1259,43 +1404,38 @@ static int over(const jr_t *j) {
            || total_len(j) > (int64_t)MOY_JOURNAL_MAX_BYTES;
 }
 
-// Every second step of the older half of those that can go, until the journal
-// is within its budget. The state before the newest one never goes, so an undo
-// takes back the last save whatever a file weighs.
+// THE BUDGET (moy_journal.h), a pass at a time until the journal is within it.
+// A step joined to one of other files would take those along in an undo that
+// asks for its own alone; one joined over the steps between would leave a state
+// of files of different ages. Where no two neighbours wrote the same, only the
+// oldest end can go without either. The state before the newest step stays, so
+// an undo takes back the last save whatever a file weighs.
 static int thin(jr_t *j) {
     int64_t *s = NULL;
-    size_t dropped = 0;
+    size_t dropped = 0, thinned = 0;
     while (over(j)) {
-        size_t n = 0, took = 0;
-        if (s == NULL && (s = moy_arena_alloc(&j->a, j->n * sizeof(int64_t))) == NULL) {
+        size_t done = 0;
+        if (s == NULL && (s = moy_arena_alloc(&j->a, (j->n + 1u) * sizeof *s)) == NULL) {
             return -MOY_ENOMEM;
         }
-        for (size_t k = 0; k < j->n; k++) {
-            const jent_t *e = &j->e[k];
-            int seen = e->line == NULL;
-            for (size_t i = 0; i < n && !seen; i++) {
-                seen = s[i] == e->step;
-            }
-            if (!seen && can_drop(j, e->step)) {
-                size_t i = n++;
-                for (; i > 0 && s[i - 1u] > e->step; i--) {
-                    s[i] = s[i - 1u];
-                }
-                s[i] = e->step;
-            }
-        }
-        if (n < 2u) {
+        steps_of(j, s, &done);
+        if (done < 3u) {
             break;
         }
-        for (size_t i = 0; i < (n + 1u) / 2u; i += 2u) {
-            took += drop_step(j, s[i]);
+        size_t joined = 0;
+        for (size_t i = 0; i < (done - 1u) / 2u; i++) {
+            if (same_files(j, s[i], s[i + 1u])) {
+                dropped += join(j, s[i], s[i + 1u]);
+                joined++;
+                i++;
+            }
         }
-        dropped += took;
-        if (took == 0) {
-            break;
+        for (size_t i = 0; joined == 0 && i < (done + 3u) / 4u; i++) {
+            dropped += cut_oldest(j, s[i]);
         }
+        thinned = 1;
     }
-    if (dropped == 0) {
+    if (thinned == 0) {
         return 0;
     }
     int rc = settle(j);
@@ -1617,9 +1757,25 @@ static int put_entry(jr_t *j, const char *file, const state_t *s, moy_jstep_t *s
     return rc;
 }
 
+// What lies ahead of `file`, and of `set`, cut: how many entries.
+static size_t cut_ahead(jr_t *j, const char *file, const char *const *set, size_t nset) {
+    size_t cut = 0, fn = strlen(file);
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        const cur_t *ec = cursor_of(j, e->file, e->file_n);
+        if ((ec == NULL || e->seq > ec->seq)
+            && (same_name(e->file, e->file_n, file, fn)
+                || (set != NULL && in_files(e->file, e->file_n, set, nset)))) {
+            e->line = NULL;
+            cut++;
+        }
+    }
+    return cut;
+}
+
 // `file`'s new state `s` recorded, unless it is the one it stands at.
 static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) {
-    size_t fn = strlen(file), cut = 0;
+    size_t fn = strlen(file);
     const jent_t *prev, *next, *now = NULL;
     cur_t *c = cursor_of(j, file, fn);
     int moved = 0, rc = 0;
@@ -1629,7 +1785,8 @@ static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) 
         now = at_cursor(j, c, &prev, &next);
     }
     int same = now != NULL && same_state(j, now, s);
-    if (now != NULL && !same && st->exact) {    // the document is that step's: its bytes are
+    // the document is that step's, whatever its text says: the step's bytes go back
+    if (now != NULL && !same && st->exact && has_step(j, st->at)) {
         move_t m = { .c = c, .to = now, .cut = 1,
                      .live = moy_arena_join(&j->a, j->cart, file) };
         rc = m.live == NULL ? MOY_ENOMEM : now->kind == K_SNAP ? read_snap(j, now, &m.b) : 0;
@@ -1643,20 +1800,14 @@ static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) 
         if (moved) {
             apply_grad(j, now);
         }
+        // gone back in a step that made a new state of another file: nothing is ahead of it
+        if (moved && st->step != 0 && cut_ahead(j, file, NULL, 0) && (rc = settle(j)) != 0) {
+            return rc;
+        }
         return moved ? write_cursors(j) : 0;
     }
     // A new state cuts what lies ahead of its file and of the step's set.
-    for (size_t k = 0; k < j->n; k++) {
-        jent_t *e = &j->e[k];
-        const cur_t *ec = cursor_of(j, e->file, e->file_n);
-        if ((ec == NULL || e->seq > ec->seq)
-            && (same_name(e->file, e->file_n, file, fn)
-                || (st->set != NULL && in_files(e->file, e->file_n, st->set, st->nset)))) {
-            e->line = NULL;
-            cut++;
-        }
-    }
-    if (cut && (rc = settle(j)) != 0) {
+    if (cut_ahead(j, file, st->set, st->nset) && (rc = settle(j)) != 0) {
         return rc;
     }
     rc = put_entry(j, file, s, st);
@@ -1683,31 +1834,35 @@ static int flush(jr_t *j) {
     return rc == 0 && j->cur_due ? write_cursors(j) : rc;
 }
 
+// What the manifest `m`..`e` says, its title and author or (`info` 2) its scenes.
+static int info_state(jr_t *j, int info, const char *m, const char *e, state_t *s) {
+    static const char none[] = "[]";
+    memset(s, 0, sizeof *s);
+    s->grad = -1;
+    for (size_t i = 0; info == 2 && i < 3u; i++) {
+        if (!moy_json_get(m, e, LIST_KEYS[i], &m, &e) || *m != (i < 2u ? '{' : '[')) {
+            m = none;
+            e = none + 2;
+            break;
+        }
+    }
+    s->kind = K_INFO;
+    s->data = info_of(j, m, e);
+    s->n = s->data != NULL ? strlen(s->data) : 0;
+    return s->data == NULL ? MOY_ENOMEM : 0;
+}
+
 // The state `data` (NULL: no file) is, for `file`; what the manifest says is
 // read from it.
 static int state_of(jr_t *j, const char *file, const char *data, size_t n, state_t *s) {
     int info = of_manifest(file, strlen(file));
-    memset(s, 0, sizeof *s);
-    s->grad = -1;
     if (info) {
-        static const char none[] = "[]";
         const char *m, *e;
         int rc = read_manifest(j, &m, &e);
-        for (size_t i = 0; rc == 0 && info == 2 && i < 3u; i++) {
-            if (!moy_json_get(m, e, LIST_KEYS[i], &m, &e) || *m != (i < 2u ? '{' : '[')) {
-                m = none;
-                e = none + 2;
-                break;
-            }
-        }
-        if (rc != 0) {
-            return rc;
-        }
-        s->kind = K_INFO;
-        s->data = info_of(j, m, e);
-        s->n = s->data != NULL ? strlen(s->data) : 0;
-        return s->data == NULL ? MOY_ENOMEM : 0;
+        return rc != 0 ? rc : info_state(j, info, m, e, s);
     }
+    memset(s, 0, sizeof *s);
+    s->grad = -1;
     if (data == NULL) {
         s->kind = K_ABSENT;
         return 0;
@@ -1764,6 +1919,29 @@ static int state_now(jr_t *j, const char *file, int sound, moy_buf_t *b, state_t
     return state_of(j, file, got == 0 ? (b->p != NULL ? b->p : "") : NULL, b->n, s);
 }
 
+// A state in one number, as THE MARK keeps it: -1 for no file.
+static int64_t state_crc(const state_t *s) {
+    return s->kind == K_ABSENT ? -1 : s->kind == K_INFO ? (int64_t)moy_fs_crc32(0, s->data, s->n)
+           : (int64_t)s->crc;
+}
+
+// What `f` comes to hold; a recording where `sound`, and for what the manifest
+// says its data is the manifest's.
+static int64_t begun(jr_t *j, const moy_jfile_t *f, int sound) {
+    int info = of_manifest(f->file, strlen(f->file));
+    state_t s;
+    if (sound) {
+        return f->data == NULL ? -1 : (int64_t)moy_fs_crc32(0, f->data, f->n);
+    }
+    if (info && f->data != NULL) {
+        const char *m = moy_json_ws(f->data, f->data + f->n);
+        const char *e = moy_json_value(m, f->data + f->n, 1u);
+        return e != NULL && *m == '{' && info_state(j, info, m, e, &s) == 0 ? state_crc(&s)
+               : UNTOLD;
+    }
+    return !info && state_of(j, f->file, f->data, f->n, &s) == 0 ? state_crc(&s) : UNTOLD;
+}
+
 // main.py as the blocks made it is no step of its own but the program's: the
 // step blocks.json stands at, 0 where that is no newer than main.py's.
 static uint32_t code_step(jr_t *j, const char *file) {
@@ -1780,9 +1958,10 @@ static uint32_t code_step(jr_t *j, const char *file) {
 
 // `file` stands at its state now: at the entry that says it where a position
 // lies behind others (an undo or a redo the power cut), so none of them goes,
-// else at a new one.
-static int follow(jr_t *j, const char *file, int sound, int64_t ts) {
-    moy_jstep_t st = { .ts = ts, .at = -1 };
+// else at a new one, which cuts what lies ahead of `set` too.
+static int follow(jr_t *j, const char *file, int sound, const char *const *set, size_t nset,
+                  int64_t ts) {
+    moy_jstep_t st = { .ts = ts, .at = -1, .set = set, .nset = nset };
     state_t s;
     moy_buf_t b;
     int rc = state_now(j, file, sound, &b, &s);
@@ -1811,24 +1990,47 @@ static int follow(jr_t *j, const char *file, int sound, int64_t ts) {
     return rc == MOY_FS_NONE ? 0 : rc;  // there and not to be read: nothing said of it
 }
 
+// Whether `file` stands as step `at` left it: an entry undone is newer than its
+// position, and no newer than a step another file took since.
+static int as_step(jr_t *j, const char *file, int64_t at) {
+    const cur_t *c = cursor_of(j, file, strlen(file));
+    cur_t to = { .file = file, .file_n = strlen(file), .seq = c != NULL ? c->seq : 0 };
+    const jent_t *prev, *next;
+    return c == NULL || at_cursor(j, c, &prev, &next) == NULL || !stand_at(j, &to, at);
+}
+
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
-                     size_t sounds, int mark, int64_t ts, uint32_t *step) {
+                     size_t sounds, const char *const *set, size_t nset, int mark,
+                     const moy_jfile_t *what, int64_t ts, uint32_t *step) {
     jr_t j;
     *step = 0;
     int rc = load(&j, cart);
-    for (size_t i = 0; i < nfiles && rc == 0; i++) {
-        rc = follow(&j, files[i], i >= nfiles - sounds, ts);
-        const cur_t *c = cursor_of(&j, files[i], strlen(files[i]));
+    for (size_t i = 0; i < nfiles + nset && rc == 0; i++) {
+        const char *f = i < nfiles ? files[i] : set[i - nfiles];
+        rc = i < nfiles ? follow(&j, f, i >= nfiles - sounds, NULL, 0, ts) : 0;
+        const cur_t *c = cursor_of(&j, f, strlen(f));
         for (size_t k = 0; c != NULL && k < j.n; k++) {
             if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
                 *step = (uint32_t)j.e[k].step;
             }
         }
     }
-    if (rc == 0 && mark) {
+    for (size_t i = 0; i < nfiles + nset && *step != 0; i++) {
+        if (!as_step(&j, i < nfiles ? files[i] : set[i - nfiles], *step)) {
+            *step = 0;
+        }
+    }
+    if (rc == 0 && !mark) {
+        rc = supersede(&j, files, nfiles);
+    } else if (rc == 0) {
         char *p = moy_arena_join(&j.a, j.jdir, MARK);
-        rc = p == NULL ? MOY_ENOMEM
-             : put_mark(&j, files, nfiles, NULL, j.n ? j.e[j.n - 1u].seq : 0, moy_fs_exists(p));
+        int64_t *crc = what == NULL ? NULL : moy_arena_alloc(&j.a, (nfiles + 1u) * sizeof *crc);
+        for (size_t i = 0; crc != NULL && i < nfiles; i++) {
+            crc[i] = begun(&j, &what[i], i >= nfiles - sounds);
+        }
+        rc = p == NULL || (what != NULL && crc == NULL) ? MOY_ENOMEM
+             : put_mark(&j, files, nfiles, NULL, j.n ? j.e[j.n - 1u].seq : 0, crc,
+                        moy_fs_exists(p));
     }
     moy_arena_free(&j.a);
     return rc;
@@ -1839,12 +2041,15 @@ int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles
     int rc = load(&j, cart), made = -1;
     char *p = rc == 0 ? moy_arena_join(&j.a, j.jdir, MARK) : NULL;
     size_t n = p != NULL && !moy_fs_exists(p) ? j.nc : 0;       // marked: recover's to put right
+    const char **all = n ? moy_arena_alloc(&j.a, n * sizeof *all) : NULL;
     for (size_t i = 0; i < n && rc == 0; i++) {
-        const char *f = moy_arena_dup(&j.a, j.c[i].file, j.c[i].file_n);
+        rc = all == NULL || (all[i] = moy_arena_dup(&j.a, j.c[i].file, j.c[i].file_n)) == NULL
+             ? MOY_ENOMEM : 0;
+    }
+    for (size_t i = 0; i < n && rc == 0; i++) {
+        const char *f = all[i];
         const jent_t *prev, *next, *now = at_cursor(&j, &j.c[i], &prev, &next);
-        if (f == NULL) {
-            rc = MOY_ENOMEM;
-        } else if (now == NULL || of_manifest(f, strlen(f))
+        if (now == NULL || of_manifest(f, strlen(f))
                    || !in_files(f, strlen(f), files, nfiles)) {
             continue;
         } else if (now->kind == K_HELD) {
@@ -1855,7 +2060,8 @@ int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles
             } else if (!moy_fs_exists(kept)) {
                 continue;               // its bytes are the cart's file
             } else {
-                rc = moy_fs_exists(live) ? follow(&j, f, 1, ts) : moy_fs_rename(kept, live);
+                rc = moy_fs_exists(live) ? follow(&j, f, 1, all, n, ts)
+                     : moy_fs_rename(kept, live);
             }
         } else if (strcmp(f, "main.py") == 0
                    && (made = made < 0 ? graduated(&j) == 0 : made) != 0) {
@@ -1865,7 +2071,7 @@ int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles
             for (size_t k = 0; k < j.n && !sound; k++) {
                 sound = of_file(&j.e[k], f, strlen(f)) && j.e[k].kind == K_HELD;
             }
-            rc = follow(&j, f, sound, ts);
+            rc = follow(&j, f, sound, all, n, ts);
         }
         moy_store_yield();
     }
@@ -1878,6 +2084,22 @@ int moy_journal_done(const char *cart) {
     int rc = jr_open(&j, cart);
     if (rc == 0) {
         rc = unmark(&j);
+    }
+    moy_arena_free(&j.a);
+    return rc;
+}
+
+// The save of `f` is a step of its own: `supersede`.
+static int alone(const char *cart, const moy_jfile_t *f, size_t n) {
+    const char *names[MOY_JSAVE_FILES];
+    jr_t j;
+    int rc = jr_open(&j, cart);
+    for (size_t i = 0; i < n && rc == 0; i += MOY_JSAVE_FILES) {
+        size_t k = 0;
+        for (; k < MOY_JSAVE_FILES && i + k < n; k++) {
+            names[k] = f[i + k].file;
+        }
+        rc = supersede(&j, names, k);
     }
     moy_arena_free(&j.a);
     return rc;
@@ -1908,18 +2130,38 @@ int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
     if (n == 0 && (how & MOY_JSAVE_DONE)) {
         return moy_journal_done(cart);  // of a step its group's saves made
     }
+    moy_arena_t a = { 0 };
     if (how & (MOY_JSAVE_BASE | MOY_JSAVE_MARK)) {
         const char *names[MOY_JSAVE_FILES];
+        moy_jfile_t *what = moy_arena_alloc(&a, MOY_JSAVE_FILES * sizeof *what);
         size_t k = 0;
-        for (size_t i = 0; i < n && k < MOY_JSAVE_FILES; i++) {
-            if (f[i].step) {
-                names[k++] = f[i].file;
-            }
+        if (what == NULL) {
+            return MOY_ENOMEM;
         }
-        moy_journal_base(cart, names, k, 0, (how & MOY_JSAVE_MARK) != 0, st->ts, opened);
+        for (size_t i = 0; i < n && k < MOY_JSAVE_FILES; i++) {
+            if (!f[i].step) {
+                continue;
+            }
+            what[k] = f[i];
+            if (strcmp(f[i].file, LEVELS) == 0) {
+                what[k].data = NULL;
+                for (size_t q = 0; q < n; q++) {
+                    if (strcmp(f[q].file, INFO) == 0) {
+                        what[k].data = f[q].data;
+                        what[k].n = f[q].n;
+                    }
+                }
+            }
+            names[k++] = f[i].file;
+        }
+        moy_journal_base(cart, names, k, 0, st->set, st->nset, (how & MOY_JSAVE_MARK) != 0, what,
+                         st->ts, opened);
         moy_store_yield();
     }
-    moy_arena_t a = { 0 };
+    if (!(how & MOY_JSAVE_MARK)) {
+        rc = alone(cart, f, n);
+        moy_store_yield();
+    }
     for (size_t i = 0; i < n && rc == 0; i++) {
         if (strcmp(f[i].file, LEVELS) == 0) {
             continue;                   // the manifest's list, written with the manifest
@@ -1975,6 +2217,37 @@ int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
     return 0;
 }
 
+// Whether the file of `c` is what mark `t`..`te` found or what its save was to
+// make of it, 0 where it is neither: something saved it since. 1 too where it
+// cannot be read, for a recording that is not there (one being moved), and with
+// no word of what it was to be, for any state the journal has. Less than 0: no
+// room to tell.
+static int ours(jr_t *j, const cur_t *c, const char *t, const char *te) {
+    const char *f = moy_arena_dup(&j->a, c->file, c->file_n);
+    int64_t to, crc;
+    int sound = 0;
+    state_t s;
+    moy_buf_t b;
+    for (size_t k = 0; k < j->n && !sound; k++) {
+        sound = of_file(&j->e[k], c->file, c->file_n) && j->e[k].kind == K_HELD;
+    }
+    int rc = f == NULL ? MOY_ENOMEM : state_now(j, f, sound, &b, &s);
+    if (rc != 0) {
+        return rc == MOY_ENOMEM ? -rc : 1;
+    }
+    int yes = sound && s.kind == K_ABSENT;
+    for (const char *at = t; !yes && (at = in_mark(at, te, c->file, c->file_n, &to, &crc)) != NULL;) {
+        yes = crc != UNTOLD && crc == state_crc(&s);
+        for (size_t k = 0; k < j->n && !yes; k++) {
+            const jent_t *e = &j->e[k];
+            yes = e->line != NULL && of_file(e, c->file, c->file_n)
+                  && (crc == UNTOLD || e->seq <= to) && same_state(j, e, &s);
+        }
+    }
+    moy_buf_free(&b);
+    return yes;
+}
+
 int moy_journal_recover(const char *cart, moy_buf_t *out) {
     jr_t j;
     int rc = jr_open(&j, cart), did = 0;
@@ -1988,9 +2261,18 @@ int moy_journal_recover(const char *cart, moy_buf_t *out) {
     rc = rc == 0 ? load_cursors(&j) : rc;
     if (rc == 0 && moy_fs_read_file(p, (size_t)-1, &b) == 0 && b.n != 0) {
         size_t n = 0;
+        int64_t crc;
+        int cut = 1;
         move_t *m = moy_arena_alloc(&j.a, (j.nc + 1u) * sizeof(move_t));
         rc = m == NULL ? MOY_ENOMEM : 0;
-        for (size_t i = 0; i < j.nc && rc == 0; i++) {
+        for (size_t i = 0; i < j.nc && rc == 0 && cut == 1; i++) {
+            const cur_t *c = &j.c[i];
+            if (in_mark(b.p, b.p + b.n, c->file, c->file_n, &m->back, &crc) != NULL) {
+                cut = ours(&j, c, b.p, b.p + b.n);
+            }
+        }
+        rc = cut < 0 ? -cut : rc;
+        for (size_t i = 0; i < j.nc && rc == 0 && cut == 1; i++) {
             cur_t *c = &j.c[i];
             const jent_t *prev, *next;
             move_t *x = &m[n];
@@ -1998,7 +2280,8 @@ int moy_journal_recover(const char *cart, moy_buf_t *out) {
             x->c = c;
             x->from = x->to = at_cursor(&j, c, &prev, &next);
             x->cut = 1;
-            if (x->to == NULL || !in_mark(b.p, b.p + b.n, c->file, c->file_n, &x->back)) {
+            if (x->to == NULL
+                || in_mark(b.p, b.p + b.n, c->file, c->file_n, &x->back, &crc) == NULL) {
                 continue;
             }
             // its position, or where the unfinished save has moved it, the last before that save
@@ -2017,7 +2300,7 @@ int moy_journal_recover(const char *cart, moy_buf_t *out) {
         for (size_t i = 0; i < n && rc == 0; i++) {
             rc = put_move(&j, &m[i]);
         }
-        if (rc == 0) {
+        if (rc == 0 && cut == 1) {
             rc = say_moves(m, n, NULL, 1, -1, out);
             did = rc == 0;
         }
@@ -2030,7 +2313,7 @@ int moy_journal_recover(const char *cart, moy_buf_t *out) {
                 }
             }
         }
-        rc = rc == 0 ? settle(&j) : rc;
+        rc = rc == 0 && cut == 1 ? settle(&j) : rc;
         for (size_t i = 0; i < n; i++) {
             moy_buf_free(&m[i].b);
         }

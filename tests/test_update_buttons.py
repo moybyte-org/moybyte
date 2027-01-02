@@ -21,7 +21,7 @@ SAYS = {"checking": ("", "Back"), "nopublish": ("", "Back"), "uptodate": ("", "B
         "confirm_online": ("Download", "Not now"), "downloading": ("", "Cancel"),
         "confirm": ("Install", "Not now"), "install": ("", ""), "done": ("", ""),
         "updated": ("", "Back"), "rolledback": ("Try again", "Back"),
-        "error": ("Try again", "Back"), "cable": ("", "Back")}
+        "waits": ("Restart", "Back"), "error": ("Try again", "Back"), "cable": ("", "Back")}
 
 
 @pytest.fixture(params=SIZES)

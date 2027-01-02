@@ -674,7 +674,8 @@ class AddonStep:
             return True
         self._job = None
         if not job.path:
-            if (self._addon and job.cart.get("runtime") == "web" and job.error == _ci.FULL
+            if job.error == _ci.CHANGED or (
+                    self._addon and job.cart.get("runtime") == "web" and job.error == _ci.FULL
                     and self._full(job)):
                 return self._next_job()
             return self._end(job.error or "stopped")

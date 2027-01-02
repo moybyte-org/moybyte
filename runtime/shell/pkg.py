@@ -586,6 +586,19 @@ def old_off(inst, job):
     return True
 
 
+def keep_copy(inst, folder):
+    """The cart in `folder`, which a person changed, as a cart of their own
+    beside it, so the update may take its place (Get Carts' Keep both, an
+    install's `copy`). Raises where no whole copy could be made."""
+    import moy_catalogue
+    cart, consent = inst.find(folder), inst.consent()
+    moy_catalogue.save_wait(cart["h"])      # the Editor's last, still on its way
+    made = inst.op(lambda: moy_catalogue.duplicate(cart["h"], inst.root()))
+    if consent is not None and not _perms.asks_first(cart, consent.get(_perms.app_id(cart))):
+        consent.made(_perms.app_id(made))
+    inst.rescan(made["path"])
+
+
 def landed(inst, path, consented):
     """`yield from` it once an install put its cart at `path`, a step a
     frame: the consent the install prompt was answered with (`(app id,
@@ -722,6 +735,7 @@ class Stopped(Exception):
     """Ctrl-C on the face the command runs from."""
 
 
+STAYS = 2                       # an install's code: a copy a person changed stays (cart_index.CHANGED)
 STEP_MS = 8                     # an install's work in one step
 KEEP_BYTES = 4096               # a cached index's bytes written in one step
 
@@ -828,7 +842,7 @@ class Pkg:
             def end():
                 f[0].close()
                 if done:
-                    os.rename(part, path)
+                    moy_store.replace(part, path)
                 else:
                     moy_store.remove(part)
             self.inst.op(end)
@@ -959,7 +973,7 @@ class Pkg:
         yield
         rows = dict((r[0]["id"], r) for r in self._rows(todo))
         yield
-        free = self.inst.free()
+        free, stays = self.inst.free(), 0
         for c in todo:
             yield
             _c, p, state = rows[c["id"]]
@@ -975,10 +989,12 @@ class Pkg:
                 self.err("%s: %s" % (c["id"], why))
                 return 1
             code = yield from self._one(c, p, yes)
-            if code:
+            if code == STAYS:
+                stays = 1                 # a person's own copy: the others still go on
+            elif code:
                 return code
             free = self.inst.free()
-        return 0
+        return stays
 
     def _licences(self, c, p, yes):
         """The external files whose licence the user accepted: all of them,
@@ -1044,7 +1060,7 @@ class Pkg:
             off = old_off(self.inst, job)
             self.err("%s: %s" % (c["id"], (job.error + (" " + _ci.OLD_OFF if off else "")) if job.error
                                  else "Not installed. " + (_ci.OLD_OFF if off else "Nothing changed.")))
-            return 1
+            return STAYS if job.error == _ci.CHANGED else 1
         yield from through(landed(self.inst, job.path, consented[0] if consented else None))
         self.out("%s %d installed: %s\n" % (c["id"], c["version"], job.report()))
         return 0

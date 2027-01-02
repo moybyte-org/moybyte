@@ -100,6 +100,8 @@ knows its folder makes instead of a scan: a folder that reads takes (or keeps)
 its row, and one that does not -- removed, or no cart -- has its row released.
 """
 
+import json
+
 import moy_carts
 import moy_journal
 from moy_index import Index, ROOTS, StaleHandle  # noqa: F401 (re-exported)
@@ -220,15 +222,16 @@ def entry(h):
     return e
 
 
-def load(h, lean=False, into=None, code=True):
+def load(h, lean=False, into=None, code=True, mend=True):
     """The cart whole, a save or an undo of it the power cut put right first
     (moy_journal.journal_recover), and its code where its blocks are newer
     (moy_carts.owed_code), but for a caller that makes it itself (`code`
-    False). With no room left to put it right the cart loads as its files
+    False). Not `mend`: what was cut is a save this console was refused and
+    makes again. With no room left to put it right the cart loads as its files
     stand, each of them whole, and the next load tries again."""
     p = path(h)
     try:
-        if moy_journal.journal_recover(p) is not None:
+        if mend and moy_journal.journal_recover(p) is not None:
             moy_journal.journal_done(p)
     except OSError as exc:
         if not moy_carts.store_full(exc):
@@ -368,9 +371,20 @@ def new(root=CARTS_DIR, ns=USER_NS, kind="python"):
 
 
 def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):
+    """The cart `h` copied whole, or an error and no copy; None where it does
+    not load, or its manifest does not read (`load` makes one up to show it
+    by). `load` takes settings that do not read for none, so a copy reads them
+    itself."""
     src = load(h)
-    if src is None:
+    if src is None or src.get("broken"):
         return None
+    try:
+        src["cfg"].update(json.loads(moy_carts._read(src["path"] + "/config.json")))
+    except ValueError:
+        pass                    # broken text: the cart runs on its manifest's
+    except OSError as exc:
+        if exc.args[0] != 2:    # ENOENT: a cart with no settings of its own
+            raise
     return _stamp(moy_carts.duplicate(src, root, new_title, ns), root)
 
 
@@ -380,9 +394,9 @@ def delete(h):
     moy_journal.journal_moved()         # its journal went with it, and `h` may come back
 
 
-def journal_base(h, files, sounds=(), mark=False):
+def journal_base(h, files, sounds=(), mark=False, walk=None, what=None):
     p = path(h)
-    return moy_journal.journal_base(p, files, sounds, mark)
+    return moy_journal.journal_base(p, files, sounds, mark, walk, what)
 
 
 def journal_follow(h, files=None):

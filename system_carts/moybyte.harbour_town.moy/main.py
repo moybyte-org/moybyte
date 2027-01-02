@@ -143,3 +143,8 @@ def _draw():
             if 0 <= far < 30000:
                 spr(57 + (t // 140 + 2 * i) % 3, W + 8 - far * (W + 20) // 30000,
                     SEA - 16 + (WAVE[(far // 470 + 13 * i) & 63] * 20 >> 6) + 6 * i, 0)
+
+
+if moybyte.picture is None:     # Play in the Editor has no picture to move: a still of it
+    def _draw():
+        spr(image("still"), 0, 0)

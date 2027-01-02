@@ -681,6 +681,16 @@ static mp_obj_t mod_forget_bak(mp_obj_t path) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_forget_bak_obj, mod_forget_bak);
 
+// heal(path): the backup's text written over `path`, best effort (moy_fs_heal).
+static mp_obj_t mod_heal(mp_obj_t path) {
+    const char *p = path_arg(path);
+    GUARD_BEGIN
+    moy_fs_heal(p);
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_heal_obj, mod_heal);
+
 static mp_obj_t mod_unmark(mp_obj_t path) {
     moy_fs_unmark(path_arg(path));
     return mp_const_none;
@@ -696,6 +706,28 @@ static mp_obj_t mod_remove(mp_obj_t path) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_remove_obj, mod_remove);
+
+// replace(tmp, path): a file staged whole put in its place (moy_fs_replace).
+static mp_obj_t mod_replace(mp_obj_t tmp, mp_obj_t path) {
+    const char *t = path_arg(tmp), *p = path_arg(path);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_fs_replace(t, p);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_replace_obj, mod_replace);
+
+static mp_obj_t mod_let_go(void) {
+    GUARD_BEGIN
+    moy_fs_let_go();
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_let_go_obj, mod_let_go);
 
 static mp_obj_t mod_mkdir(mp_obj_t path) {
     const char *p = path_arg(path);
@@ -839,6 +871,52 @@ static void cat_note(void *ctx, const char *what, const char *path,
     }
 }
 
+static mp_obj_t held(mp_obj_t d, qstr k) {
+    mp_map_elem_t *el = mp_map_lookup(mp_obj_dict_get_map(d), MP_OBJ_NEW_QSTR(k), MP_MAP_LOOKUP);
+    return el != NULL ? el->value : MP_OBJ_NULL;
+}
+
+static int is_text(mp_obj_t v, const char *p, size_t n) {
+    size_t vn = 0;
+    const char *t = v != MP_OBJ_NULL && mp_obj_is_str(v) ? mp_obj_str_get_data(v, &vn) : NULL;
+    return t != NULL && vn == n && memcmp(t, p, n) == 0;
+}
+
+// The manifest's text `f` as field `k`, the object `d` has where it says the same.
+static void put_text(mp_obj_t d, qstr k, moy_cat_json_t f, qstr dflt) {
+    char t[64];
+    if (f.v != NULL && *f.v == '"' && moy_json_strlen(f.v, f.e) <= sizeof t
+        && is_text(held(d, k), t, moy_json_str(f.v, f.e, t))) {
+        return;
+    }
+    put(d, k, json_or(f, MP_OBJ_NEW_QSTR(dflt)));
+}
+
+// What the Editor writes of a cart's manifest: its name, its author and its
+// levels. A launch reads an entry again that nobody wrote since, and keeps what
+// it holds.
+static void put_made(mp_obj_t d, const moy_cat_entry_t *e) {
+    put_text(d, MP_QSTR_title, e->title, MP_QSTR_cart);
+    put_text(d, MP_QSTR_author, e->author, MP_QSTR_);
+    mp_obj_t was = held(d, MP_QSTR_scene_names);
+    if (was != MP_OBJ_NULL && mp_obj_is_type(was, &mp_type_list)) {
+        size_t n, i = 0;
+        mp_obj_t *v;
+        mp_obj_list_get(was, &n, &v);
+        while (n == e->scenes_n && i < n && is_text(v[i], e->scenes[i], e->scene_n[i])) {
+            i++;
+        }
+        if (n == e->scenes_n && i == n) {
+            return;
+        }
+    }
+    mp_obj_t sn = mp_obj_new_list(0, NULL);
+    for (size_t i = 0; i < e->scenes_n; i++) {
+        mp_obj_list_append(sn, new_str(e->scenes[i], e->scene_n[i]));
+    }
+    put(d, MP_QSTR_scene_names, sn);
+}
+
 // What the Blocks write with a cart's code (moy_carts.follow_blocks).
 static void put_run(mp_obj_t d, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_fps, json_or(e->fps, MP_OBJ_NEW_SMALL_INT(e->spec ? 30 : 0)));
@@ -870,8 +948,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
         put(d, MP_QSTR_path, mp_obj_new_str_from_vstr(&vs));
     }
     put(d, MP_QSTR_id, new_str(e->id, e->id_n));
-    put(d, MP_QSTR_title, json_or(e->title, MP_OBJ_NEW_QSTR(MP_QSTR_cart)));
-    put(d, MP_QSTR_author, json_or(e->author, MP_OBJ_NEW_QSTR(MP_QSTR_)));
+    put_made(d, e);
     put(d, MP_QSTR_type, json_or(e->type, MP_OBJ_NEW_QSTR(e->spec ? MP_QSTR_game : MP_QSTR_app)));
     put(d, MP_QSTR_runtime, json_or(e->runtime,
                                     MP_OBJ_NEW_QSTR(e->spec ? MP_QSTR_lua : MP_QSTR_python)));
@@ -936,11 +1013,6 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     if (e->broken != NULL) {
         put(d, MP_QSTR_broken, mp_obj_new_str(e->broken, strlen(e->broken)));
     }
-    mp_obj_t sn = mp_obj_new_list(0, NULL);
-    for (size_t i = 0; i < e->scenes_n; i++) {
-        mp_obj_list_append(sn, new_str(e->scenes[i], e->scene_n[i]));
-    }
-    put(d, MP_QSTR_scene_names, sn);
     if (e->rows) {
         mp_obj_t want = mp_obj_new_list(e->ph, NULL);
         for (size_t i = 0; i < e->ph; i++) {
@@ -1081,13 +1153,15 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     } else {
         // An entry the shelf holds: its fields are the catalogue's, and of
         // what the shelf drops (CartManager.slim) only the palette is one.
-        // `graduated` is read again: the journal's grad commits (a
-        // graduation, an undo across one) write it in place, behind the
-        // entry the shelf holds (moy_journal.c); and what the Blocks write
-        // with a cart's code (moy_carts.follow_blocks).
+        // Read again is what is written in place behind the entry the shelf
+        // holds: `graduated` (the journal's grad commits, a graduation and an
+        // undo across one, moy_journal.c), what the Blocks write with a
+        // cart's code (moy_carts.follow_blocks) and what the Editor writes
+        // of its manifest.
         put(d, MP_QSTR_palette, json_or(c->e.palette, mp_const_none));
         put(d, MP_QSTR_graduated, mp_obj_new_bool(c->e.graduated));
         put_run(d, &c->e);
+        put_made(d, &c->e);
     }
     mp_obj_t cfg = mp_obj_new_dict(0);
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
@@ -1138,8 +1212,9 @@ static int load_one(void *ctx, const moy_cart_t *c) {
 // "images" holds each loose image's text and each image of its pack as a
 // reference, (path, offset, length) (moy_load.h's `packed`). `into`, the
 // cart's entry as the shelf holds it, is filled with what loading adds to
-// an entry (moy_carts.PAYLOADS and the palette) and its `graduated` read
-// again, and answered, its entry's other fields untouched.
+// an entry (moy_carts.PAYLOADS and the palette) and what is written in place
+// behind it read again (load_one), and answered, its entry's other fields
+// untouched.
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     mp_obj_t path = args[0];
     cat_ctx_t c;
@@ -1181,9 +1256,19 @@ static const char *const *file_list(mp_obj_t files, size_t *n) {
     return out;
 }
 
+// A file's text: a str or a Text (`tree_text`).
+static const char *text_arg(mp_obj_t o, size_t *n) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(o, &bi, MP_BUFFER_READ);
+    *n = bi.len;
+    return bi.buf;
+}
+
 #ifdef MOY_CONSOLE
-// journal_base(cart, files, sounds, mark, ts) -> the newest step the files
-// stand at, 0 for none; the last `sounds` of the files are recordings
+// journal_base(cart, files, sounds, mark, ts, set, what) -> the newest step the
+// files and those of `set` (None: no more) stand at, 0 for none; the last
+// `sounds` of the files are recordings; `what`: what each becomes (text, bytes,
+// None: removed), or None
 static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
     const char *cart = path_arg(a[0]);
     size_t nf;
@@ -1191,20 +1276,32 @@ static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
     size_t sounds = (size_t)mp_obj_get_int(a[2]);
     int mark = mp_obj_is_true(a[3]);
     int64_t t = mp_obj_get_int(a[4]);
+    size_t ns;
+    const char *const *set = file_list(a[5], &ns);
+    moy_jfile_t *what = NULL;
     uint32_t step = 0;
     int rc = 0;
     if (sounds > nf) {
         mp_raise_ValueError(NULL);
     }
+    if (a[6] != mp_const_none) {
+        mp_obj_t *items;
+        mp_obj_get_array_fixed_n(a[6], nf, &items);
+        what = m_new0(moy_jfile_t, nf + 1u);
+        for (size_t i = 0; i < nf; i++) {
+            what[i].file = files[i];
+            what[i].data = items[i] == mp_const_none ? NULL : text_arg(items[i], &what[i].n);
+        }
+    }
     GUARD_BEGIN
-    rc = moy_journal_base(cart, files, nf, sounds, mark, t, &step);
+    rc = moy_journal_base(cart, files, nf, sounds, set, ns, mark, what, t, &step);
     GUARD_END
     if (rc) {
         raise_rc(rc);
     }
     return mp_obj_new_int_from_uint(step);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 5, 5, mod_journal_base);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 7, 7, mod_journal_base);
 
 static mp_obj_t mod_journal_follow(mp_obj_t cart_o, mp_obj_t files_o, mp_obj_t ts_o) {
     const char *cart = path_arg(cart_o);
@@ -1240,14 +1337,6 @@ static mp_obj_t mod_journal_done(mp_obj_t cart_o) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_done_obj, mod_journal_done);
 #endif
-
-// A file's text: a str or a Text (`tree_text`).
-static const char *text_arg(mp_obj_t o, size_t *n) {
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(o, &bi, MP_BUFFER_READ);
-    *n = bi.len;
-    return bi.buf;
-}
 
 // A step as Python gives it: ts, step (0 opens one), at (None: where the file
 // stands), set (None or names), note (None or JSON text), exact.
@@ -1643,16 +1732,6 @@ static mp_obj_t mod_shelf_take(mp_obj_t root, mp_obj_t folder) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_shelf_take_obj, mod_shelf_take);
 
-// shelf_gone(cart) -- the cart folder at `cart` is about to be deleted (moy_gone.h's THE DELETED).
-static mp_obj_t mod_shelf_gone(mp_obj_t cart) {
-    const char *p = path_arg(cart);
-    GUARD_BEGIN
-    moy_gone_note(p);
-    GUARD_END
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_shelf_gone_obj, mod_shelf_gone);
-
 // shelf_written(root, folder) -> the folder of the files that cart wrote.
 static mp_obj_t mod_shelf_written(mp_obj_t root, mp_obj_t folder) {
     const char *r = path_arg(root), *f = mp_obj_str_get_str(folder);
@@ -1814,8 +1893,12 @@ static mp_obj_t mod_seed(size_t n_args, const mp_obj_t *args) {
         int rc = 0;
         GUARD_BEGIN
         moy_buf_t text = { NULL, 0 };
-        rc = moy_seed_inflate(bi.buf, bi.len, &text);
-        if (rc == 0) {
+        char d[MOY_SHELF_PATH];
+        // one a person changed is asked at every start: before its seed is inflated
+        int kept = had != NULL && snprintf(d, sizeof d, "%s/%s", root, f) < (int)sizeof d
+                   && moy_seed_changed(d);
+        rc = kept ? 0 : moy_seed_inflate(bi.buf, bi.len, &text);
+        if (rc == 0 && !kept) {
             rc = moy_seed_write(root, f, text.p, text.n);
             rc = rc < 0 ? -rc : rc == 1 ? -1 : 0;
         }
@@ -1856,6 +1939,18 @@ static mp_obj_t mod_seed_room(mp_obj_t path, mp_obj_t version) {
     return mp_obj_new_bool(room);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_seed_room_obj, mod_seed_room);
+
+// seed_changed(path): whether a person changed the cart in the folder `path`
+// (moy_seed_changed).
+static mp_obj_t mod_seed_changed(mp_obj_t path) {
+    const char *p = path_arg(path);
+    int yes = 0;
+    GUARD_BEGIN
+    yes = moy_seed_changed(p);
+    GUARD_END
+    return mp_obj_new_bool(yes);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_seed_changed_obj, mod_seed_changed);
 
 // folder(title, ns): the folder a cart named `title` is stored in (moy_cat_folder).
 static mp_obj_t mod_folder(mp_obj_t title, mp_obj_t ns) {
@@ -2706,6 +2801,8 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_publish_mark), MP_ROM_PTR(&mod_publish_mark_obj) },
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&mod_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_write_bytes), MP_ROM_PTR(&mod_write_bytes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_replace), MP_ROM_PTR(&mod_replace_obj) },
+    { MP_ROM_QSTR(MP_QSTR_let_go), MP_ROM_PTR(&mod_let_go_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_recover), MP_ROM_PTR(&mod_read_recover_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_strict), MP_ROM_PTR(&mod_read_strict_obj) },
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&mod_read_obj) },
@@ -2717,6 +2814,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_crc_file), MP_ROM_PTR(&mod_crc_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_claim), MP_ROM_PTR(&mod_claim_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget_bak), MP_ROM_PTR(&mod_forget_bak_obj) },
+    { MP_ROM_QSTR(MP_QSTR_heal), MP_ROM_PTR(&mod_heal_obj) },
     { MP_ROM_QSTR(MP_QSTR_unmark), MP_ROM_PTR(&mod_unmark_obj) },
     { MP_ROM_QSTR(MP_QSTR_remove), MP_ROM_PTR(&mod_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_mkdir), MP_ROM_PTR(&mod_mkdir_obj) },
@@ -2752,7 +2850,6 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_shelf_without), MP_ROM_PTR(&mod_shelf_without_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_remove), MP_ROM_PTR(&mod_shelf_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_take), MP_ROM_PTR(&mod_shelf_take_obj) },
-    { MP_ROM_QSTR(MP_QSTR_shelf_gone), MP_ROM_PTR(&mod_shelf_gone_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_written), MP_ROM_PTR(&mod_shelf_written_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_find), MP_ROM_PTR(&mod_shelf_find_obj) },
     { MP_ROM_QSTR(MP_QSTR_removed_load), MP_ROM_PTR(&mod_removed_load_obj) },
@@ -2763,6 +2860,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_seed), MP_ROM_PTR(&mod_seed_obj) },
     { MP_ROM_QSTR(MP_QSTR_seed_version), MP_ROM_PTR(&mod_seed_version_obj) },
     { MP_ROM_QSTR(MP_QSTR_seed_room), MP_ROM_PTR(&mod_seed_room_obj) },
+    { MP_ROM_QSTR(MP_QSTR_seed_changed), MP_ROM_PTR(&mod_seed_changed_obj) },
     { MP_ROM_QSTR(MP_QSTR_folder), MP_ROM_PTR(&mod_folder_obj) },
     { MP_ROM_QSTR(MP_QSTR_loads), MP_ROM_PTR(&mod_loads_obj) },
 };

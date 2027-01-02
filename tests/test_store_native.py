@@ -77,6 +77,10 @@ for op in ops:
         print("entry", ser(scrub(moy_carts.entry(arg))))
     elif kind == "load":
         print("load", ser(scrub(moy_carts.load(arg))))
+    elif kind == "into":
+        held = moy_carts.entry(arg)
+        held.update(title="Old", author="Old", scene_names=["old"], graduated=None)
+        print("into", ser(scrub(moy_carts.load(arg, True, held))))
     elif kind == "loads":
         try:
             v = moy_store.loads(arg) if moy_store else json.loads(arg)
@@ -131,6 +135,26 @@ def test_the_two_faces_read_the_same_shelf_over_every_cart(tmp_path):
     for a, b in zip(vm, cp):
         assert a == b
     assert len(vm) == len(cp)
+
+
+def test_the_shelfs_entry_takes_what_the_editor_wrote_behind_it(tmp_path):
+    """`load`'s `into`: a name, an author or a level written into the folder
+    is the entry's again, on both faces."""
+    from runtime import moy_carts
+    root = _store(tmp_path)
+    paths = [c["path"] for c in moy_carts.entries(root)]
+    vm, cp = _both([["into", p] for p in paths], tmp_path)
+    assert vm == cp and len(vm) == len(paths)
+    levels = 0
+    for p in paths:
+        whole = moy_carts.load(p, True)
+        held = moy_carts.entry(p)
+        held.update(title="Old", author="Old", scene_names=["old"])
+        assert moy_carts.load(p, True, held) is held
+        for k in ("title", "author", "scene_names", "graduated"):
+            assert held[k] == whole[k], (p, k)
+        levels += len(held["scene_names"])
+    assert levels > 5
 
 
 # -- generated folders ----------------------------------------------------------------
@@ -264,7 +288,7 @@ def _folders(root, rng, n):
                            ("flags.moyflags", "01" * 512),
                            ("map.moymap", "2 1\n0102\n"),
                            ("sounds.json", rng.choice(['{"sfx": []}', "nope"])),
-                           ("blocks.json", rng.choice(['{"blocks": [1.5]}', "["])),
+                           ("blocks.json", rng.choice(['{"blocks": [1.5]}', "[", "[7]"])),
                            ("p8.lua", "-- shim\n"), ("perf.lua", "-- after\n")):
             if rng.random() < 0.35:
                 with open(os.path.join(d, name), "w") as f:
@@ -744,6 +768,172 @@ def test_the_two_faces_journal_the_same_files(tmp_path):
                 continue
             assert a[k] == b[k], (seed, k)
         assert any(k.endswith("journal.jsonl") for k in a)
+
+
+LONG_DRIVER = r'''
+import sys, os, json
+sys.path.insert(0, @RUNTIME@)
+import moy_carts, moy_journal
+moy_journal._journal_ts = lambda: 1700000000
+root = @DIR@ + "/carts"
+moy_carts.ensure_dirs(root)
+cart = moy_carts.create("Jot", root, src="print(0)\n")["path"]
+os.mkdir(cart + "/scenes")
+state = @SEED@
+def rnd(n):
+    global state
+    state = (state * 1103515245 + 12345) & 0x7fffffff
+    return (state >> 8) % n
+names = ["map.moymap", "sprites.moygfx", "scenes/a.moyscene", "scenes/b.moyscene"]
+def read():
+    return [moy_carts._read(cart + "/" + n) if moy_carts._exists(cart + "/" + n) else None for n in names]
+was = [read()]
+for i in range(140):
+    files = [names[rnd(4)]]
+    if rnd(3) == 0:
+        files.append(names[(names.index(files[0]) + 1 + rnd(3)) % 4])
+    moy_journal.journal_base(cart, files, [], mark=len(files) > 1)
+    step = 0
+    for f in files:
+        moy_carts._write_atomic(cart + "/" + f, "v%d" % i)
+        seq = moy_journal.journal_append(cart, f, "v%d" % i, step=step, files=names, note=["n", i])
+        step = step or seq or 0
+    moy_journal.journal_done(cart)
+    was.append(read())
+print("entries", len(moy_journal.journal_list(cart)) <= 64)
+n = wrong = 0
+while moy_journal.journal_undo(cart, names):
+    n += 1
+    at = read()
+    print(at)
+    wrong += at not in was
+print("steps", n > 12, "never was", wrong)
+'''
+
+
+def test_a_long_undo_shows_only_what_was_on_both_faces(tmp_path):
+    """Saves far past the journal's budget, then Undo to its end, on the VM
+    and on CPython: the same states, and each one the cart was in."""
+    exe = _vm()
+    for seed in (1, 2, 3):
+        outs = []
+        for name, cmd in (("vm", [exe, "-X", "heapsize=64M"]), ("cp", [sys.executable])):
+            d = tmp_path / ("%s%d" % (name, seed))
+            d.mkdir()
+            script = (LONG_DRIVER.replace("@RUNTIME@", repr(runtime_tree()))
+                      .replace("@DIR@", repr(str(d))).replace("@SEED@", str(seed)))
+            out = subprocess.run(cmd + ["-c", script], capture_output=True, text=True, timeout=600)
+            assert out.returncode == 0, (out.stdout + out.stderr)[-3000:]
+            outs.append(out.stdout.splitlines())
+        assert outs[0] == outs[1], seed
+        assert outs[0][0] == "entries True"
+        assert outs[0][-1] == "steps True never was 0", (seed, outs[0][-1])
+
+
+STEPS_DRIVER = r'''
+import sys, os, json
+sys.path.insert(0, @RUNTIME@)
+import moy_carts, moy_journal
+moy_journal._journal_ts = lambda: 1700000000
+root = @DIR@ + "/carts"
+moy_carts.ensure_dirs(root)
+cart = moy_carts.create("Jot", root, src="print(0)\n")["path"]
+os.mkdir(cart + "/scenes"); os.mkdir(cart + "/images")
+state = @SEED@
+def rnd(n):
+    global state
+    state = (state * 1103515245 + 12345) & 0x7fffffff
+    return (state >> 8) % n
+T = ["blocks.json", "main.py", "map.moymap", "sprites.moygfx", "scenes/a.moyscene", "scenes/b.moyscene", "images/backdrop.moyimg"]
+S = ["a.wav", "b.wav"]
+def scope():
+    k = rnd(5)
+    return None if k == 0 else T if k < 3 else T + S if k == 3 else [T[rnd(7)] for _ in range(1 + rnd(3))]
+def put(v):
+    if v is None: return None
+    if isinstance(v, dict): return sorted([(k, put(x)) for k, x in v.items()], key=lambda e: e[0])
+    return v
+def note(): return [None, ["paint", "hero"], {"é": [1, None, True]}, "x", 7][rnd(5)]
+ats = [None, 0, 1, 5]
+def at():
+    return None if rnd(3) else ats[rnd(len(ats))]
+def text():
+    t = ["v%d" % rnd(50), "é\U0001f600 %d\n" % rnd(9), "", "line %d\n" % rnd(9) * (1 + rnd(900))][rnd(4)]
+    return t
+def call(name, fn):
+    try: got = put(fn())
+    except Exception as e: got = type(e).__name__ + ":" + str(e.args[0] if e.args and isinstance(e.args[0], int) else "")
+    print(name, esc(got))
+    return got
+def esc(v):
+    if isinstance(v, str): return '"' + "".join([c if 32 <= ord(c) < 127 else "<%x>" % ord(c) for c in v]) + '"'
+    if isinstance(v, (list, tuple)): return "[" + ", ".join([esc(x) for x in v]) + "]"
+    return repr(v)
+group = 0
+for step in range(@STEPS@):
+    op = rnd(20)
+    if op < 7:
+        group += 1 if rnd(4) else 0
+        names = []
+        for _ in range(1 + rnd(4)):
+            n = T[rnd(7)]
+            if n not in names: names.append(n)
+        rows = [(n, None if rnd(7) == 0 else text(), rnd(5) != 0) for n in names]
+        a, w, no = at(), scope(), note()
+        fl = [rnd(2) == 0, rnd(3) == 0, rnd(3) == 0, rnd(12) == 0, rnd(4) == 0]
+        st = 0 if rnd(3) else rnd(40)
+        call("save %s" % (names,), lambda: moy_journal.save_step(cart, group, rows, base=fl[0], mark=fl[1], done=fl[2], go=fl[3], step=st, at=a, walk=w, note=no, exact=fl[4]))
+        got = call("steps", moy_journal.save_steps)
+        if isinstance(got, list):
+            for g in got:
+                if g[2]: ats.append(g[2])
+    elif op < 9: s, a = scope(), at(); call("undo", lambda: moy_journal.journal_undo(cart, s, a))
+    elif op < 11: s, a = scope(), at(); call("redo", lambda: moy_journal.journal_redo(cart, s, a))
+    elif op < 13:
+        s, a, r = scope(), at(), rnd(2)
+        got = call("look", lambda: moy_journal.journal_look(cart, r, s, a))
+        if got:
+            g = [v for k, v in got if k == "at"]
+            if g: ats.append(g[0])
+    elif op == 13: s, a = scope() or T, ats[1 + rnd(len(ats) - 1)]; call("go", lambda: moy_journal.journal_go(cart, s, a))
+    elif op == 14: s, a = scope(), at(); call("can", lambda: [moy_journal.journal_can_undo(cart, s), moy_journal.journal_can_redo(cart, s), moy_journal.journal_can_both(cart, s, a)])
+    elif op == 15:
+        f, p, a, no = S[rnd(2)], (None if rnd(4) == 0 else bytes([rnd(256) for _ in range(rnd(300))])), at(), note()
+        call("sound", lambda: moy_journal.journal_sound(cart, f, p, step=0, at=a, files=T + S, note=no, exact=rnd(2) == 0))
+    elif op == 16:
+        f, t, a, no, w = T[rnd(7)], text(), at(), note(), scope(); moy_carts._write_atomic(cart + "/" + f, t)
+        call("append", lambda: moy_journal.journal_append(cart, f, t, step=0, at=a, files=w, note=no, exact=rnd(2) == 0))
+    elif op == 17: s = [n for n in T if rnd(2)]; m = rnd(2) == 0; call("base", lambda: moy_journal.journal_base(cart, s, S if rnd(2) else [], m))
+    elif op == 18: call("done" if rnd(2) else "follow", lambda: moy_journal.journal_done(cart) if state & 1024 else moy_journal.journal_follow(cart, T))
+    else:
+        k = rnd(3)
+        if k == 0: call("compact", lambda: moy_journal.journal_compact(cart))
+        elif k == 1: call("list", lambda: [e["seq"] for e in moy_journal.journal_list(cart)])
+        else: moy_carts._write(cart + "/" + T[rnd(7)], "from outside %d" % step)
+'''
+
+
+def test_the_two_faces_save_look_and_go_alike(tmp_path):
+    """What the Editor calls to save and walk a game (`save_step` with its
+    flags, `at`, `exact` and walks, `journal_look`, `journal_go`, a recording's
+    steps, `journal_follow`, files changed from outside), on random input, on
+    the VM and on CPython: the same answers and the same files."""
+    exe = _vm()
+    for seed in range(1, 9):
+        outs, trees = [], []
+        for name, cmd in (("vm", [exe, "-X", "heapsize=64M"]), ("cp", [sys.executable])):
+            d = tmp_path / ("%s%d" % (name, seed))
+            d.mkdir()
+            script = (STEPS_DRIVER.replace("@RUNTIME@", repr(runtime_tree()))
+                      .replace("@DIR@", repr(str(d))).replace("@SEED@", str(seed))
+                      .replace("@STEPS@", "150"))
+            out = subprocess.run(cmd + ["-c", script], capture_output=True, text=True, timeout=600)
+            assert out.returncode == 0, (out.stdout + out.stderr)[-3000:]
+            outs.append(out.stdout.splitlines())
+            trees.append({k: v for k, v in _tree(str(d / "carts")).items() if "manifest.json" not in k})
+        assert outs[0] == outs[1], seed
+        assert trees[0] == trees[1], seed
+        assert any(ln.startswith("go [") for ln in outs[0]), seed
 
 
 # -- the archive and adopt (slice 7) ----------------------------------------------------------

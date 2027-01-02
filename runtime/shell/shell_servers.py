@@ -363,7 +363,7 @@ class NavServer:
         def then():
             ws.spine.note_app_caller()
             ws.open_in_editor(cart)
-            if ws.run.project is None or ws.run.project.cart is not cart:
+            if ws.run.project is None or ws.run.project.cart is not ws.carts.one(cart):
                 return False
             if tab:
                 ws.text.set_menu_view(tab)

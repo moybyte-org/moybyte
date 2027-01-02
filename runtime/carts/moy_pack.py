@@ -92,7 +92,8 @@ def unpack(archive, dest):
 def adopt(stage, target):
     """The staged folder `stage` moved to `target` by one rename; a folder
     already there goes aside to `<stage>.old` first and is removed after, so a
-    cut leaves the old one in place or aside, never half of either."""
+    cut leaves the old one in place or aside, never half of either, and a
+    refused rename puts it back."""
     _store.adopt(stage, target)
 
 
